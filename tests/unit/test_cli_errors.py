@@ -1,0 +1,62 @@
+"""CLI error handling: OS errors, interrupts and signals."""
+
+import json
+import signal
+from pathlib import Path
+
+import pytest
+
+from nightlab.cli import main
+from nightlab.registry import Registry
+from tests.fakes import make_registry
+from tests.helpers import hidden_files, make_input, write_config
+from tests.unit.test_cli import make_inputs
+
+
+def test_cli_oserror_on_output_parent(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    inp = make_inputs(tmp_path / "in")
+    blocker = tmp_path / "file.txt"
+    blocker.write_text("x")
+    assert main(["run", "--input", str(inp), "--output", str(blocker / "out")]) == 1
+    assert capsys.readouterr().err.startswith("error:")
+
+
+def test_cli_unwritable_run_log(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    inp = make_inputs(tmp_path / "in")
+    out = tmp_path / "out"
+    main(["run", "--input", str(inp), "--output", str(out)])
+    (out / ".nightlab" / "run.log").unlink()
+    (out / ".nightlab" / "run.log").mkdir()
+    capsys.readouterr()
+    assert main(["run", "--output", str(out)]) == 1
+    assert "error:" in capsys.readouterr().err
+
+
+def _use_fakes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Registry, "from_entry_points", classmethod(lambda cls: make_registry()))
+
+
+def test_cli_keyboard_interrupt_exit_130(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _use_fakes(monkeypatch)
+    inp = make_input(tmp_path / "in", ["A.jpg"])
+    cfg = write_config(tmp_path / "c.toml", local="interrupter")
+    out = tmp_path / "out"
+    code = main(["run", "-i", str(inp), "-o", str(out), "-c", str(cfg)])
+    assert code == 130
+    assert "interrupted" in capsys.readouterr().err
+    assert json.loads((out / ".nightlab" / "report.json").read_text())["interrupted"] is True
+
+
+def test_cli_sigterm_cleans_up_and_exits_143(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_fakes(monkeypatch)
+    inp = make_input(tmp_path / "in", ["A.jpg"])
+    cfg = write_config(tmp_path / "c.toml", local="terminator")
+    out = tmp_path / "out"
+    previous = signal.getsignal(signal.SIGTERM)
+    assert main(["run", "-i", str(inp), "-o", str(out), "-c", str(cfg)]) == 143
+    assert signal.getsignal(signal.SIGTERM) == previous  # handler restored
+    assert hidden_files(out / ".nightlab") == []

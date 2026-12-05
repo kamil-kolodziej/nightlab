@@ -1,0 +1,20 @@
+[steps]
+import  = "link"
+cull    = "none"
+develop = "basic"
+local   = "clahe"
+style   = "none"
+retouch = "none"
+crop    = "none"
+export  = "jpeg"
+deliver = "copy"
+
+[options.basic]
+target_key = 0.11
+
+[options.clahe]
+amount = 0.5
+
+[options.jpeg]
+quality = 92
+sharpen = 0.3

@@ -1,0 +1,248 @@
+"""Job layout: creation, opening and cleaning."""
+
+import fcntl
+import logging
+import os
+import shutil
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from nightlab.config import PipelineConfig
+from nightlab.photos import scan_folder
+from nightlab.registry import Registry
+from nightlab.steps import STEP_FOLDERS
+from nightlab.tools.base import ToolContext
+
+log = logging.getLogger(__name__)
+
+NIGHTLAB_DIR = ".nightlab"
+
+
+class JobError(Exception):
+    """A problem with a job (creation, missing job, bad input)."""
+
+
+@dataclass(frozen=True)
+class Job:
+    """An output folder containing a `.nightlab/` directory."""
+
+    output: Path
+
+    @property
+    def root(self) -> Path:
+        return self.output / NIGHTLAB_DIR
+
+    def step_dir(self, step: str) -> Path:
+        return self.root / STEP_FOLDERS[step]
+
+    @property
+    def config_path(self) -> Path:
+        return self.root / "pipeline.toml"
+
+    @property
+    def report_path(self) -> Path:
+        return self.root / "report.json"
+
+    @property
+    def log_path(self) -> Path:
+        return self.root / "run.log"
+
+
+def job_exists(output: Path) -> bool:
+    return (output / NIGHTLAB_DIR).is_dir()
+
+
+def open_job(output: Path, input_dir: Path | None = None) -> Job:
+    """Open an existing job; `input_dir` is ignored with a warning."""
+    if not job_exists(output):
+        raise JobError(f"no nightlab job in {output} (missing {NIGHTLAB_DIR}/)")
+    if input_dir is not None:
+        log.warning("job already exists: --input is ignored (input is read only at creation)")
+    job = Job(output)
+    for name in STEP_FOLDERS.values():
+        folder = job.root / name
+        if not folder.exists() and not folder.is_symlink():
+            log.warning("step folder %s was missing; recreated it", name)
+            folder.mkdir()
+    return job
+
+
+def create_job(
+    output: Path,
+    input_dir: Path | None,
+    config_path: Path,
+    config: PipelineConfig,
+    registry: Registry,
+) -> Job:
+    """Create a new job atomically: build in a temp folder, then rename to `.nightlab`."""
+    if job_exists(output):
+        raise JobError(f"a job already exists in {output}")
+    import_name = config.steps["import"].tools[0] if config.steps["import"].tools else None
+    tool = registry.get("import", import_name) if import_name else None
+
+    check_import_input(tool, import_name, input_dir)
+
+    output.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=f"{NIGHTLAB_DIR}.tmp-", dir=output))
+    try:
+        for folder in STEP_FOLDERS.values():
+            (tmp / folder).mkdir()
+        shutil.copyfile(config_path, tmp / "pipeline.toml")
+        if tool is not None and import_name is not None and input_dir is not None:
+            ctx = ToolContext(photo_id="", options=dict(config.options.get(import_name, {})))
+            created = tool.run_import(input_dir, tmp / STEP_FOLDERS["import"], ctx)
+            log.info("imported %d file(s) with %r", len(created), import_name)
+        os.rename(tmp, output / NIGHTLAB_DIR)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    return Job(output)
+
+
+def check_import_input(tool: Any, import_name: str | None, input_dir: Path | None) -> None:
+    """Validate the input folder for an import tool (raises JobError)."""
+    if tool is None or not tool.needs_input:
+        return
+    if input_dir is None:
+        raise JobError(f"import tool {import_name!r} needs an input folder (use --input)")
+    if not input_dir.is_dir():
+        raise JobError(f"input folder {input_dir} does not exist or is not a folder")
+    ambiguous = [stem for stem, photo in scan_folder(input_dir).items() if photo.ambiguous]
+    if ambiguous:
+        raise JobError(
+            "input contains several files of the same kind for: "
+            + ", ".join(ambiguous)
+            + " (e.g. A.ARW and A.DNG); resolve and retry"
+        )
+
+
+class CleanAborted(JobError):
+    """`clean` was not confirmed; nothing was deleted."""
+
+
+def needs_confirmation(job: Job, config: PipelineConfig | None, registry: Registry) -> list[str]:
+    """Reasons why cleaning should be confirmed by the user (empty list: safe).
+
+    Without a usable `config` the number of waiting photos is unknown and only the
+    regular-files check is done.
+    """
+    from nightlab.engine import run  # local import: engine depends on this module
+
+    reasons: list[str] = []
+    if config is not None:
+        report = run(job, config, registry, dry_run=True)
+        waiting = sum(s.waiting or 0 for s in report.steps)
+        if waiting:
+            reasons.append(
+                f"{waiting} photo(s) are waiting at a manual gate and will drop out of the job"
+            )
+    import_dir = job.step_dir("import")
+    regular = [
+        p.name
+        for p in import_dir.iterdir()
+        if not p.is_symlink() and p.is_file() and not p.name.startswith(".")
+    ]
+    if regular:
+        reasons.append(
+            f"{len(regular)} regular file(s) in {STEP_FOLDERS['import']} (not symlinks); "
+            "they may be your only copy of the originals"
+        )
+    return reasons
+
+
+@contextmanager
+def job_lock(job: Job) -> Iterator[None]:
+    """Exclusive, non-blocking lock on `.nightlab/run.lock` (released on exit or crash)."""
+    with open(job.root / "run.lock", "a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise JobError("job is locked by another process (a run or clean is active)") from exc
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def sweep_stale(job: Job) -> int:
+    """Remove leftovers of interrupted runs, strictly by name pattern, never via symlinks.
+
+    - `.nightlab/`: `.tmp-*`, `.report-*`
+    - each step folder: `.tmp-*`
+    - output root: `.nightlab.tmp-*`, `.tmp-deliver-*`
+    """
+    removed = _sweep(job.root, (".tmp-", ".report-"))
+    for name in STEP_FOLDERS.values():
+        folder = job.root / name
+        if folder.is_dir() and not folder.is_symlink():
+            removed += _sweep(folder, (".tmp-",))
+    removed += _sweep(job.output, (".nightlab.tmp-", ".tmp-deliver-"))
+    if removed:
+        log.info("removed %d stale temporary entr(ies)", removed)
+    return removed
+
+
+def _sweep(folder: Path, prefixes: tuple[str, ...]) -> int:
+    removed = 0
+    with os.scandir(folder) as it:
+        entries = list(it)
+    for entry in entries:
+        if not entry.name.startswith(prefixes):
+            continue
+        path = Path(entry.path)
+        if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+            path.unlink(missing_ok=True)
+        else:
+            shutil.rmtree(path, ignore_errors=True)
+        removed += 1
+    return removed
+
+
+def clean_job(
+    job: Job,
+    reasons: list[str],
+    assume_yes: bool,
+    confirm: Callable[[list[str]], bool] | None,
+) -> int:
+    """Empty all step folders. Returns the number of removed top-level entries.
+
+    If `reasons` is non-empty the user must confirm: `assume_yes`, or `confirm` returning True.
+    Without either (non-interactive) the clean is aborted before anything is deleted.
+    """
+    if reasons and not assume_yes and (confirm is None or not confirm(reasons)):
+        raise CleanAborted(
+            "clean aborted: confirmation required (use --yes): " + "; ".join(reasons)
+        )
+
+    root_real = Path(os.path.realpath(job.root))
+    folders = []
+    for name in STEP_FOLDERS.values():
+        folder = job.root / name
+        if folder.is_symlink() or not folder.is_dir():
+            raise JobError(f"refusing to clean: {folder} is not a regular folder")
+        folder_real = Path(os.path.realpath(folder))
+        if folder_real != root_real / name:
+            raise JobError(f"refusing to clean: {folder} resolves outside the job")
+        folders.append(folder)
+
+    removed = 0
+    for folder in folders:
+        for entry in sorted(folder.iterdir()):
+            _remove_entry(entry, folder)
+            removed += 1
+    log.info("clean: removed %d entr(ies)", removed)
+    return removed
+
+
+def _remove_entry(entry: Path, folder: Path) -> None:
+    """Remove one entry of a step folder without ever following symlinks."""
+    if Path(os.path.realpath(entry.parent)) != Path(os.path.realpath(folder)):
+        raise JobError(f"refusing to delete {entry}: not directly inside {folder}")
+    if entry.is_symlink() or not entry.is_dir():
+        entry.unlink()
+    else:
+        shutil.rmtree(entry)
