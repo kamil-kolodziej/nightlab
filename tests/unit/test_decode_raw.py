@@ -46,6 +46,8 @@ def sizes(
     return {
         "width": width,
         "height": height,
+        "raw_width": width,
+        "raw_height": height,
         "flip": flip,
         "crop_left_margin": left,
         "crop_top_margin": top,
@@ -91,3 +93,16 @@ def test_crop_follows_orientation(monkeypatch: pytest.MonkeyPatch, flip: int, k:
     out = decode_raw(Path("x.ARW"))
     expected = np.rot90(sensor3[2:32, 4:54], k)[..., ::-1].astype(np.float32) / 65535
     assert np.allclose(out, expected)
+
+
+def test_huge_raw_is_refused_before_decoding(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from nightlab.plugin import PhotoError
+
+    rgb = np.zeros((4, 6, 3), dtype=np.uint16)
+    big = sizes(6, 4, 0, 0, 0, 0, 0) | {"raw_width": 40000, "raw_height": 30000}
+    seen = install_fake_rawpy(monkeypatch, rgb, big)
+    with pytest.raises(PhotoError, match="too large"):
+        decode_raw(tmp_path / "A.ARW")
+    assert not seen

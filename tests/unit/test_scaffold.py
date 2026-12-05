@@ -15,3 +15,10 @@ def test_module_entry() -> None:
     )
     assert result.returncode == 0
     assert "nightlab" in result.stdout
+
+
+def test_version_matches_package_metadata() -> None:
+    from importlib.metadata import version
+
+    assert nightlab.__version__ == "0.2.0"
+    assert version("nightlab") == nightlab.__version__

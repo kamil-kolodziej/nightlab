@@ -13,6 +13,8 @@ def test_entry_points_contain_all_builtins() -> None:
         ("style", "clahe"),
         ("export", "jpeg"),
         ("deliver", "copy"),
+        ("cull", "blur"),
+        ("cull", "series"),
     ]:
         assert reg.has(step, name), (step, name)
     assert reg.get("import", "copy") is not reg.get("deliver", "copy")

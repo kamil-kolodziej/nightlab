@@ -4,6 +4,7 @@ import dataclasses
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta, timezone
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ class Metadata:
     datetime_original: str | None = None
     datetime_digitized: str | None = None
     offset_time_original: str | None = None
+    subsec_time_original: str | None = None
     exposure_time: Fraction | None = None
     f_number: Fraction | None = None
     iso: int | None = None
@@ -133,6 +135,7 @@ def metadata_from_tags(tags: Mapping[str, Any]) -> Metadata:
         datetime_original=_text(tags, "EXIF DateTimeOriginal"),
         datetime_digitized=_text(tags, "EXIF DateTimeDigitized"),
         offset_time_original=_text(tags, "EXIF OffsetTimeOriginal"),
+        subsec_time_original=_text(tags, "EXIF SubSecTimeOriginal"),
         exposure_time=_fraction(tags, "EXIF ExposureTime"),
         f_number=_fraction(tags, "EXIF FNumber"),
         iso=_integer(tags, "EXIF ISOSpeedRatings", "EXIF PhotographicSensitivity"),
@@ -176,6 +179,38 @@ def read_metadata(paths: Iterable[Path]) -> Metadata:
         }
         merged = dataclasses.replace(merged, **updates)
     return merged
+
+
+def capture_timestamp(meta: Metadata) -> float | None:
+    """Seconds since the epoch of `DateTimeOriginal` (+ sub-seconds, + offset if present).
+
+    Without an offset the time is taken as UTC; only differences between photos matter. An
+    invalid offset is treated as no offset, an invalid sub-second part as absent.
+    Returns None if there is no usable `DateTimeOriginal`.
+    """
+    if not meta.datetime_original:
+        return None
+    try:
+        moment = datetime.strptime(meta.datetime_original.strip(), "%Y:%m:%d %H:%M:%S")
+    except ValueError:
+        return None
+    zone = UTC
+    if meta.offset_time_original:
+        try:
+            parsed = datetime.strptime(meta.offset_time_original.strip(), "%z")
+            zone = timezone(parsed.utcoffset() or timedelta(0))
+        except ValueError:
+            pass
+    seconds = moment.replace(tzinfo=zone).timestamp()
+    digits = (meta.subsec_time_original or "").strip()
+    if digits.isascii() and digits.isdigit():
+        seconds += float("0." + digits)
+    return seconds
+
+
+def read_capture_timestamp(paths: Iterable[Path]) -> float | None:
+    """`capture_timestamp` of the merged metadata of the files (RAW preferred)."""
+    return capture_timestamp(read_metadata(paths))
 
 
 def _rational(value: Fraction) -> IFDRational:

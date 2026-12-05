@@ -1,6 +1,6 @@
 [steps]
 import  = "link"
-cull    = "none"
+cull    = ["blur", "series"]
 develop = "basic"
 local   = "clahe"
 style   = "none"

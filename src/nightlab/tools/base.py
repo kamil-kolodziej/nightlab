@@ -1,9 +1,11 @@
 """Tool protocols and the context passed to tools."""
 
 import logging
-from collections.abc import Collection
+import math
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
 
@@ -24,6 +26,54 @@ class ToolContext:
     input_kind: str = ""
     source_files: list[Path] = field(default_factory=list)
     logger: logging.Logger = field(default_factory=lambda: logging.getLogger("nightlab.tool"))
+    #: scores reported through `add_score` (later calls with the same name overwrite)
+    scores: dict[str, float] = field(default_factory=dict)
+    #: hints reported through `add_hint`, in order
+    hints: list[str] = field(default_factory=list)
+
+    def add_score(self, name: str, value: float) -> None:
+        """Report a numeric score for this photo (shown in the report, passed to later tools)."""
+        number = float(value)
+        if not name or not math.isfinite(number):
+            raise ValueError(f"invalid score {name!r}={value!r}: needs a name and a finite number")
+        self.scores[name] = number
+
+    def add_hint(self, text: str) -> None:
+        """Report a short, human-readable remark about this photo."""
+        if not text.strip():
+            raise ValueError("a hint must not be empty")
+        self.hints.append(text)
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """The outcome of a judge for one photo."""
+
+    keep: bool
+    reason: str = ""
+    scores: Mapping[str, float] = field(default_factory=dict)
+    hints: Sequence[str] = ()
+
+    def __post_init__(self) -> None:
+        if not self.keep and not self.reason.strip():
+            raise ValueError("a verdict that rejects a photo needs a reason")
+        scores = {k: float(v) for k, v in self.scores.items()}
+        if not all(math.isfinite(v) for v in scores.values()):
+            raise ValueError("verdict scores must be finite numbers")
+        object.__setattr__(self, "scores", MappingProxyType(scores))
+        object.__setattr__(self, "hints", tuple(self.hints))
+
+
+@dataclass(frozen=True)
+class JudgeInput:
+    """What a judge sees of one photo."""
+
+    stem: str
+    working_file: Path
+    kind: str
+    source_files: Sequence[Path]
+    #: scores reported by earlier tools of the same step
+    scores: Mapping[str, float]
 
 
 @runtime_checkable
@@ -64,8 +114,76 @@ class ImportTool(Protocol):
         ...
 
 
+@runtime_checkable
+class SingleJudge(Protocol):
+    """A judge that evaluates one photo at a time (`group = False`).
+
+    It never writes image files. It may also declare the optional attributes
+    `requires_packages`, `requires_programs` and `requires_models` (tuples of names),
+    which are checked before a run.
+    """
+
+    name: str
+    steps: frozenset[str]
+    accepts: frozenset[str]
+    group: bool
+
+    def validate_options(self, options: dict[str, Any]) -> list[str]: ...
+
+    def judge(self, photo: JudgeInput, ctx: ToolContext) -> Verdict: ...
+
+
+@runtime_checkable
+class GroupJudge(Protocol):
+    """A judge that evaluates all candidates of a step at once (`group = True`).
+
+    `judge_group` must return a verdict for every photo, keyed by stem. A group judge
+    reports scores and hints through its `Verdict`s only: `ctx.add_score` and
+    `ctx.add_hint` belong to no photo and are ignored. It may declare the optional
+    `requires_packages`, `requires_programs` and `requires_models` attributes.
+    """
+
+    name: str
+    steps: frozenset[str]
+    accepts: frozenset[str]
+    group: bool
+
+    def validate_options(self, options: dict[str, Any]) -> list[str]: ...
+
+    def judge_group(
+        self, photos: Sequence[JudgeInput], ctx: ToolContext
+    ) -> Mapping[str, Verdict]: ...
+
+
+Judge = SingleJudge | GroupJudge
+
+
 def is_import_tool(tool: object) -> bool:
     return hasattr(tool, "run_import")
+
+
+def is_judge(tool: object) -> bool:
+    """A judge declares `group` and implements `judge` (single) or `judge_group` (group)."""
+    return hasattr(tool, "group") and (hasattr(tool, "judge") or hasattr(tool, "judge_group"))
+
+
+def judge_problem(tool: object) -> str | None:
+    """Why a judge is declared inconsistently (`group` vs. its method), or None."""
+    if not is_judge(tool):
+        return None
+    if getattr(tool, "group", False):
+        if not hasattr(tool, "judge_group"):
+            return "declares group = True but has no judge_group() method"
+    elif not hasattr(tool, "judge"):
+        return "declares group = False but has no judge() method"
+    return None
+
+
+def tool_type(tool: object) -> str:
+    """`import`, `judge` or `tool` (processing tool)."""
+    if is_import_tool(tool):
+        return "import"
+    return "judge" if is_judge(tool) else "tool"
 
 
 def check_unknown_options(options: dict[str, Any], allowed: Collection[str]) -> list[str]:

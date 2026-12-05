@@ -1,0 +1,79 @@
+"""Small, careful file operations used by the engine."""
+
+import os
+import shutil
+import stat
+import tempfile
+from collections.abc import Iterable
+from pathlib import Path
+
+from nightlab.tools.base import umask_mode
+
+
+def symlink_to_real(working: Path, dest: Path) -> None:
+    os.symlink(os.path.realpath(working), dest)
+
+
+def replace_with_copy(link: Path) -> None:
+    """Atomically replace a symlink by a real copy of its target."""
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp-materialise-", dir=link.parent)
+    os.close(fd)
+    try:
+        shutil.copyfile(link, tmp_name)
+        shutil.copystat(link, tmp_name)
+        # the copy exists to be edited: it must be writable even if the original is not
+        os.chmod(tmp_name, stat.S_IMODE(os.stat(tmp_name).st_mode) | stat.S_IWUSR)
+        os.replace(tmp_name, link)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
+
+
+def snapshot(paths: Iterable[Path]) -> dict[str, tuple[int, int] | None]:
+    """(size, mtime_ns) of the real file behind every path (None if it cannot be examined).
+
+    Taken before and after a tool runs, it reveals tools that write to their input, for
+    example through a symlink to an original.
+    """
+    state: dict[str, tuple[int, int] | None] = {}
+    for path in paths:
+        real = os.path.realpath(path)
+        try:
+            info = os.stat(real)
+            state[real] = (info.st_size, info.st_mtime_ns)
+        except OSError:
+            state[real] = None
+    return state
+
+
+def link_no_overwrite(source: Path, target: Path) -> bool:
+    """Atomically publish a copy of `source` as `target` without ever overwriting.
+
+    The content is first written completely (and fsynced) to a hidden temp file in the
+    target folder, so a crash can never leave a truncated `target`. Then the final name
+    is claimed with `os.link`, which fails if it exists. If hard links are unsupported,
+    an existence check followed by `os.rename` is used (tiny race window: a file created
+    by another process between check and rename would be replaced).
+    Returns False if `target` already exists.
+    """
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp-deliver-", dir=target.parent)
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as dst, open(source, "rb") as src:
+            shutil.copyfileobj(src, dst)
+            dst.flush()
+            os.fchmod(dst.fileno(), umask_mode())  # mkstemp creates 0600
+            os.fsync(dst.fileno())
+        try:
+            os.link(tmp, target)
+            return True
+        except FileExistsError:
+            return False
+        except OSError:
+            pass  # hard links unsupported on this filesystem
+        if os.path.lexists(target):
+            return False
+        os.rename(tmp, target)
+        return True
+    finally:
+        tmp.unlink(missing_ok=True)

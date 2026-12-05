@@ -13,8 +13,15 @@ from tests.helpers import write_config
 
 def make_inputs(folder: Path, names: tuple[str, ...] = ("A.JPG", "B.JPG")) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
-    for name in names:
-        make_source_jpeg(folder / name, orientation=1)
+    for number, name in enumerate(names):
+        # sharp images taken minutes apart: the default culling keeps every photo
+        make_source_jpeg(
+            folder / name,
+            orientation=1,
+            size=(800, 600),
+            textured=True,
+            taken=f"2026:01:02 03:{number:02d}:05",
+        )
     return folder
 
 
@@ -32,7 +39,7 @@ def test_run_creates_job_and_delivers(tmp_path: Path, capsys: pytest.CaptureFixt
     stdout = capsys.readouterr().out
     assert "step" in stdout and "deliver" in stdout and "errors" in stdout
     report = json.loads((out / ".nightlab" / "report.json").read_text())
-    assert report["steps"][-1]["new"] == 2
+    assert report["last_run"]["steps"][-1]["new"] == 2
     # originals untouched
     assert sorted(p.name for p in inp.iterdir()) == ["A.JPG", "B.JPG"]
 
@@ -48,7 +55,7 @@ def test_second_run_is_noop_and_input_is_ignored_with_warning(
     captured = capsys.readouterr()
     assert "--input" in captured.err
     report = json.loads((out / ".nightlab" / "report.json").read_text())
-    assert all(not s["new"] for s in report["steps"] if s["new"] is not None)
+    assert all(not s["new"] for s in report["last_run"]["steps"] if s["new"] is not None)
 
 
 def test_invalid_config_exit_1_nothing_created(

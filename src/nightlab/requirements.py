@@ -1,0 +1,133 @@
+"""Checks of the Python packages, programs and models that tools declare."""
+
+import importlib.util
+import shutil
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from nightlab.config import PipelineConfig
+from nightlab.models import ModelSpec, is_cached, is_offline
+from nightlab.registry import Registry
+from nightlab.steps import STEPS
+
+_find_spec = importlib.util.find_spec
+
+#: Python packages that ship in an optional extra.
+EXTRA_FOR_PACKAGE: Mapping[str, str] = {"onnxruntime": "ai"}
+
+
+@dataclass
+class Requirements:
+    """Result of checking the tools used by a config."""
+
+    errors: list[str] = field(default_factory=list)
+    #: models to download before the run (never populated in offline mode)
+    missing_models: list[ModelSpec] = field(default_factory=list)
+
+
+def check_requirements(
+    config: PipelineConfig, registry: Registry, catalogue: Mapping[str, ModelSpec]
+) -> Requirements:
+    """Check everything the configured tools declare they need; nothing is changed."""
+    result = Requirements()
+    offline = is_offline(config.offline)
+    seen_models: set[str] = set()
+    for tool in _used_tools(config, registry):
+        for package in getattr(tool, "requires_packages", ()):
+            if not _package_available(package):
+                result.errors.append(_package_message(tool.name, package))
+        for program in getattr(tool, "requires_programs", ()):
+            if shutil.which(program) is None:
+                result.errors.append(
+                    f"tool {tool.name!r} needs the program {program!r}, which is not on PATH"
+                )
+        for model_name in getattr(tool, "requires_models", ()):
+            _check_model(tool.name, model_name, catalogue, offline, seen_models, result)
+    return result
+
+
+def required_models(
+    config: PipelineConfig, registry: Registry, catalogue: Mapping[str, ModelSpec]
+) -> tuple[list[ModelSpec], list[str]]:
+    """All catalogue models the configured tools declare (cached or not), and error messages
+    for names missing from the catalogue."""
+    specs: dict[str, ModelSpec] = {}
+    errors: list[str] = []
+    for tool in _used_tools(config, registry):
+        for model_name in getattr(tool, "requires_models", ()):
+            spec = catalogue.get(model_name)
+            if spec is None:
+                errors.append(_unknown_model_message(tool.name, model_name, catalogue))
+            else:
+                specs.setdefault(model_name, spec)
+    return list(specs.values()), errors
+
+
+def _unknown_model_message(
+    tool_name: str, model_name: str, catalogue: Mapping[str, ModelSpec]
+) -> str:
+    known = ", ".join(sorted(catalogue)) or "none"
+    return (
+        f"tool {tool_name!r} needs the model {model_name!r}, which is not in the catalogue "
+        f"(known: {known})"
+    )
+
+
+def _used_tools(config: PipelineConfig, registry: Registry) -> list[Any]:
+    tools: list[Any] = []
+    seen: set[int] = set()
+    for step in STEPS:
+        for name in config.steps[step].tools:
+            if not registry.has(step, name):
+                continue
+            tool = registry.get(step, name)
+            if id(tool) not in seen:
+                seen.add(id(tool))
+                tools.append(tool)
+    return tools
+
+
+def _package_available(package: str) -> bool:
+    try:
+        return _find_spec(package) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _package_message(tool_name: str, package: str) -> str:
+    extra = EXTRA_FOR_PACKAGE.get(package)
+    if extra is None:
+        return (
+            f"tool {tool_name!r} needs the Python package {package!r}; "
+            f"install it with: pip install {package}"
+        )
+    return (
+        f"tool {tool_name!r} needs the Python package {package!r} (extra {extra!r}); install it "
+        f'with: uv sync --extra {extra}   or: pip install "nightlab[{extra}]"'
+    )
+
+
+def _check_model(
+    tool_name: str,
+    model_name: str,
+    catalogue: Mapping[str, ModelSpec],
+    offline: bool,
+    seen: set[str],
+    result: Requirements,
+) -> None:
+    spec = catalogue.get(model_name)
+    if spec is None:
+        result.errors.append(_unknown_model_message(tool_name, model_name, catalogue))
+        return
+    if model_name in seen or is_cached(spec):
+        return
+    if offline:
+        result.errors.append(
+            f"tool {tool_name!r} needs the model {model_name!r}, which is not downloaded and "
+            f"offline mode is on; run: nightlab models download {model_name}"
+        )
+        seen.add(model_name)
+        return
+    seen.add(model_name)
+    result.missing_models.append(spec)

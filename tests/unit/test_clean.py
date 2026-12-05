@@ -124,3 +124,57 @@ def test_run_after_clean_does_nothing(tmp_path: Path) -> None:
     assert all(not s.new for s in report.steps if s.new is not None)
     assert all(not s.waiting for s in report.steps if s.waiting is not None)
     assert [p.name for p in job.output.iterdir()] == [".nightlab"]
+
+
+def real_edit(job: Job, step: str, name: str, content: bytes = b"my edit") -> Path:
+    path = job.step_dir(step) / name
+    path.write_bytes(content)
+    return path
+
+
+def test_needs_confirmation_reports_real_files_of_undelivered_photos(tmp_path: Path) -> None:
+    job, _, cfg = make_job(tmp_path, ["A.JPG", "B.JPG"], local="manual")
+    do_run(job, cfg)  # both wait at `local`; the materialised copies in 03_develop are real
+    reasons = needs_confirmation(job, load_config(job.config_path), make_registry())
+    text = " ".join(reasons)
+    assert "2 real file(s)" in text and "03_develop" in text and "only copy" in text
+
+
+def test_needs_confirmation_looks_at_rejected_folders_too(tmp_path: Path) -> None:
+    job, _, cfg = make_job(tmp_path, ["P1.JPG", "P2.JPG"], cull="reject_odd")
+    do_run(job, cfg)
+    assert needs_confirmation(job, load_config(job.config_path), make_registry()) == []
+    (job.step_dir("cull") / "_rejected" / "P1.JPG").unlink()
+    real_edit(job, "cull", "P1.JPG")  # a real file moved back into _rejected/ by the user
+    os.rename(job.step_dir("cull") / "P1.JPG", job.step_dir("cull") / "_rejected" / "P1.JPG")
+    reasons = needs_confirmation(job, load_config(job.config_path), make_registry())
+    assert any("1 real file(s)" in r and "_rejected" in r and "02_cull" in r for r in reasons)
+
+
+def test_needs_confirmation_ignores_delivered_symlinks_dotfiles_and_readmes(
+    tmp_path: Path,
+) -> None:
+    job, _, cfg = make_job(tmp_path, ["A.JPG", "B.JPG"], develop="fake_develop")
+    do_run(job, cfg)  # everything delivered
+    real_edit(job, "develop", "A.JPG")  # real, but A is delivered
+    real_edit(job, "local", ".hidden.jpg")
+    real_edit(job, "local", "_NIGHTLAB_README.txt")
+    os.symlink(tmp_path / "in" / "B.JPG", job.step_dir("style") / "Z.JPG")  # a link, not a copy
+    assert needs_confirmation(job, load_config(job.config_path), make_registry()) == []
+    real_edit(job, "retouch", "Z.JPG")  # an undelivered stem with a real file
+    assert needs_confirmation(job, load_config(job.config_path), make_registry())
+
+
+def test_clean_aborts_without_yes_when_a_real_file_would_be_lost(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from nightlab.cli import main
+
+    job, _, cfg = make_job(tmp_path, ["A.JPG"], local="manual")
+    do_run(job, cfg)
+    before = step_contents(job)
+    assert main(["clean", "--output", str(job.output)]) == 1
+    assert "confirmation required" in capsys.readouterr().err
+    assert step_contents(job) == before
+    assert main(["clean", "--output", str(job.output), "--yes"]) == 0
+    assert step_contents(job) == []

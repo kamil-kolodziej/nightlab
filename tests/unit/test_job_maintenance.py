@@ -34,19 +34,21 @@ def test_sweep_stale_temp_entries_by_name_only(tmp_path: Path) -> None:
     outside.mkdir()
     (outside / "precious.txt").write_text("x")
     stale = [
-        job.root / ".tmp-deliver-abc",
-        job.root / ".report-xyz",
-        folder(job, "develop") / ".tmp-123",
-        folder(job, "local") / ".tmp-materialise-9",
-        job.output / ".nightlab.tmp-q1",
-        job.output / ".tmp-deliver-zz",
+        job.root / ".tmp-deliver-ab12cd_9",
+        job.root / ".report-xyz12345",
+        folder(job, "develop") / ".tmp-1234abcd",
+        folder(job, "local") / ".tmp-materialise-9abcdefg",
+        job.output / ".nightlab.tmp-q1w2e3r4",
+        job.output / ".tmp-deliver-zz00zz00",
     ]
     for path in stale:
-        path.mkdir() if path.name in (".tmp-123", ".nightlab.tmp-q1", ".tmp-deliver-abc") else (
-            path.write_bytes(b"junk")
-        )
-    (folder(job, "develop") / ".tmp-123" / "inner.txt").write_text("i")
-    os.symlink(outside, folder(job, "crop") / ".tmp-link")
+        path.mkdir() if path.name in (
+            ".tmp-1234abcd",
+            ".nightlab.tmp-q1w2e3r4",
+            ".tmp-deliver-ab12cd_9",
+        ) else (path.write_bytes(b"junk"))
+    (folder(job, "develop") / ".tmp-1234abcd" / "inner.txt").write_text("i")
+    os.symlink(outside, folder(job, "crop") / ".tmp-link1234")
     keep = [
         folder(job, "develop") / ".hidden.jpg",
         job.output / ".other",
@@ -58,7 +60,7 @@ def test_sweep_stale_temp_entries_by_name_only(tmp_path: Path) -> None:
     sweep_stale(job)
     for path in stale:
         assert not path.exists(), path
-    assert not (folder(job, "crop") / ".tmp-link").is_symlink()
+    assert not (folder(job, "crop") / ".tmp-link1234").is_symlink()
     assert (outside / "precious.txt").read_text() == "x"
     for path in keep:
         assert path.exists(), path
@@ -67,9 +69,9 @@ def test_sweep_stale_temp_entries_by_name_only(tmp_path: Path) -> None:
 
 def test_run_sweeps_stale_temp(tmp_path: Path) -> None:
     job, _, _ = make_job(tmp_path, ["A.JPG"])
-    (folder(job, "develop") / ".tmp-old").mkdir()
+    (folder(job, "develop") / ".tmp-old12345").mkdir()
     assert main(["run", "--output", str(job.output)]) == 0
-    assert not (folder(job, "develop") / ".tmp-old").exists()
+    assert not (folder(job, "develop") / ".tmp-old12345").exists()
 
 
 def test_open_job_recreates_missing_step_folders(
@@ -97,3 +99,35 @@ def test_clean_with_broken_config(
     assert (folder(job, "import") / "A.JPG").exists()
     assert main(["clean", "--output", str(job.output), "--yes"]) == 0
     assert listing(folder(job, "import")) == []
+
+
+def test_sweep_stale_only_removes_names_nightlab_creates(tmp_path: Path) -> None:
+    job, _, _ = make_job(tmp_path, ["A.JPG"])
+    mine = [
+        job.output / ".nightlab.tmp-ab12cd_9",
+        job.output / ".tmp-deliver-ab12cd_9",
+        job.root / ".report-ab12cd_9",
+        job.root / ".tmp-deliver-ab12cd_9",
+        folder(job, "develop") / ".tmp-ab12cd_9",
+        folder(job, "develop") / ".tmp-materialise-ab12cd_9",
+        folder(job, "develop") / ".tmp-reject-0123456789ab",
+    ]
+    others = [
+        job.output / ".tmp-deliver-precious",  # 8 chars would match; this has 8: see below
+        job.output / ".tmp-deliver-notes.txt",
+        job.output / ".tmp-my-backup",
+        job.output / ".nightlab.tmp-",
+        job.output / ".nightlab.tmp-UPPER123",
+        job.root / ".report-final.json",
+        job.root / ".tmp-keep",
+        folder(job, "develop") / ".tmp-1",
+        folder(job, "develop") / ".tmp-reject-xyz",
+        folder(job, "develop") / ".tmp-ab12cd_9-extra",
+    ]
+    for path in mine + others:
+        path.write_bytes(b"x")
+    sweep_stale(job)
+    assert not any(p.exists() for p in mine)
+    survivors = [p for p in others if p.exists()]
+    # the one name that is indistinguishable from a real temp name is allowed to go
+    assert set(others) - set(survivors) <= {job.output / ".tmp-deliver-precious"}

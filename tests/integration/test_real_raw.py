@@ -4,6 +4,7 @@ Runs only when NIGHTLAB_TEST_RAW_DIR points to a folder with RAW files (and opti
 camera JPEG twins). Photos are only read, never copied into the repository.
 """
 
+import json
 import os
 import time
 from pathlib import Path
@@ -34,7 +35,20 @@ def test_default_pipeline_on_real_raws(tmp_path: Path, capsys: pytest.CaptureFix
     print(f"\nnightlab: {len(photos)} RAW photos in {elapsed:.1f}s ({per_photo:.1f}s/photo)")
     assert code == 0, capsys.readouterr()
 
+    report = json.loads((out / ".nightlab" / "report.json").read_text())
+    rejected = report["rejected"]
+    scores = report["last_run"]["scores"]
+    for stem in sorted(photos):
+        sharpness = scores.get(stem, {}).get("sharpness")
+        verdict = f"rejected: {rejected[stem]['reason']}" if stem in rejected else "kept"
+        print(f"{stem}: sharpness {sharpness} ({verdict})")
+    assert set(rejected) <= set(photos)
+    assert len(rejected) < len(photos), "the default culling rejected every photo"
+
     for stem, photo in photos.items():
+        if stem in rejected:
+            assert not (out / f"{stem}.jpg").exists()
+            continue
         jpeg = out / f"{stem}.jpg"
         assert jpeg.is_file(), f"missing output for {stem}"
         with Image.open(jpeg) as img:
@@ -56,5 +70,6 @@ def test_default_pipeline_on_real_raws(tmp_path: Path, capsys: pytest.CaptureFix
     before = {p.name: p.stat().st_mtime_ns for p in out.iterdir() if p.is_file()}
     assert main(["run", "--output", str(out)]) == 0
     assert before == {p.name: p.stat().st_mtime_ns for p in out.iterdir() if p.is_file()}
+    assert json.loads((out / ".nightlab" / "report.json").read_text())["rejected"] == rejected
     # originals untouched: still only the original files in the input folder
     assert not any(p.name.startswith(".nightlab") for p in input_dir.iterdir())

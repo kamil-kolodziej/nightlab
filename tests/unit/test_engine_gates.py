@@ -67,7 +67,7 @@ def test_engine_interrupt_writes_partial_report(tmp_path: Path) -> None:
     with pytest.raises(KeyboardInterrupt):
         do_run(job, cfg)
     data = json.loads(old.read_text())
-    assert data["interrupted"] is True
+    assert data["last_run"]["interrupted"] is True
     assert "stale" not in data
     assert hidden_files(job.root) == []
 
@@ -75,7 +75,7 @@ def test_engine_interrupt_writes_partial_report(tmp_path: Path) -> None:
 def test_normal_report_not_interrupted(tmp_path: Path) -> None:
     job, _, cfg = make_job(tmp_path, ["A.JPG"])
     do_run(job, cfg)
-    assert json.loads(job.report_path.read_text())["interrupted"] is False
+    assert json.loads(job.report_path.read_text())["last_run"]["interrupted"] is False
 
 
 def test_report_warnings_populated(tmp_path: Path) -> None:
@@ -83,6 +83,6 @@ def test_report_warnings_populated(tmp_path: Path) -> None:
     report = do_run(job, cfg)
     assert any("fake_develop" in w for w in report.warnings)
     data = json.loads(job.report_path.read_text())
-    assert any("fake_develop" in w for w in data["warnings"])
+    assert any("fake_develop" in w for w in data["last_run"]["warnings"])
     # handler is removed again
     assert not [h for h in logging.getLogger("nightlab").handlers if "Collector" in repr(h)]

@@ -79,3 +79,42 @@ def test_read_metadata_prefers_first_and_fills_gaps(tmp_path: Path) -> None:
     assert meta.f_number == Fraction(14, 5)
     assert read_metadata([bare]).is_empty
     assert read_metadata([tmp_path / "missing.jpg"]).is_empty
+
+
+def test_capture_timestamp_uses_subseconds_and_offset() -> None:
+    from nightlab.tools.exif import capture_timestamp
+
+    base = Metadata(datetime_original="2026:12:04 08:00:00")
+    plain = capture_timestamp(base)
+    assert plain is not None
+    import dataclasses
+
+    assert capture_timestamp(dataclasses.replace(base, subsec_time_original="25")) == plain + 0.25
+    assert capture_timestamp(dataclasses.replace(base, subsec_time_original="5")) == plain + 0.5
+    plus_one = capture_timestamp(dataclasses.replace(base, offset_time_original="+01:00"))
+    assert plus_one == plain - 3600  # 08:00 at +01:00 is 07:00 UTC
+    assert capture_timestamp(Metadata()) is None
+    assert capture_timestamp(Metadata(datetime_original="not a date")) is None
+    junk = dataclasses.replace(base, subsec_time_original="x", offset_time_original="??")
+    assert capture_timestamp(junk) == plain  # unusable extras are ignored
+
+
+def test_read_capture_timestamp_from_files(tmp_path: Path) -> None:
+    from nightlab.tools.exif import read_capture_timestamp
+
+    jpeg = make_source_jpeg(tmp_path / "A.JPG")  # DateTimeOriginal 2026:01:02 03:04:05
+    stamp = read_capture_timestamp([tmp_path / "missing.ARW", jpeg])
+    assert stamp is not None
+    assert read_capture_timestamp([make_jpeg_no_exif(tmp_path / "B.JPG")]) is None
+    assert read_capture_timestamp([]) is None
+
+
+def test_capture_timestamp_ignores_non_ascii_digits_in_subseconds() -> None:
+    import dataclasses
+
+    from nightlab.tools.exif import capture_timestamp
+
+    base = Metadata(datetime_original="2026:12:04 08:00:00")
+    plain = capture_timestamp(base)
+    for weird in ("\u00b2", "\u0663", "\u0661\u0662"):  # superscript two, Arabic-Indic digits
+        assert capture_timestamp(dataclasses.replace(base, subsec_time_original=weird)) == plain

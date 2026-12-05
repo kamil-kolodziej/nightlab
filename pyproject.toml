@@ -1,6 +1,6 @@
 [project]
 name = "nightlab"
-version = "0.1.0"
+version = "0.2.0"
 description = "Automatic, resumable photo post-processing workflow driven by plain folders."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,7 +12,11 @@ dependencies = [
     "opencv-python-headless>=4.8,<5",
     "pillow",
     "exifread",
+    "imagehash",
 ]
+
+[project.optional-dependencies]
+ai = ["onnxruntime>=1.17"]
 
 [project.scripts]
 nightlab = "nightlab.cli:main"
@@ -25,6 +29,8 @@ nightlab = "nightlab.cli:main"
 "style.clahe" = "nightlab.tools.local_clahe:ClaheTool"
 "export.jpeg" = "nightlab.tools.export_jpeg:JpegExport"
 "deliver.copy" = "nightlab.tools.deliver:CopyDeliver"
+"cull.blur" = "nightlab.tools.judge_blur:BlurJudge"
+"cull.series" = "nightlab.tools.judge_series:SeriesJudge"
 
 [build-system]
 requires = ["hatchling"]
@@ -48,7 +54,7 @@ strict = true
 files = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["cv2", "cv2.*", "rawpy", "rawpy.*", "exifread", "exifread.*"]
+module = ["cv2", "cv2.*", "rawpy", "rawpy.*", "exifread", "exifread.*", "imagehash", "imagehash.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

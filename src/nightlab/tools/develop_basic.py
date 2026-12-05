@@ -10,7 +10,7 @@ import numpy as np
 
 from nightlab.tools.base import ToolContext, check_unknown_options
 from nightlab.tools.exif import read_metadata
-from nightlab.tools.imageio import F32, U16, from_float, write_tiff16
+from nightlab.tools.imageio import F32, U16, check_pixels, from_float, write_tiff16
 
 log = logging.getLogger(__name__)
 
@@ -126,6 +126,7 @@ def decode_raw(path: Path) -> F32:
 
     with rawpy.imread(str(path)) as raw:
         sizes = raw.sizes
+        check_pixels(sizes.raw_width, sizes.raw_height, path.name)
         margins = crop_margins_after_flip(
             sizes.flip,
             sizes.width,

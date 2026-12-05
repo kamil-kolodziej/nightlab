@@ -311,7 +311,7 @@ def test_report_json_and_table(tmp_path: Path) -> None:
     )
     report = do_run(job, cfg)
     data = json.loads(job.report_path.read_text())
-    steps = {s["step"]: s for s in data["steps"]}
+    steps = {s["step"]: s for s in data["last_run"]["steps"]}
     assert list(steps) == [
         "import",
         "cull",
@@ -329,10 +329,10 @@ def test_report_json_and_table(tmp_path: Path) -> None:
     assert steps["retouch"]["tool"] == "manual"
     assert steps["cull"]["new"] == 2
     assert steps["cull"]["done"] == 2
-    assert data["errors"][0]["photo"] == "B"
-    assert "boom" in data["errors"][0]["message"]
+    assert data["last_run"]["errors"][0]["photo"] == "B"
+    assert "boom" in data["last_run"]["errors"][0]["message"]
     header = report.render_table().splitlines()[0].split()
-    assert header == ["step", "tool", "done", "new", "waiting", "errors"]
+    assert header == ["step", "tool", "done", "new", "rejected", "waiting", "errors"]
     assert len(report.render_table().splitlines()) == 10
 
 
@@ -393,7 +393,7 @@ def test_dry_run_does_not_write_report(tmp_path: Path) -> None:
 def test_link_no_overwrite_fallback_without_hardlinks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from nightlab import engine
+    from nightlab import fileops
 
     src = tmp_path / "src.bin"
     src.write_bytes(b"new")
@@ -403,10 +403,10 @@ def test_link_no_overwrite_fallback_without_hardlinks(
         raise PermissionError("hard links not supported")
 
     monkeypatch.setattr(os, "link", no_link)
-    assert engine._link_no_overwrite(src, dest)
+    assert fileops.link_no_overwrite(src, dest)
     assert dest.read_bytes() == b"new"
     dest.write_bytes(b"existing")
-    assert not engine._link_no_overwrite(src, dest)
+    assert not fileops.link_no_overwrite(src, dest)
     assert dest.read_bytes() == b"existing"
 
 

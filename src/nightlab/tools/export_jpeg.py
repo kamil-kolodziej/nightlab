@@ -1,5 +1,6 @@
 """`jpeg` export tool: optional unsharp mask, JPEG at a given quality, EXIF from the sources."""
 
+import dataclasses
 import math
 from pathlib import Path
 from typing import Any
@@ -37,7 +38,9 @@ class JpegExport:
     produces: str | None = "jpeg"
 
     def validate_options(self, options: dict[str, Any]) -> list[str]:
-        errors = check_unknown_options(options, {"quality", "sharpen"})
+        errors = check_unknown_options(options, {"quality", "sharpen", "gps"})
+        if "gps" in options and options["gps"] not in ("keep", "strip"):
+            errors.append('gps must be "keep" or "strip"')
         if "quality" in options:
             q = options["quality"]
             if isinstance(q, bool) or not isinstance(q, int) or not 1 <= q <= 100:
@@ -60,6 +63,8 @@ class JpegExport:
         image8 = from_float(unsharp(image, sharpen), np.uint8)
 
         meta = read_metadata(ctx.source_files)
+        if ctx.options.get("gps", "keep") == "strip":
+            meta = dataclasses.replace(meta, gps=())
         exif = None
         if meta.is_empty:
             ctx.logger.warning(

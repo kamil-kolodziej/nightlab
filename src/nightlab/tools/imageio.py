@@ -5,6 +5,9 @@ Arrays are BGR (OpenCV convention), dtype uint8 or uint16.
 
 import io
 import struct
+import warnings
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +17,10 @@ from numpy.typing import NDArray
 from PIL import Image, ImageOps
 
 from nightlab.kinds import kind_of
+from nightlab.tools.base import PhotoError
+
+#: Images with more pixels than this are refused before they are decoded (memory cap).
+MAX_PIXELS = 200_000_000
 
 # Aliases document intent; numpy's dtype typing is too strict to be useful here.
 U8 = NDArray[Any]
@@ -22,15 +29,76 @@ F32 = NDArray[Any]
 Image3 = NDArray[Any]
 
 
+def check_pixels(width: int, height: int, what: str = "image") -> None:
+    """Raise a PhotoError if an image of this size exceeds `MAX_PIXELS`."""
+    if width * height > MAX_PIXELS:
+        raise PhotoError(
+            f"{what} too large: {width}x{height} = {width * height / 1e6:.0f} MP "
+            f"(limit {MAX_PIXELS / 1e6:.0f} MP)"
+        )
+
+
+@contextmanager
+def open_checked(source: Any, what: str = "image") -> Iterator[Image.Image]:
+    """`Image.open` that refuses oversized images and turns Pillow's decompression-bomb
+    warnings into errors. The size is checked before any pixel is decoded."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", Image.DecompressionBombWarning)
+        try:
+            img = Image.open(source)
+        except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+            raise PhotoError(f"{what} too large (decompression bomb guard): {exc}") from exc
+    with img:
+        check_pixels(img.width, img.height, what)
+        yield img
+
+
+def tiff_dimensions(path: Path) -> tuple[int, int]:
+    """Width and height from the first IFD of a TIFF or BigTIFF, without decoding it."""
+    try:
+        with path.open("rb") as fh:
+            head = fh.read(16)
+            endian = "<" if head[:2] == b"II" else ">" if head[:2] == b"MM" else ""
+            if not endian:
+                raise PhotoError(f"{path.name}: not a TIFF file")
+            (magic,) = struct.unpack(endian + "H", head[2:4])
+            big = magic == 43
+            if big:
+                (ifd_offset,) = struct.unpack(endian + "Q", head[8:16])
+                count_fmt, count_size, entry_size = "Q", 8, 20
+            else:
+                (ifd_offset,) = struct.unpack(endian + "I", head[4:8])
+                count_fmt, count_size, entry_size = "H", 2, 12
+            fh.seek(ifd_offset)
+            (count,) = struct.unpack(endian + count_fmt, fh.read(count_size))
+            found: dict[int, int] = {}
+            for _ in range(min(count, 512)):
+                entry = fh.read(entry_size)
+                tag, kind = struct.unpack(endian + "HH", entry[:4])
+                if tag in (256, 257):
+                    offset = 12 if big else 8
+                    fmt = {3: "H", 4: "I", 16: "Q"}.get(kind)
+                    if fmt:
+                        size = struct.calcsize(fmt)
+                        (found[tag],) = struct.unpack(endian + fmt, entry[offset : offset + size])
+            return found[256], found[257]
+    except (OSError, struct.error, KeyError) as exc:
+        raise PhotoError(f"{path.name}: cannot read the TIFF header ({exc})") from exc
+
+
 def read_image(path: Path) -> Image3:
-    """Read a TIFF or JPEG as a BGR array. JPEG EXIF orientation is applied to the pixels."""
+    """Read a TIFF or JPEG as a BGR array. JPEG EXIF orientation is applied to the pixels.
+
+    Images larger than `MAX_PIXELS` raise a `PhotoError` before they are decoded.
+    """
     kind = kind_of(path)
     if kind == "jpeg":
-        with Image.open(path) as img:
+        with open_checked(path, path.name) as img:
             upright = ImageOps.exif_transpose(img).convert("RGB")
             rgb: Image3 = np.asarray(upright, dtype=np.uint8)
         return np.ascontiguousarray(rgb[:, :, ::-1])
     if kind == "tiff":
+        check_pixels(*tiff_dimensions(path), what=path.name)
         data = np.fromfile(path, dtype=np.uint8)
         decoded = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
         if decoded is None:

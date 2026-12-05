@@ -46,7 +46,10 @@ def test_cli_keyboard_interrupt_exit_130(
     code = main(["run", "-i", str(inp), "-o", str(out), "-c", str(cfg)])
     assert code == 130
     assert "interrupted" in capsys.readouterr().err
-    assert json.loads((out / ".nightlab" / "report.json").read_text())["interrupted"] is True
+    assert (
+        json.loads((out / ".nightlab" / "report.json").read_text())["last_run"]["interrupted"]
+        is True
+    )
 
 
 def test_cli_sigterm_cleans_up_and_exits_143(

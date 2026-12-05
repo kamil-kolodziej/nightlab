@@ -26,15 +26,17 @@ def make_source_jpeg(
     size: tuple[int, int] = (64, 48),
     rich: bool = False,
     icc: bytes | None = None,
+    textured: bool = False,
+    taken: str = "2026:01:02 03:04:05",
 ) -> Path:
     """A camera-like JPEG carrying EXIF (Make, Model, dates, ISO, FNumber, Orientation)."""
     exif = Image.Exif()
     exif[ExifTags.Base.Make] = "TESTCAM"
     exif[ExifTags.Base.Model] = "TC-1"
-    exif[ExifTags.Base.DateTime] = "2026:01:02 03:04:05"
+    exif[ExifTags.Base.DateTime] = taken
     exif[ExifTags.Base.Orientation] = orientation
     sub = exif.get_ifd(ExifTags.IFD.Exif)
-    sub[ExifTags.Base.DateTimeOriginal] = "2026:01:02 03:04:05"
+    sub[ExifTags.Base.DateTimeOriginal] = taken
     sub[ExifTags.Base.DateTimeDigitized] = "2026:01:02 03:04:06"
     sub[ExifTags.Base.FNumber] = IFDRational(28, 10)
     sub[ExifTags.Base.ExposureTime] = IFDRational(1, 250)
@@ -62,7 +64,13 @@ def make_source_jpeg(
     kwargs: dict[str, object] = {"exif": exif}
     if icc is not None:
         kwargs["icc_profile"] = icc
-    Image.new("RGB", size, (120, 80, 40)).save(path, format="JPEG", **kwargs)  # type: ignore[arg-type]
+    if textured:  # sharp content, so that the default sharpness check keeps the photo
+        rng = np.random.default_rng(len(path.name))
+        pixels = rng.integers(0, 256, (size[1], size[0], 3), dtype=np.uint8)
+        image = Image.fromarray(pixels, "RGB")
+    else:
+        image = Image.new("RGB", size, (120, 80, 40))
+    image.save(path, format="JPEG", **kwargs)  # type: ignore[arg-type]
     return path
 
 
@@ -86,6 +94,13 @@ def make_jpeg_no_exif(path: Path, size: tuple[int, int] = (64, 48), noisy: bool 
     else:
         Image.new("RGB", size, (100, 100, 100)).save(path, format="JPEG")
     return path
+
+
+@pytest.fixture(autouse=True)
+def _fresh_fakes() -> None:
+    from tests.fakes import reset_fake_state
+
+    reset_fake_state()
 
 
 @pytest.fixture

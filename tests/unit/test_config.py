@@ -28,7 +28,7 @@ def test_default_config_file_parses() -> None:
     config = load_config(default_config_path())
     assert config.steps["import"].tools == ("link",)
     assert config.steps["develop"].tools == ("basic",)
-    assert config.steps["cull"].kind == "none"
+    assert config.steps["cull"].tools == ("blur", "series")
     assert config.options["jpeg"]["quality"] == 92
 
 
@@ -187,3 +187,49 @@ def test_load_config_errors(tmp_path: Path) -> None:
         load_config(bad)
     with pytest.raises(ConfigError):
         load_config(tmp_path / "missing.toml")
+
+
+def test_models_table_parsing() -> None:
+    from nightlab.config import parse_config
+
+    assert parse_config({"steps": {"import": "link"}}).offline is False
+    assert parse_config({"steps": {"import": "link"}, "models": {"offline": True}}).offline is True
+    bad = parse_config({"steps": {"import": "link"}, "models": {"offline": "yes", "x": 1}})
+    assert any("offline must be" in e for e in bad.parse_errors)
+    assert any("unknown key 'x'" in e for e in bad.parse_errors)
+    assert any("[models] must be a table" in e for e in parse_config({"models": 3}).parse_errors)
+
+
+def test_judges_in_lists_and_kind_chain() -> None:
+    from nightlab.config import parse_config
+    from nightlab.registry import Registry
+    from tests.fakes import RejectOdd, StubBasic, StubDeliver, StubJpeg, StubLink
+
+    registry = Registry([StubLink, StubBasic, StubJpeg, StubDeliver, RejectOdd])
+    config = parse_config(
+        {
+            "steps": {
+                "import": "link",
+                "cull": ["reject_odd"],
+                "develop": "basic",
+                "export": ["reject_odd", "jpeg"],
+                "deliver": "copy",
+            }
+        }
+    )
+    assert validate(config, registry) == []
+
+
+def test_judge_in_deliver_is_a_config_error() -> None:
+    from nightlab.config import parse_config
+    from nightlab.registry import Registry
+    from tests.fakes import _Judge
+
+    class DeliverJudge(_Judge):
+        name = "late_judge"
+        steps = frozenset({"deliver"})
+
+    registry = Registry([DeliverJudge])
+    config = parse_config({"steps": {"import": "manual", "deliver": "late_judge"}})
+    with pytest.raises(ConfigError, match="cannot be used in step 'deliver'"):
+        validate(config, registry)

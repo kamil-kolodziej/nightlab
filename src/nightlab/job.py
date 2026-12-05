@@ -3,6 +3,7 @@
 import fcntl
 import logging
 import os
+import re
 import shutil
 import tempfile
 from collections.abc import Callable, Iterator
@@ -14,7 +15,8 @@ from typing import Any
 from nightlab.config import PipelineConfig
 from nightlab.photos import scan_folder
 from nightlab.registry import Registry
-from nightlab.steps import STEP_FOLDERS
+from nightlab.rejection import REJECTED_DIR
+from nightlab.steps import README_NAME, STEP_FOLDERS
 from nightlab.tools.base import ToolContext
 
 log = logging.getLogger(__name__)
@@ -151,7 +153,37 @@ def needs_confirmation(job: Job, config: PipelineConfig | None, registry: Regist
             f"{len(regular)} regular file(s) in {STEP_FOLDERS['import']} (not symlinks); "
             "they may be your only copy of the originals"
         )
+    reasons.extend(_unsaved_edit_reasons(job))
     return reasons
+
+
+def _unsaved_edit_reasons(job: Job) -> list[str]:
+    """Real files in step folders 02-08 and their `_rejected/` folders whose photo has not
+    been delivered: hand-edited files, materialised copies, restored originals. Cleaning
+    would delete them, and they may be the only copy of an edit."""
+    delivered = set(scan_folder(job.output))
+    found: dict[str, int] = {}
+    for step, name in STEP_FOLDERS.items():
+        if step == "import":
+            continue
+        for folder in (job.root / name, job.root / name / REJECTED_DIR):
+            if not folder.is_dir() or folder.is_symlink():
+                continue
+            for entry in folder.iterdir():
+                if entry.name.startswith(".") or entry.name == README_NAME:
+                    continue
+                if entry.is_symlink() or not entry.is_file() or entry.stem in delivered:
+                    continue
+                label = f"{name}/{REJECTED_DIR}" if folder.name == REJECTED_DIR else name
+                found[label] = found.get(label, 0) + 1
+    if not found:
+        return []
+    total = sum(found.values())
+    where = ", ".join(f"{label} ({count})" for label, count in sorted(found.items()))
+    return [
+        f"{total} real file(s) of photos that are not delivered yet in {where} (not symlinks); "
+        "they may be your only copy of an edit"
+    ]
 
 
 @contextmanager
@@ -168,30 +200,42 @@ def job_lock(job: Job) -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+#: Names of the temporary entries nightlab creates (prefix + the random suffix of
+#: `tempfile.mkstemp`/`mkdtemp` or `secrets.token_hex`). Nothing else is ever swept.
+_TEMP_SUFFIX = r"[a-z0-9_]{8}"
+_STEP_TEMP = re.compile(
+    rf"\.tmp-{_TEMP_SUFFIX}|\.tmp-materialise-{_TEMP_SUFFIX}|\.tmp-reject-[0-9a-f]{{12}}"
+)
+_ROOT_TEMP = re.compile(rf"\.tmp-deliver-{_TEMP_SUFFIX}|\.report-{_TEMP_SUFFIX}")
+_OUTPUT_TEMP = re.compile(rf"\.nightlab\.tmp-{_TEMP_SUFFIX}|\.tmp-deliver-{_TEMP_SUFFIX}")
+
+
 def sweep_stale(job: Job) -> int:
     """Remove leftovers of interrupted runs, strictly by name pattern, never via symlinks.
 
-    - `.nightlab/`: `.tmp-*`, `.report-*`
-    - each step folder: `.tmp-*`
+    Only the exact temporary names nightlab creates match (see the patterns above):
+    - `.nightlab/`: `.tmp-deliver-*`, `.report-*`
+    - each step folder: `.tmp-*`, `.tmp-materialise-*`, `.tmp-reject-*`
     - output root: `.nightlab.tmp-*`, `.tmp-deliver-*`
+    A user's own files that merely start with such a prefix are left alone.
     """
-    removed = _sweep(job.root, (".tmp-", ".report-"))
+    removed = _sweep(job.root, _ROOT_TEMP)
     for name in STEP_FOLDERS.values():
         folder = job.root / name
         if folder.is_dir() and not folder.is_symlink():
-            removed += _sweep(folder, (".tmp-",))
-    removed += _sweep(job.output, (".nightlab.tmp-", ".tmp-deliver-"))
+            removed += _sweep(folder, _STEP_TEMP)
+    removed += _sweep(job.output, _OUTPUT_TEMP)
     if removed:
         log.info("removed %d stale temporary entr(ies)", removed)
     return removed
 
 
-def _sweep(folder: Path, prefixes: tuple[str, ...]) -> int:
+def _sweep(folder: Path, pattern: re.Pattern[str]) -> int:
     removed = 0
     with os.scandir(folder) as it:
         entries = list(it)
     for entry in entries:
-        if not entry.name.startswith(prefixes):
+        if not pattern.fullmatch(entry.name):
             continue
         path = Path(entry.path)
         if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):

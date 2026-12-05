@@ -30,9 +30,18 @@ from nightlab.job import (
     open_job,
     sweep_stale,
 )
+from nightlab.models import (
+    ModelError,
+    ModelSpec,
+    ensure_model,
+    is_cached,
+    is_offline,
+    load_catalogue,
+)
 from nightlab.photos import scan_folder
 from nightlab.registry import Registry
-from nightlab.report import RunReport
+from nightlab.report import RunReport, escape_control
+from nightlab.requirements import check_requirements, required_models
 
 log = logging.getLogger("nightlab")
 
@@ -52,6 +61,9 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument(
         "--dry-run", action="store_true", help="show what would be done, write nothing"
     )
+    run_p.add_argument(
+        "--no-hints", action="store_true", help="do not print hints (they are still stored)"
+    )
     run_p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
 
     clean_p = sub.add_parser("clean", help="empty all step folders of a job")
@@ -60,6 +72,21 @@ def build_parser() -> argparse.ArgumentParser:
     clean_p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
 
     sub.add_parser("tools", help="list installed tools")
+
+    models_p = sub.add_parser("models", help="list and download the models tools may need")
+    models_sub = models_p.add_subparsers(dest="models_command", required=True)
+    models_sub.add_parser("list", help="list known models and whether they are downloaded")
+    download_p = models_sub.add_parser(
+        "download", help="download models (default: those the config needs)"
+    )
+    download_p.add_argument("names", nargs="*", metavar="NAME", help="models to download")
+    download_p.add_argument("--all", action="store_true", help="download every known model")
+    download_p.add_argument(
+        "--config",
+        "-c",
+        type=Path,
+        help="pipeline.toml whose models to download (default: built-in)",
+    )
     return parser
 
 
@@ -67,6 +94,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "tools":
         return _cmd_tools()
+    if args.command == "models":
+        return _cmd_models(args)
     handlers = _setup_logging(getattr(args, "verbose", False))
     previous_handler = _install_sigterm()
     try:
@@ -102,10 +131,17 @@ def _restore_sigterm(previous: Any) -> None:
 
 
 # ------------------------------------------------------------------------ logging
+class _SafeFormatter(logging.Formatter):
+    """Console formatter that neutralises control characters (terminal escape injection)."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return escape_control(super().format(record), keep_newlines=True)
+
+
 def _setup_logging(verbose: bool) -> list[logging.Handler]:
     console = logging.StreamHandler(sys.stderr)
     console.setLevel(logging.DEBUG if verbose else logging.WARNING)
-    console.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
+    console.setFormatter(_SafeFormatter("%(levelname)s: %(message)s"))
     log.setLevel(logging.DEBUG)
     log.addHandler(console)
     return [console]
@@ -126,7 +162,7 @@ def _teardown_logging(handlers: list[logging.Handler]) -> None:
 
 
 def _fail(message: str) -> int:
-    print(f"error: {message}", file=sys.stderr)
+    print(f"error: {escape_control(message, keep_newlines=True)}", file=sys.stderr)
     return 1
 
 
@@ -157,6 +193,8 @@ def _cmd_run(args: argparse.Namespace, handlers: list[logging.Handler]) -> int:
     config, warnings = loaded
     for warning in warnings:
         log.warning("%s", warning)
+    if not _prepare_requirements(config, registry, args.dry_run):
+        return 1
 
     try:
         if args.dry_run:
@@ -172,8 +210,38 @@ def _cmd_run(args: argparse.Namespace, handlers: list[logging.Handler]) -> int:
     except JobError as exc:
         return _fail(str(exc))
 
-    _print_report(report)
+    _print_report(report, show_hints=not args.no_hints)
     return 0 if report.ok else 1
+
+
+def _prepare_requirements(config: PipelineConfig, registry: Registry, dry_run: bool) -> bool:
+    """Check packages, programs and models of the used tools; download missing models.
+
+    Returns False (after printing the reasons) if the run must not start. A dry run only
+    reports what would be downloaded.
+    """
+    result = check_requirements(config, registry, load_catalogue())
+    if result.errors:
+        print("error: the tools of this configuration cannot run here:", file=sys.stderr)
+        for problem in result.errors:
+            print(f"  - {problem}", file=sys.stderr)
+        return False
+    if dry_run:
+        for spec in result.missing_models:
+            print(f"would download model {spec.name} ({_megabytes(spec.size)})")
+        return True
+    try:
+        for spec in result.missing_models:
+            print(f"downloading model {spec.name} ({_megabytes(spec.size)}) ...", file=sys.stderr)
+            ensure_model(spec)
+    except ModelError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
+def _megabytes(size: int) -> str:
+    return f"{size / 1_000_000:.1f} MB"
 
 
 def _prepare_job(
@@ -205,14 +273,12 @@ def _dry_run(
     return run(Job(args.output), config, registry, dry_run=True, initial_positions=seeds)
 
 
-def _print_report(report: RunReport) -> None:
+def _print_report(report: RunReport, show_hints: bool = True) -> None:
     if report.dry_run:
         print("dry run: nothing was written")
-    print(report.render_table())
+    print(report.render(show_hints))
     if report.problems:
-        print(f"\n{report.error_count} error(s):")
-        for problem in report.problems:
-            print(f"  {problem.step}: {problem.photo}: {problem.message}")
+        print("\n" + report.render_problems())
 
 
 # ------------------------------------------------------------------------- clean
@@ -257,21 +323,97 @@ def _ask(reasons: list[str]) -> bool:
 # ------------------------------------------------------------------------- tools
 def _cmd_tools() -> int:
     registry = Registry.from_entry_points()
-    rows = [("tool", "steps", "accepts", "produces")]
+    rows = [("tool", "type", "steps", "accepts", "produces", "group")]
     for info in registry.all():
         rows.append(
             (
                 info.name,
+                info.tool_type,
                 ",".join(info.steps),
                 ",".join(info.accepts) or "-",
                 info.produces or ("same" if info.accepts else "-"),
+                ("yes" if info.group else "no") if info.tool_type == "judge" else "-",
             )
         )
-    widths = [max(len(row[i]) for row in rows) for i in range(4)]
+    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
     for row in rows:
         print(
             "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip()
         )
     for warning in registry.warnings:
         print(f"warning: {warning}", file=sys.stderr)
+    return 0
+
+
+# ------------------------------------------------------------------------ models
+def _cmd_models(args: argparse.Namespace) -> int:
+    warnings: list[str] = []
+    catalogue = load_catalogue(warnings)
+    if args.models_command == "list":
+        return _models_list(catalogue)
+    return _models_download(args, catalogue)
+
+
+def _models_list(catalogue: dict[str, ModelSpec]) -> int:
+    rows = [("name", "size", "license", "cached")]
+    for spec in sorted(catalogue.values(), key=lambda s: s.name):
+        rows.append(
+            (spec.name, _megabytes(spec.size), spec.license, "yes" if is_cached(spec) else "no")
+        )
+    widths = [max(len(row[i]) for row in rows) for i in range(4)]
+    for row in rows:
+        print(
+            "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip()
+        )
+    return 0
+
+
+def _models_download(args: argparse.Namespace, catalogue: dict[str, ModelSpec]) -> int:
+    config_path = resolve_config_path(args.config, None)
+    registry = Registry.from_entry_points()
+    offline = False
+    config: PipelineConfig | None = None
+    if args.config is not None or not (args.all or args.names):
+        loaded = _load_and_validate(config_path, registry)
+        if loaded is None:
+            return 1
+        config = loaded[0]
+    else:  # explicit names without a config: the built-in default decides about offline mode
+        config = load_config(config_path)
+    offline = is_offline(config.offline)
+    specs: list[ModelSpec]
+    if args.all:
+        specs = sorted(catalogue.values(), key=lambda s: s.name)
+    elif args.names:
+        unknown = [name for name in args.names if name not in catalogue]
+        if unknown:
+            known = ", ".join(sorted(catalogue)) or "none"
+            return _fail(f"unknown model(s): {', '.join(unknown)} (known: {known})")
+        specs = [catalogue[name] for name in dict.fromkeys(args.names)]
+    else:
+        specs, problems = required_models(config, registry, catalogue)
+        if problems:
+            return _fail("; ".join(problems))
+    if not specs:
+        print("nothing to download")
+        return 0
+    return _download_all(specs, offline)
+
+
+def _download_all(specs: list[ModelSpec], offline: bool) -> int:
+    for spec in specs:
+        if is_cached(spec):
+            print(f"{spec.name}: already downloaded")
+            continue
+        if offline:
+            return _fail(
+                f"cannot download {spec.name!r}: offline mode is on "
+                "([models] offline in the config or NIGHTLAB_OFFLINE)"
+            )
+        print(f"{spec.name}: downloading {_megabytes(spec.size)} ...")
+        try:
+            path = ensure_model(spec)
+        except ModelError as exc:
+            return _fail(str(exc))
+        print(f"{spec.name}: saved to {path}")
     return 0

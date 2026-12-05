@@ -7,12 +7,19 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from nightlab.batch import BatchRunner, plan_tools
 from nightlab.config import PipelineConfig, StepSpec
+from nightlab.fileops import link_no_overwrite, replace_with_copy, symlink_to_real
 from nightlab.job import Job
-from nightlab.kinds import KIND_PRIORITY, kind_of
+from nightlab.kinds import KIND_PRIORITY
 from nightlab.photos import Photo, scan_folder
 from nightlab.registry import Registry
-from nightlab.report import PhotoProblem, RunReport, StepStats
+from nightlab.rejection import (
+    REJECTED_DIR,
+    read_rejected_section,
+    unknown_rejection,
+)
+from nightlab.report import PhotoProblem, RejectedEntry, RunReport, StepStats
 from nightlab.steps import (
     PROCESSING_STEPS,
     README_NAME,
@@ -21,7 +28,7 @@ from nightlab.steps import (
     STEPS,
     previous_step,
 )
-from nightlab.tools.base import PhotoError, ToolContext, is_import_tool, umask_mode
+from nightlab.tools.base import PhotoError
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +56,7 @@ def run(
     except (KeyboardInterrupt, SystemExit):
         # never leave a stale report that looks current: write a partial one, marked
         engine.report.interrupted = True
+        engine.sync_rejected(best_effort=True)
         if not dry_run:
             engine.report.write_json(job.report_path)
         raise
@@ -82,6 +90,18 @@ class _Engine:
     virtual_done: set[str] = field(default_factory=set)
     virtual_in_folder: dict[str, set[str]] = field(default_factory=dict)
     scans: dict[str, dict[str, Photo]] = field(default_factory=dict)
+    rejected_scans: dict[str, dict[str, Photo]] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.runner = BatchRunner(
+            config=self.config,
+            registry=self.registry,
+            report=self.report,
+            source_files=self._source_files,
+            input_file=self._input_file,
+            fail=self._fail,
+            advance=self._advance,
+        )
 
     # ------------------------------------------------------------------ driver
     def execute(self) -> RunReport:
@@ -89,7 +109,12 @@ class _Engine:
         self.virtual_in_folder["import"] = set(self.virtual_positions)
         self._rescan()
         import_stats = StepStats(
-            "import", self._label(self.config.steps["import"]), done=0, new=None, waiting=None
+            "import",
+            self._label(self.config.steps["import"]),
+            done=0,
+            new=None,
+            rejected=None,
+            waiting=None,
         )
         self.report.steps.append(import_stats)
         for step in PROCESSING_STEPS:
@@ -97,11 +122,70 @@ class _Engine:
         self._rescan()
         for stats in self.report.steps:
             stats.done = self._count_in_folder(stats.step)
+        self.sync_rejected()
         return self.report
+
+    def sync_rejected(self, best_effort: bool = False) -> None:
+        """Set `report.rejected` to the photos that are rejected according to the folders.
+
+        Entries of earlier runs are kept while the photo is still rejected; photos without
+        an entry (new this run, or the report was lost) get one. With `best_effort`
+        (interruption) failures are logged and ignored.
+        """
+        try:
+            self._rescan()
+            rejected_at = self._rejected_at(self._positions())
+            previous = self._previous_rejected()
+            current: dict[str, RejectedEntry] = {}
+            new = {entry.photo: entry for entry in self.report.new_rejections}
+            for stem, index in sorted(rejected_at.items()):
+                step = FOLDER_STEPS[index - 1]
+                entry = new.get(stem) or previous.get(stem)
+                if entry is None or entry.step != step:
+                    entry = self._unknown_rejection(stem, step)
+                current[stem] = entry
+            self.report.rejected = current
+        except Exception as exc:
+            if not best_effort:
+                raise
+            log.debug("could not determine the rejected photos: %s", exc)
+            self.report.rejected = self._carried_over_rejected()
+
+    def _carried_over_rejected(self) -> dict[str, RejectedEntry]:
+        """Fallback when the folders cannot be examined (interruption): the previous report's
+        entries plus the rejections of this run."""
+        try:
+            carried = read_rejected_section(self.job.report_path)
+        except Exception:  # a hostile or damaged report must never break the run
+            carried = {}
+        carried.update({entry.photo: entry for entry in self.report.new_rejections})
+        return carried
+
+    def _previous_rejected(self) -> dict[str, RejectedEntry]:
+        """The `rejected` section of the previous report ({} if there is none)."""
+        try:
+            return read_rejected_section(self.job.report_path)
+        except Exception as exc:  # incl. RecursionError and OverflowError of a hostile report
+            # a dry run (also the one `clean` does) stays quiet: nothing is rewritten by it
+            level = logging.DEBUG if self.dry_run else logging.WARNING
+            log.log(
+                level,
+                "the previous report.json could not be read (%s); "
+                "the reasons of earlier rejections are unknown",
+                exc,
+            )
+            return {}
+
+    def _unknown_rejection(self, stem: str, step: str) -> RejectedEntry:
+        photo = self.rejected_scans[step][stem]
+        return unknown_rejection(stem, step, photo.working_file)
 
     def _rescan(self) -> None:
         self.scans = {step: scan_folder(self.job.step_dir(step)) for step in FOLDER_STEPS}
         self.scans["deliver"] = scan_folder(self.job.output)
+        self.rejected_scans = {
+            step: scan_folder(self.job.step_dir(step) / REJECTED_DIR) for step in FOLDER_STEPS[1:]
+        }
 
     def _count_in_folder(self, step: str) -> int:
         """Photos that have a file in the step's folder (virtually, in a dry run)."""
@@ -127,6 +211,23 @@ class _Engine:
             positions[stem] = max(positions.get(stem, 0), index)
         return {stem: pos for stem, pos in positions.items() if stem not in done}
 
+    def _rejected_at(self, positions: dict[str, int]) -> dict[str, int]:
+        """Photos that are rejected, with the (1-based) index of the step that rejected them.
+
+        A photo is rejected at step k if any of its files is in `0k_<step>/_rejected/` and
+        none is in folder k or later (its position is below k). Restoring a photo means
+        putting a file into folder k, which raises its position.
+        """
+        done = set(self.scans["deliver"]) | self.virtual_done
+        result: dict[str, int] = {}
+        for index, step in enumerate(FOLDER_STEPS, start=1):
+            if step == "import":
+                continue
+            for stem in self.rejected_scans[step]:
+                if stem not in done and positions.get(stem, 0) < index:
+                    result[stem] = index  # later steps overwrite earlier ones
+        return result
+
     # ------------------------------------------------------------------- steps
     def _process_step(self, step: str) -> None:
         self._rescan()
@@ -135,7 +236,11 @@ class _Engine:
         stats = StepStats(step, self._label(spec), done=0, new=0, waiting=0)
         self.report.steps.append(stats)
         positions = self._positions()
-        candidates = sorted(stem for stem, pos in positions.items() if pos == index - 1)
+        rejected_at = self._rejected_at(positions)
+        # a photo that is rejected anywhere is a candidate nowhere
+        candidates = sorted(
+            stem for stem, pos in positions.items() if pos == index - 1 and stem not in rejected_at
+        )
         log.debug("step %s (%s): %d candidate(s)", step, stats.tool, len(candidates))
 
         if spec.kind == "manual":
@@ -145,6 +250,13 @@ class _Engine:
             raise PhotoError("deliver must be a tool")  # prevented by config validation
 
         folder = None if step == "deliver" else self.job.step_dir(step)
+        if spec.kind == "tools" and step != "deliver":
+            assert folder is not None
+            if not self.dry_run:
+                self.runner.process(step, spec, candidates, folder, stats, index)
+                return
+            if any(t.judge for t in plan_tools(self.registry, step, spec.tools)):
+                stats.rejected = None  # judges are not executed in a dry run
         for stem in candidates:
             try:
                 made = self._process_photo(step, spec, stem, folder)
@@ -240,7 +352,7 @@ class _Engine:
             return
         if not working.exists():
             raise PhotoError(f"broken symlink {working.name}")
-        _replace_with_copy(working)
+        replace_with_copy(working)
         log.info("%s: materialised %s for editing", stem, working.name)
 
     def _write_readme(self, step: str, waiting: int) -> None:
@@ -276,10 +388,7 @@ class _Engine:
         if step == "deliver":
             return self._deliver(spec, stem, working)
         assert folder is not None
-        if spec.kind == "none":
-            _symlink_to_real(working, folder / working.name)
-            return True
-        self._run_tools(step, spec, stem, working, folder)
+        symlink_to_real(working, folder / working.name)  # `none`
         return True
 
     def _input_file(self, step: str, stem: str) -> Path:
@@ -290,11 +399,31 @@ class _Engine:
             raise PhotoError("photo vanished from " + STEP_FOLDERS[prev])
         if photo.ambiguous:
             raise PhotoError(f"ambiguous files in {STEP_FOLDERS[prev]} (several files of one kind)")
-        if prev in SELECTION_STEPS and self.config.steps[prev].kind == "manual":
+        if prev in SELECTION_STEPS and (
+            self.config.steps[prev].kind == "manual"
+            or self._links_to_source(photo.working_file, stem)
+        ):
+            # selected photos (linked by the engine or restored by the user) continue with
+            # the best of their source files, so e.g. a restored preview JPEG selects the RAW;
+            # a link to some other file (say, an externally edited JPEG) is used as it is
             return self._gate_working_file(stem)
         if photo.broken:
             raise PhotoError(f"broken symlink in {STEP_FOLDERS[prev]}: {photo.working_file.name}")
         return photo.working_file
+
+    def _links_to_source(self, path: Path, stem: str) -> bool:
+        """Is `path` a symlink to one of the photo's imported raw/jpeg files?"""
+        if not path.is_symlink():
+            return False
+        imported = self.scans["import"].get(stem)
+        if imported is None:
+            return False
+        target = os.path.realpath(path)
+        return any(
+            os.path.realpath(source) == target
+            for kind, source in imported.files.items()
+            if kind in ("raw", "jpeg")
+        )
 
     def _gate_working_file(self, stem: str) -> Path:
         """Selection gate rule: choose the working file from the photo's source files."""
@@ -330,116 +459,19 @@ class _Engine:
                     sources.append(path.resolve())
         return sources
 
-    def _context(self, tool_name: str, stem: str, kind: str) -> ToolContext:
-        return ToolContext(
-            photo_id=stem,
-            options=dict(self.config.options.get(tool_name, {})),
-            input_kind=kind,
-            source_files=self._source_files(stem),
-            logger=logging.getLogger(f"nightlab.tool.{tool_name}"),
-        )
-
-    def _chain(self, step: str, spec: StepSpec, stem: str, working: Path, tmp: Path) -> Path:
-        """Run the step's tools in order inside `tmp`; return the final file (maybe `working`)."""
-        current = working
-        kind = kind_of(working) or ""
-        for position, name in enumerate(spec.tools):
-            tool = self.registry.get(step, name)
-            if is_import_tool(tool):
-                continue
-            if kind not in tool.accepts:
-                log.warning(
-                    "%s: tool %r (step %s) does not accept %s files; skipping it",
-                    stem,
-                    name,
-                    step,
-                    kind,
-                )
-                continue
-            out_dir = tmp / f"t{position}"
-            out_dir.mkdir()
-            result = tool.run(current, out_dir, self._context(name, stem, kind))
-            if not result.is_file() or result.resolve().parent != out_dir.resolve():
-                raise PhotoError(
-                    f"tool {name!r} must return a regular file inside its out_dir (got {result})"
-                )
-            current = result
-            kind = kind_of(result) or ""
-            if not kind:
-                raise PhotoError(f"tool {name!r} produced unsupported file {result.name!r}")
-        return current
-
-    def _run_tools(self, step: str, spec: StepSpec, stem: str, working: Path, folder: Path) -> None:
-        with tempfile.TemporaryDirectory(dir=folder, prefix=".tmp-") as tmp_name:
-            final = self._chain(step, spec, stem, working, Path(tmp_name))
-            if final == working:  # no tool applied: pass through like `none`
-                _symlink_to_real(working, folder / working.name)
-                return
-            os.replace(final, folder / f"{stem}{final.suffix}")
-
     def _deliver(self, spec: StepSpec, stem: str, working: Path) -> bool:
         output = self.job.output
         with tempfile.TemporaryDirectory(dir=self.job.root, prefix=".tmp-deliver-") as tmp_name:
             tmp = Path(tmp_name)
-            final = self._chain("deliver", spec, stem, working, tmp)
+            tools = plan_tools(self.registry, "deliver", spec.tools)
+            final = self.runner.chain("deliver", tools, stem, working, tmp, {})
             if final == working:
                 final = tmp / working.name
                 shutil.copyfile(working, final)
             target = output / f"{stem}{final.suffix}"
-            if not _link_no_overwrite(final, target):
+            if not link_no_overwrite(final, target):
                 log.warning(
                     "%s: %s already exists in the output; not overwritten", stem, target.name
                 )
                 return False
         return True
-
-
-# ------------------------------------------------------------------ file helpers
-def _symlink_to_real(working: Path, dest: Path) -> None:
-    os.symlink(os.path.realpath(working), dest)
-
-
-def _replace_with_copy(link: Path) -> None:
-    """Atomically replace a symlink by a real copy of its target."""
-    fd, tmp_name = tempfile.mkstemp(prefix=".tmp-materialise-", dir=link.parent)
-    os.close(fd)
-    try:
-        shutil.copyfile(link, tmp_name)
-        shutil.copystat(link, tmp_name)
-        os.replace(tmp_name, link)
-    except BaseException:
-        Path(tmp_name).unlink(missing_ok=True)
-        raise
-
-
-def _link_no_overwrite(source: Path, target: Path) -> bool:
-    """Atomically publish a copy of `source` as `target` without ever overwriting.
-
-    The content is first written completely (and fsynced) to a hidden temp file in the
-    target folder, so a crash can never leave a truncated `target`. Then the final name
-    is claimed with `os.link`, which fails if it exists. If hard links are unsupported,
-    an existence check followed by `os.rename` is used (tiny race window: a file created
-    by another process between check and rename would be replaced).
-    Returns False if `target` already exists.
-    """
-    fd, tmp_name = tempfile.mkstemp(prefix=".tmp-deliver-", dir=target.parent)
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as dst, open(source, "rb") as src:
-            shutil.copyfileobj(src, dst)
-            dst.flush()
-            os.fchmod(dst.fileno(), umask_mode())  # mkstemp creates 0600
-            os.fsync(dst.fileno())
-        try:
-            os.link(tmp, target)
-            return True
-        except FileExistsError:
-            return False
-        except OSError:
-            pass  # hard links unsupported on this filesystem
-        if os.path.lexists(target):
-            return False
-        os.rename(tmp, target)
-        return True
-    finally:
-        tmp.unlink(missing_ok=True)

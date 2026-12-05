@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from nightlab.registry import Registry
 from nightlab.steps import STEPS
-from nightlab.tools.base import is_import_tool
+from nightlab.tools.base import is_import_tool, is_judge
 
 StepKind = Literal["none", "manual", "tools"]
 
@@ -36,6 +36,12 @@ class PipelineConfig:
     steps: dict[str, StepSpec]
     options: dict[str, Any] = field(default_factory=dict)
     parse_errors: list[str] = field(default_factory=list)
+    #: `[models] offline`: never use the network, not even for model downloads
+    offline: bool = False
+    #: `[hints] enabled`: store and print hints at all
+    hints_enabled: bool = True
+    #: `[hints] steps`: only hints of these steps; None = all steps
+    hint_steps: tuple[str, ...] | None = None
 
 
 def default_config_path() -> Path:
@@ -89,7 +95,51 @@ def parse_config(data: dict[str, Any]) -> PipelineConfig:
     if not isinstance(options, dict):
         errors.append("[options] must be a table")
         options = {}
-    return PipelineConfig(steps, options, errors)
+    offline = _parse_models_table(data.get("models", {}), errors)
+    hints_enabled, hint_steps = _parse_hints_table(data.get("hints", {}), errors)
+    return PipelineConfig(steps, options, errors, offline, hints_enabled, hint_steps)
+
+
+def _parse_hints_table(table: Any, errors: list[str]) -> tuple[bool, tuple[str, ...] | None]:
+    if not isinstance(table, dict):
+        errors.append("[hints] must be a table")
+        return True, None
+    errors.extend(
+        f"[hints]: unknown key {key!r} (allowed: enabled, steps)"
+        for key in table
+        if key not in ("enabled", "steps")
+    )
+    enabled = table.get("enabled", True)
+    if not isinstance(enabled, bool):
+        errors.append("[hints] enabled must be true or false")
+        enabled = True
+    steps: tuple[str, ...] | None = None
+    if "steps" in table:
+        raw = table["steps"]
+        if not isinstance(raw, list) or not all(isinstance(v, str) for v in raw):
+            errors.append("[hints] steps must be a list of step names")
+        else:
+            errors.extend(
+                f"[hints] steps: unknown step {name!r} (valid: {', '.join(STEPS)})"
+                for name in raw
+                if name not in STEPS
+            )
+            steps = tuple(raw)
+    return enabled, steps
+
+
+def _parse_models_table(table: Any, errors: list[str]) -> bool:
+    if not isinstance(table, dict):
+        errors.append("[models] must be a table")
+        return False
+    errors.extend(
+        f"[models]: unknown key {key!r} (allowed: offline)" for key in table if key != "offline"
+    )
+    offline = table.get("offline", False)
+    if not isinstance(offline, bool):
+        errors.append("[models] offline must be true or false")
+        return False
+    return offline
 
 
 def _parse_step(step: str, value: Any, errors: list[str]) -> StepSpec:
@@ -135,7 +185,10 @@ def validate(config: PipelineConfig, registry: Registry) -> list[str]:
             errors.append("step 'deliver' must be a tool (e.g. 'copy'), not 'none' or 'manual'")
         for name in spec.tools:
             if registry.has(step, name):
-                used.setdefault(name, []).append(registry.get(step, name))
+                tool = registry.get(step, name)
+                if step == "deliver" and is_judge(tool):
+                    errors.append(f"judge {name!r} cannot be used in step 'deliver'")
+                used.setdefault(name, []).append(tool)
             else:
                 errors.append(_unknown_tool_message(step, name, registry))
 
@@ -194,7 +247,7 @@ def _check_kind_chain(config: PipelineConfig, registry: Registry) -> list[str]:
             continue
         for name in spec.tools:
             tool = registry.get(step, name)
-            if is_import_tool(tool):
+            if is_import_tool(tool) or is_judge(tool):
                 continue
             if kind is None:
                 kind = tool.produces

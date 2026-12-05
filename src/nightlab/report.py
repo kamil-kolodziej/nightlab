@@ -3,14 +3,35 @@
 import json
 import os
 import tempfile
+import unicodedata
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from nightlab.tools.base import umask_mode
 
-COLUMNS = ("step", "tool", "done", "new", "waiting", "errors")
+REPORT_VERSION = 2
+
+#: Rejection and hint lists on the console show at most this many lines.
+CONSOLE_LIST_LIMIT = 10
+
+COLUMNS = ("step", "tool", "done", "new", "rejected", "waiting", "errors")
+
+
+def escape_control(text: str, keep_newlines: bool = False) -> str:
+    """Make `text` safe to print: control and format characters (escape sequences, bidi
+    overrides, ...) are replaced by `\\xNN` / `\\uNNNN` escapes. `report.json` keeps raw values."""
+    out = []
+    for char in text:
+        if char == "\n" and keep_newlines:
+            out.append(char)
+        elif unicodedata.category(char).startswith("C"):
+            code = ord(char)
+            out.append(f"\\x{code:02x}" if code < 0x100 else f"\\u{code:04x}")
+        else:
+            out.append(char)
+    return "".join(out)
 
 
 @dataclass
@@ -20,6 +41,8 @@ class StepStats:
     done: int = 0
     #: photos processed in this run; None where not applicable (import)
     new: int | None = 0
+    #: photos rejected in this step during this run; None where unknown (dry run of judges)
+    rejected: int | None = 0
     #: photos waiting at a manual gate; None where not applicable
     waiting: int | None = 0
     errors: int = 0
@@ -32,6 +55,26 @@ class PhotoProblem:
     message: str
 
 
+@dataclass(frozen=True)
+class RejectedEntry:
+    """A photo rejected by a judge."""
+
+    photo: str
+    step: str
+    tool: str
+    reason: str
+    scores: dict[str, float] = field(default_factory=dict)
+    since: str = ""
+
+
+@dataclass(frozen=True)
+class HintEntry:
+    photo: str
+    step: str
+    tool: str
+    text: str
+
+
 @dataclass
 class RunReport:
     steps: list[StepStats] = field(default_factory=list)
@@ -39,6 +82,13 @@ class RunReport:
     warnings: list[str] = field(default_factory=list)
     dry_run: bool = False
     interrupted: bool = False
+    started: datetime = field(default_factory=lambda: datetime.now().astimezone())
+    #: the current set of rejected photos (carried over from earlier runs, see the engine)
+    rejected: dict[str, RejectedEntry] = field(default_factory=dict)
+    #: photos rejected during this run
+    new_rejections: list[RejectedEntry] = field(default_factory=list)
+    hints: list[HintEntry] = field(default_factory=list)
+    scores: dict[str, dict[str, float]] = field(default_factory=dict)
 
     @property
     def error_count(self) -> int:
@@ -56,12 +106,28 @@ class RunReport:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
-            "dry_run": self.dry_run,
-            "interrupted": self.interrupted,
-            "steps": [asdict(s) for s in self.steps],
-            "errors": [asdict(p) for p in self.problems],
-            "warnings": self.warnings,
+            "version": REPORT_VERSION,
+            "last_run": {
+                "started": self.started.isoformat(timespec="seconds"),
+                "finished": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "dry_run": self.dry_run,
+                "interrupted": self.interrupted,
+                "steps": [asdict(s) for s in self.steps],
+                "errors": [asdict(p) for p in self.problems],
+                "warnings": self.warnings,
+                "hints": [asdict(h) for h in self.hints],
+                "scores": self.scores,
+            },
+            "rejected": {
+                photo: {
+                    "step": entry.step,
+                    "tool": entry.tool,
+                    "reason": entry.reason,
+                    "scores": entry.scores,
+                    "since": entry.since,
+                }
+                for photo, entry in sorted(self.rejected.items())
+            },
         }
 
     def write_json(self, path: Path) -> None:
@@ -70,7 +136,7 @@ class RunReport:
         try:
             os.fchmod(fd, umask_mode())  # mkstemp creates 0600
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(self.to_dict(), handle, indent=2, ensure_ascii=False)
+                json.dump(self.to_dict(), handle, indent=2, ensure_ascii=False, allow_nan=False)
                 handle.write("\n")
             os.replace(tmp_name, path)
         except BaseException:
@@ -84,7 +150,15 @@ class RunReport:
             return "-" if value is None else str(value)
 
         rows = [list(COLUMNS)] + [
-            [s.step, s.tool, cell(s.done), cell(s.new), cell(s.waiting), cell(s.errors)]
+            [
+                s.step,
+                escape_control(s.tool),
+                cell(s.done),
+                cell(s.new),
+                ("-" if s.step == "import" else "?") if s.rejected is None else str(s.rejected),
+                cell(s.waiting),
+                cell(s.errors),
+            ]
             for s in self.steps
         ]
         widths = [max(len(row[i]) for row in rows) for i in range(len(COLUMNS))]
@@ -96,3 +170,56 @@ class RunReport:
             ]
             lines.append("  ".join(parts).rstrip())
         return "\n".join(lines)
+
+    def render_problems(self) -> str:
+        """The per-photo errors for the console (control characters escaped)."""
+        if not self.problems:
+            return ""
+        lines = [f"{self.error_count} error(s):"]
+        for problem in self.problems:
+            lines.append(
+                "  " + escape_control(f"{problem.step}: {problem.photo}: {problem.message}")
+            )
+        return "\n".join(lines)
+
+    def render(self, show_hints: bool = True) -> str:
+        """The summary table plus the rejected/hints lists (each limited to 10 lines)."""
+        parts = [self.render_table()]
+        if self.new_rejections:
+            rows = [
+                (
+                    escape_control(e.photo),
+                    escape_control(f"{e.step}/{e.tool}"),
+                    escape_control(e.reason),
+                )
+                for e in self.new_rejections
+            ]
+            parts.append(_render_list(f"rejected this run ({len(rows)}):", rows))
+        if show_hints and self.hints:
+            rows = [
+                (
+                    escape_control(h.photo),
+                    escape_control(f"{h.step}/{h.tool}"),
+                    escape_control(h.text),
+                )
+                for h in self.hints
+            ]
+            parts.append(_render_list(f"hints ({len(rows)}):", rows))
+        if self.rejected:
+            parts.append(
+                f"rejected in total: {len(self.rejected)} (see .nightlab/report.json; "
+                "move a file from _rejected/ into its step folder to restore)"
+            )
+        return "\n".join(parts)
+
+
+def _render_list(title: str, rows: list[tuple[str, str, str]]) -> str:
+    shown = rows[:CONSOLE_LIST_LIMIT]
+    photo_width = max(len(row[0]) for row in shown)
+    tool_width = max(len(row[1]) for row in shown)
+    lines = [title]
+    for photo, tool, text in shown:
+        lines.append(f"  {photo.ljust(photo_width)}  {tool.ljust(tool_width)}  {text}".rstrip())
+    if len(rows) > len(shown):
+        lines.append(f"  ... {len(rows) - len(shown)} more in report.json")
+    return "\n".join(lines)

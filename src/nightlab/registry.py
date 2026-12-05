@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from importlib.metadata import entry_points
 from typing import Any
 
-from nightlab.tools.base import is_import_tool
+from nightlab.tools.base import is_import_tool, judge_problem, tool_type
 
 ENTRY_POINT_GROUP = "nightlab.tools"
 
@@ -31,6 +31,10 @@ class ToolInfo:
     steps: tuple[str, ...]
     accepts: tuple[str, ...]
     produces: str | None
+    #: `tool`, `judge` or `import`
+    tool_type: str = "tool"
+    #: judges only: evaluates the whole batch at once
+    group: bool = False
 
 
 class Registry:
@@ -46,6 +50,12 @@ class Registry:
     def add(self, tool: Any) -> None:
         """Register a tool class or instance for each step it declares."""
         instance = tool() if isinstance(tool, type) else tool
+        problem = judge_problem(instance)
+        if problem:
+            message = f"judge {instance.name!r} ignored: it {problem}"
+            log.warning(message)
+            self.warnings.append(message)
+            return
         if any(type(existing) is type(instance) for existing in self._tools):
             return  # same class registered through several entry points
         self._tools.append(instance)
@@ -96,6 +106,16 @@ class Registry:
                 produces = None
             else:
                 accepts = tuple(sorted(tool.accepts))
-                produces = tool.produces
-            infos.append(ToolInfo(tool.name, tuple(sorted(tool.steps)), accepts, produces))
+                produces = getattr(tool, "produces", None)
+            kind = tool_type(tool)
+            infos.append(
+                ToolInfo(
+                    tool.name,
+                    tuple(sorted(tool.steps)),
+                    accepts,
+                    produces,
+                    kind,
+                    kind == "judge" and bool(tool.group),
+                )
+            )
         return sorted(infos, key=lambda i: (i.name, i.steps))

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from nightlab import engine
+from nightlab import fileops
 from tests.unit.test_engine import do_run, folder, listing, make_job
 
 
@@ -19,7 +19,7 @@ def test_deliver_midway_failure_leaves_nothing(
         dst.write(b"trunc")
         raise OSError("disk full")
 
-    monkeypatch.setattr(engine.shutil, "copyfileobj", broken_copy)
+    monkeypatch.setattr(fileops.shutil, "copyfileobj", broken_copy)
     report = do_run(job, cfg)
     monkeypatch.undo()
     assert report.error_count == 2
@@ -45,9 +45,9 @@ def test_deliver_fallback_without_hardlinks_is_atomic(
         raise PermissionError("no hard links")
 
     monkeypatch.setattr(os, "link", no_link)
-    assert engine._link_no_overwrite(src, out / "t.bin")
+    assert fileops.link_no_overwrite(src, out / "t.bin")
     assert (out / "t.bin").read_bytes() == b"new"
-    assert not engine._link_no_overwrite(src, out / "t.bin")
+    assert not fileops.link_no_overwrite(src, out / "t.bin")
     assert [p.name for p in out.iterdir()] == ["t.bin"]
 
 
