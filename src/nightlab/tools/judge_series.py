@@ -3,6 +3,7 @@
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import imagehash
@@ -16,7 +17,7 @@ from nightlab.tools.base import (
     Verdict,
     check_unknown_options,
 )
-from nightlab.tools.exif import read_capture_timestamp
+from nightlab.tools.exif import BurstInfo, burst_info, read_burst_info, read_capture_timestamp
 from nightlab.tools.judge_blur import sharpness_score
 
 log = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ class _Shot:
     phash: imagehash.ImageHash | None = None
     scores: dict[str, float] = field(default_factory=dict)
     hints: list[str] = field(default_factory=list)
+    burst: BurstInfo | None = None
 
 
 def _is_number(value: object) -> bool:
@@ -55,8 +57,17 @@ class SeriesJudge:
     group = True
 
     def validate_options(self, options: dict[str, Any]) -> list[str]:
-        allowed = {"gap_seconds", "hash_distance", "keep", "rank_by", "max_span_seconds"}
+        allowed = {
+            "gap_seconds",
+            "hash_distance",
+            "keep",
+            "rank_by",
+            "max_span_seconds",
+            "use_exiftool",
+        }
         errors = check_unknown_options(options, allowed)
+        if options.get("use_exiftool", "auto") not in ("auto", "no"):
+            errors.append('use_exiftool must be "auto" or "no"')
         gap = options.get("gap_seconds", DEFAULT_GAP_SECONDS)
         if not _is_number(gap) or gap < 0:
             errors.append(f"gap_seconds must be a number >= 0 (got {gap!r})")
@@ -86,6 +97,11 @@ class SeriesJudge:
         rank_by = tuple(ctx.options.get("rank_by", DEFAULT_RANK_BY))
 
         shots = [self._describe(photo) for photo in photos]
+        if ctx.options.get("use_exiftool", "auto") != "no":
+            sources = {s.photo.stem: _sources(s.photo) for s in shots}
+            infos = read_burst_info([p for files in sources.values() for p in files])
+            for shot in shots:
+                shot.burst = burst_info(sources[shot.photo.stem], infos)
         series = _build_series(shots, gap, max_distance, max_span)
         verdicts: dict[str, Verdict] = {}
         series_id = 0
@@ -101,7 +117,7 @@ class SeriesJudge:
     @staticmethod
     def _describe(photo: JudgeInput) -> _Shot:
         """Capture time and perceptual hash of a photo (photos without a time stay alone)."""
-        sources = list(photo.source_files) or [photo.working_file]
+        sources = _sources(photo)
         shot = _Shot(photo, None, scores=dict(photo.scores))
         try:
             shot.time = read_capture_timestamp(sources)
@@ -154,6 +170,25 @@ class SeriesJudge:
                 )
 
 
+def _sources(photo: JudgeInput) -> list[Path]:
+    return list(photo.source_files) or [photo.working_file]
+
+
+def _same_burst(previous: _Shot, shot: _Shot) -> bool:
+    """Does the camera say that `shot` directly follows `previous` in one burst?"""
+    first, second = previous.burst, shot.burst
+    if first is None or second is None:
+        return False
+    if first.uuid and first.uuid == second.uuid:
+        return True
+    return (
+        first.continuous
+        and second.continuous
+        and first.sequence_index is not None
+        and second.sequence_index == first.sequence_index + 1
+    )
+
+
 def _own_sharpness(photo: JudgeInput) -> float:
     try:
         return sharpness_score(load_preview(photo))
@@ -186,8 +221,8 @@ def _belongs_to(
         return False
     if anchor.phash is None or shot.phash is None:
         return False
-    return (
-        shot.time - previous.time <= gap
-        and shot.time - anchor.time <= max_span
-        and int(anchor.phash - shot.phash) <= max_distance
-    )
+    if int(anchor.phash - shot.phash) > max_distance:
+        return False
+    if _same_burst(previous, shot):
+        return True  # the camera knows better than the clock
+    return shot.time - previous.time <= gap and shot.time - anchor.time <= max_span

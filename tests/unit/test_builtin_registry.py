@@ -15,6 +15,17 @@ def test_entry_points_contain_all_builtins() -> None:
         ("deliver", "copy"),
         ("cull", "blur"),
         ("cull", "series"),
+        ("cull", "exposure"),
+        ("cull", "duplicates"),
+        ("cull", "eyes"),
+        ("cull", "aesthetic"),
+        ("develop", "darktable"),
+        ("local", "face_light"),
+        ("local", "sky"),
+        ("style", "lut"),
+        ("crop", "level"),
+        ("export", "webp"),
+        ("export", "avif"),
     ]:
         assert reg.has(step, name), (step, name)
     assert reg.get("import", "copy") is not reg.get("deliver", "copy")

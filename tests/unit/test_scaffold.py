@@ -20,5 +20,5 @@ def test_module_entry() -> None:
 def test_version_matches_package_metadata() -> None:
     from importlib.metadata import version
 
-    assert nightlab.__version__ == "0.2.0"
+    assert nightlab.__version__ == "0.3.0"
     assert version("nightlab") == nightlab.__version__

@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from nightlab.kinds import KIND_PRIORITY, kind_of
+from nightlab.kinds import INPUT_KINDS, KIND_PRIORITY, kind_of
 
 
 @dataclass
@@ -57,7 +57,7 @@ def supported_files(folder: Path) -> list[Path]:
     """Supported, non-hidden, non-directory entries of `folder` (non-recursive), sorted."""
     result = []
     for path in sorted(folder.iterdir(), key=lambda p: p.name):
-        if path.name.startswith(".") or kind_of(path) is None or path.is_dir():
+        if path.name.startswith(".") or kind_of(path) not in INPUT_KINDS or path.is_dir():
             continue
         result.append(path)
     return result

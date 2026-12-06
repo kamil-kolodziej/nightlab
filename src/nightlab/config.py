@@ -223,13 +223,26 @@ def _validate_options(
         if name not in used:
             warnings.append(f"options given for tool {name!r}, which is not used in [steps]")
             continue
+        results = [(tool, tool.validate_options(table)) for tool in used[name]]
+        # a table shared by tools of the same name: a key is fine if any of them accepts it
+        accepted = {
+            key for key in table if any(not _is_unknown(key, messages) for _, messages in results)
+        }
         seen: set[str] = set()
-        for tool in used[name]:
-            for message in tool.validate_options(table):
-                if message not in seen:
+        for _, messages in results:
+            for message in messages:
+                skip = any(
+                    key in accepted and message.startswith(f"unknown option {key!r}")
+                    for key in table
+                )
+                if not skip and message not in seen:
                     seen.add(message)
                     errors.append(f"[options.{name}]: {message}")
     return errors
+
+
+def _is_unknown(key: str, messages: list[str]) -> bool:
+    return any(m.startswith(f"unknown option {key!r}") for m in messages)
 
 
 def _check_kind_chain(config: PipelineConfig, registry: Registry) -> list[str]:

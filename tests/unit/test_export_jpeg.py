@@ -52,7 +52,7 @@ def test_exif_copied_and_orientation_reset(tmp_path: Path, ctx_factory: Any) -> 
     assert float(sub[ExifTags.Base.ExposureTime]) == pytest.approx(1 / 250)
     assert float(sub[ExifTags.Base.FocalLength]) == pytest.approx(30)
     assert float(sub[ExifTags.Base.ExposureBiasValue]) == pytest.approx(-1 / 3)
-    assert sub[ExifTags.Base.LensModel] == "Test Lens 30mm"
+    assert sub[ExifTags.Base.LensModel] == "Test Lens 50mm"
 
 
 def test_camera_jpeg_orientation_applied_to_pixels(tmp_path: Path, ctx_factory: Any) -> None:

@@ -84,7 +84,67 @@ def spec_problem(spec: "ModelSpec") -> str | None:
 
 
 #: Models shipped in the catalogue (plugins add more through the `nightlab.models` entry points).
-BUILTIN_MODELS: tuple[ModelSpec, ...] = ()
+_APACHE = "https://www.apache.org/licenses/LICENSE-2.0"
+_LANDMARKER_REPO = "https://huggingface.co/t9749/mediapipe-face-landmarker-onnx"
+_LANDMARKER_REV = "5c3cc92b90fee044d05504404ed52983b3fd8eab"
+_SEGFORMER_REPO = "https://huggingface.co/Xenova/segformer-b0-finetuned-ade-512-512"
+_NIMA_REPO = "https://huggingface.co/cromsc/nima-mobilenet-aesthetic"
+_YUNET_REV = "f12e12798e8314f7c074a6656816c048dcc95b7a"
+_YUNET_DIR = f"https://github.com/opencv/opencv_zoo/raw/{_YUNET_REV}/models/face_detection_yunet"
+_YUNET_LICENSE = (
+    f"https://github.com/opencv/opencv_zoo/blob/{_YUNET_REV}/models/face_detection_yunet/LICENSE"
+)
+
+BUILTIN_MODELS: tuple[ModelSpec, ...] = (
+    ModelSpec(
+        name="yunet",
+        url=f"{_YUNET_DIR}/face_detection_yunet_2023mar.onnx",
+        sha256="8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+        size=232_589,
+        license="MIT",
+        license_url=_YUNET_LICENSE,
+        source="https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet",
+    ),
+    ModelSpec(
+        name="face-landmarks",
+        url=f"{_LANDMARKER_REPO}/resolve/{_LANDMARKER_REV}/face_landmarks_detector.onnx",
+        sha256="3cdfb2d9d9b3cfea1420e399e4a580b020083f91440ca68d3682bd0f2626a2e3",
+        size=4_921_016,
+        license="Apache-2.0 (Google MediaPipe Face Landmarker, ONNX conversion)",
+        license_url=_APACHE,
+        source=_LANDMARKER_REPO,
+    ),
+    ModelSpec(
+        name="face-blendshapes",
+        url=f"{_LANDMARKER_REPO}/resolve/{_LANDMARKER_REV}/face_blendshapes.onnx",
+        sha256="3f2e7be8748d33766f8078f7165ab1da72aad0c90956ad56b0046eca96134715",
+        size=1_883_829,
+        license="Apache-2.0 (Google MediaPipe Face Landmarker, ONNX conversion)",
+        license_url=_APACHE,
+        source=_LANDMARKER_REPO,
+    ),
+    ModelSpec(
+        name="segformer-b0-ade",
+        url=f"{_SEGFORMER_REPO}/resolve/d3e5499fa8701ff0453ca940a8dfeae39b2f1504/onnx/model.onnx",
+        sha256="3e5c18a4be395f16646438d54c42377ddc202edfa33d5eced0c9506de75c44c2",
+        size=15_335_446,
+        license="NVIDIA Source Code License for SegFormer (non-commercial)",
+        license_url="https://github.com/NVlabs/SegFormer/blob/master/LICENSE",
+        source=_SEGFORMER_REPO,
+    ),
+    ModelSpec(
+        name="nima-mobilenet",
+        url=(
+            f"{_NIMA_REPO}/resolve/9884a024f1f186109a52a111a99733f5b281e6d8/"
+            "nima_mobilenet_aesthetic.onnx"
+        ),
+        sha256="c58b0c39b5b8f752b1b0ebf10e07e48406780ce3bf9d4647f8c43898748fe69c",
+        size=12_867_270,
+        license="Apache-2.0 (weights by idealo; unofficial ONNX conversion)",
+        license_url="https://github.com/idealo/image-quality-assessment/blob/master/LICENSE",
+        source=_NIMA_REPO,
+    ),
+)
 
 
 def models_dir() -> Path:
@@ -131,6 +191,16 @@ def is_cached(spec: ModelSpec) -> bool:
         return True
     except OSError:
         return False
+
+
+def require_model(name: str) -> Path:
+    """Path of a cached catalogue model; never downloads (models are fetched before a run)."""
+    spec = load_catalogue().get(name)
+    if spec is None:
+        raise ModelError(f"unknown model {name!r}")
+    if not is_cached(spec):
+        raise ModelError(f"model {name!r} is not downloaded; run: nightlab models download {name}")
+    return model_path(spec)
 
 
 def is_offline(configured: bool) -> bool:

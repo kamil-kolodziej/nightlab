@@ -10,7 +10,7 @@ from nightlab.tools.base import ToolContext, check_unknown_options
 class CopyDeliver:
     name = "copy"
     steps = frozenset({"deliver"})
-    accepts = frozenset({"raw", "tiff", "jpeg"})
+    accepts = frozenset({"raw", "tiff", "jpeg", "webp", "avif"})
     produces: str | None = None
 
     def validate_options(self, options: dict[str, Any]) -> list[str]:

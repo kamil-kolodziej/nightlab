@@ -20,7 +20,7 @@ from nightlab.kinds import kind_of
 from nightlab.tools.base import PhotoError
 
 #: Images with more pixels than this are refused before they are decoded (memory cap).
-MAX_PIXELS = 200_000_000
+MAX_PIXELS = 120_000_000
 
 # Aliases document intent; numpy's dtype typing is too strict to be useful here.
 U8 = NDArray[Any]
@@ -53,8 +53,14 @@ def open_checked(source: Any, what: str = "image") -> Iterator[Image.Image]:
         yield img
 
 
+_TIFF_TYPE_SIZE = {3: 2, 4: 4, 16: 8}
+
+
 def tiff_dimensions(path: Path) -> tuple[int, int]:
-    """Width and height from the first IFD of a TIFF or BigTIFF, without decoding it."""
+    """Width and height from the first IFD of a TIFF or BigTIFF, without decoding it.
+
+    Also refuses sample sizes wider than 16 bit (their decoded arrays would be huge).
+    """
     try:
         with path.open("rb") as fh:
             head = fh.read(16)
@@ -65,22 +71,48 @@ def tiff_dimensions(path: Path) -> tuple[int, int]:
             big = magic == 43
             if big:
                 (ifd_offset,) = struct.unpack(endian + "Q", head[8:16])
-                count_fmt, count_size, entry_size = "Q", 8, 20
+                count_fmt, count_size, entry_size, inline = "Q", 8, 20, 8
             else:
                 (ifd_offset,) = struct.unpack(endian + "I", head[4:8])
-                count_fmt, count_size, entry_size = "H", 2, 12
+                count_fmt, count_size, entry_size, inline = "H", 2, 12, 4
             fh.seek(ifd_offset)
             (count,) = struct.unpack(endian + count_fmt, fh.read(count_size))
             found: dict[int, int] = {}
+            bits: list[int] = []
             for _ in range(min(count, 512)):
                 entry = fh.read(entry_size)
                 tag, kind = struct.unpack(endian + "HH", entry[:4])
+                if tag not in (256, 257, 258):
+                    continue
+                fmt = {3: "H", 4: "I", 16: "Q"}.get(kind)
+                if not fmt:
+                    continue
+                size = struct.calcsize(fmt)
+                (items,) = struct.unpack(
+                    endian + ("Q" if big else "I"), entry[4 : 4 + (8 if big else 4)]
+                )
+                value_at = 12 if big else 8
                 if tag in (256, 257):
-                    offset = 12 if big else 8
-                    fmt = {3: "H", 4: "I", 16: "Q"}.get(kind)
-                    if fmt:
-                        size = struct.calcsize(fmt)
-                        (found[tag],) = struct.unpack(endian + fmt, entry[offset : offset + size])
+                    (found[tag],) = struct.unpack(endian + fmt, entry[value_at : value_at + size])
+                    continue
+                if items > 16:
+                    raise PhotoError(f"{path.name}: unreadable TIFF sample description")
+                if items * size <= inline:
+                    raw = entry[value_at : value_at + items * size]
+                else:
+                    (where,) = struct.unpack(
+                        endian + ("Q" if big else "I"), entry[value_at : value_at + inline]
+                    )
+                    here = fh.tell()
+                    fh.seek(where)
+                    raw = fh.read(items * size)
+                    fh.seek(here)
+                bits = list(struct.unpack(endian + fmt * items, raw))
+            if bits and max(bits) > 16:
+                raise PhotoError(
+                    f"{path.name}: {max(bits)}-bit TIFF samples are not supported "
+                    "(only 8 and 16 bit)"
+                )
             return found[256], found[257]
     except (OSError, struct.error, KeyError) as exc:
         raise PhotoError(f"{path.name}: cannot read the TIFF header ({exc})") from exc

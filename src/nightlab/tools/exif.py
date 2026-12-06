@@ -1,8 +1,10 @@
 """Reading source metadata (exifread) and building Pillow EXIF for exported JPEGs."""
 
 import dataclasses
+import json
 import logging
-from collections.abc import Iterable, Mapping
+import shutil
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from fractions import Fraction
@@ -14,6 +16,8 @@ from PIL import ExifTags, Image
 from PIL.TiffImagePlugin import IFDRational
 
 from nightlab.kinds import KIND_PRIORITY, kind_of
+from nightlab.tools.base import PhotoError
+from nightlab.tools.external import run_program, version_problem
 
 log = logging.getLogger(__name__)
 
@@ -276,3 +280,79 @@ def _to_pillow(value: Any) -> Any:
     if isinstance(value, tuple):
         return tuple(_to_pillow(v) for v in value)
     return value
+
+
+# ----------------------------------------------------------------- burst information
+EXIFTOOL = "exiftool"
+EXIFTOOL_TIMEOUT = 60.0
+EXIFTOOL_BATCH = 200
+_BURST_TAGS = (
+    "BurstUUID",
+    "SequenceImageNumber",
+    "ReleaseMode",
+    "ReleaseMode2",
+    "ContinuousDrive",
+    "DriveMode",
+)
+_CONTINUOUS_TAGS = ("ReleaseMode", "ReleaseMode2", "ContinuousDrive", "DriveMode")
+
+
+@dataclass(frozen=True)
+class BurstInfo:
+    """What the camera recorded about continuous shooting, as far as exiftool knows it."""
+
+    #: identifier shared by all shots of a burst (some cameras and phones write one)
+    uuid: str | None = None
+    #: the drive mode was a continuous or burst mode
+    continuous: bool = False
+    #: position of the shot within its sequence, if the camera numbers them
+    sequence_index: int | None = None
+
+
+def read_burst_info(paths: Sequence[Path]) -> dict[Path, BurstInfo]:
+    """Burst information of files, read with one exiftool call per 200 files.
+
+    Returns an empty dict if exiftool is not installed or fails; a photo without usable data
+    maps to an empty `BurstInfo`.
+    """
+    if not paths or shutil.which(EXIFTOOL) is None or version_problem(EXIFTOOL):
+        return {}
+    found: dict[Path, BurstInfo] = {}
+    for start in range(0, len(paths), EXIFTOOL_BATCH):
+        chunk = list(paths[start : start + EXIFTOOL_BATCH])
+        command = [EXIFTOOL, "-json", "-q", *(f"-{tag}" for tag in _BURST_TAGS), "--"]
+        try:
+            result = run_program([*command, *map(str, chunk)], EXIFTOOL_TIMEOUT)
+            entries = json.loads(result.stdout) if result.returncode == 0 else None
+        except (PhotoError, ValueError) as exc:
+            log.debug("exiftool burst information unavailable: %s", exc)
+            return {}
+        if not isinstance(entries, list):
+            return {}
+        by_name = {str(p): p for p in chunk}
+        for entry in entries:
+            if isinstance(entry, dict) and str(entry.get("SourceFile")) in by_name:
+                found[by_name[str(entry["SourceFile"])]] = _burst_from_entry(entry)
+    return found
+
+
+def _burst_from_entry(entry: Mapping[str, Any]) -> BurstInfo:
+    uuid = entry.get("BurstUUID")
+    modes = " ".join(str(entry.get(tag, "")) for tag in _CONTINUOUS_TAGS).lower()
+    index = entry.get("SequenceImageNumber")
+    return BurstInfo(
+        uuid=str(uuid) if uuid else None,
+        continuous="continuous" in modes or "burst" in modes,
+        sequence_index=index if isinstance(index, int) and not isinstance(index, bool) else None,
+    )
+
+
+def burst_info(files: Iterable[Path], infos: Mapping[Path, BurstInfo]) -> BurstInfo | None:
+    """The burst information of a photo's files (RAW preferred), or None if none is known."""
+    ordered = sorted(
+        files, key=lambda p: KIND_PRIORITY.index(k) if (k := kind_of(p)) in KIND_PRIORITY else 99
+    )
+    for path in ordered:
+        if path in infos:
+            return infos[path]
+    return None

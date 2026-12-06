@@ -89,6 +89,11 @@ class Tool(Protocol):
         """Return error messages for invalid options (empty list if valid)."""
         ...
 
+    # Optional, for every tool and judge: `requires_packages`, `requires_programs` and
+    # `requires_models` (tuples of names) declare what the tool always needs, and
+    # `requirements_for(options) -> {"packages": ..., "programs": ..., "models": ...}` adds
+    # needs that depend on its options. A failing `requirements_for` is a configuration error.
+
     def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
         """Write a new file into `out_dir` and return its path.
 

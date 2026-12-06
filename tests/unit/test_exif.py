@@ -26,7 +26,7 @@ def test_metadata_from_tags_maps_types() -> None:
         "EXIF ISOSpeedRatings": Tag([1600]),
         "EXIF FocalLength": Tag([Fraction(30)]),
         "EXIF ExposureBiasValue": Tag([Fraction(-2, 3)]),
-        "EXIF LensModel": Tag("30mm F1.4"),
+        "EXIF LensModel": Tag("50mm F2"),
     }
     meta = metadata_from_tags(tags)
     assert meta.make == "EXAMPLE"
@@ -37,7 +37,7 @@ def test_metadata_from_tags_maps_types() -> None:
     assert meta.f_number == 4
     assert meta.iso == 1600
     assert meta.exposure_bias == Fraction(-2, 3)
-    assert meta.lens_model == "30mm F1.4"
+    assert meta.lens_model == "50mm F2"
 
 
 def test_metadata_from_tags_missing_and_fallback_iso() -> None:

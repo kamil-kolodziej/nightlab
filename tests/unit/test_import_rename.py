@@ -1,0 +1,127 @@
+"""Import option `rename = "date"`."""
+
+import logging
+from pathlib import Path
+
+import pytest
+
+from nightlab.cli import main
+from nightlab.config import load_config
+from nightlab.job import JobError, create_job
+from nightlab.steps import STEP_FOLDERS
+from tests.conftest import make_source_jpeg
+from tests.fakes import make_registry
+from tests.helpers import write_config
+
+NAMES = {"link", "copy"}
+
+
+def raw_with_date(path: Path, taken: str) -> Path:
+    """A file that the metadata reader treats like a camera RAW with this DateTimeOriginal."""
+    return make_source_jpeg(path, taken=taken)
+
+
+def job_for(tmp_path: Path, inp: Path, tool: str, rename: str | None = "date") -> Path:
+    extra = f'\n[options.{tool}]\nrename = "{rename}"\n' if rename else ""
+    config = write_config(tmp_path / "c.toml", extra=extra, import_tool=tool)
+    out = tmp_path / "out"
+    create_job(out, inp, config, load_config(config), make_registry())
+    return out / ".nightlab" / STEP_FOLDERS["import"]
+
+
+def names(folder: Path) -> list[str]:
+    return sorted(p.name for p in folder.iterdir())
+
+
+@pytest.mark.parametrize("tool", sorted(NAMES))
+def test_pair_gets_one_new_stem_from_the_raw(tmp_path: Path, tool: str) -> None:
+    inp = tmp_path / "in"
+    inp.mkdir()
+    raw_with_date(inp / "DSC001.ARW", "2026:03:04 10:20:30")
+    make_source_jpeg(inp / "DSC001.JPG", taken="2026:03:04 10:20:39")  # the JPEG says :39
+    imported = job_for(tmp_path, inp, tool)
+    assert names(imported) == ["20260304-102030-DSC001.ARW", "20260304-102030-DSC001.JPG"]
+    assert all(p.is_symlink() == (tool == "link") for p in imported.iterdir())
+
+
+def test_without_a_raw_the_jpeg_date_is_used(tmp_path: Path) -> None:
+    inp = tmp_path / "in"
+    inp.mkdir()
+    make_source_jpeg(inp / "P1.JPG", taken="2025:12:31 23:59:58")
+    assert names(job_for(tmp_path, inp, "copy")) == ["20251231-235958-P1.JPG"]
+
+
+def test_missing_date_keeps_the_name_and_warns(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    inp = tmp_path / "in"
+    inp.mkdir()
+    (inp / "NODATE.JPG").write_bytes(b"not really a jpeg")
+    make_source_jpeg(inp / "OK.JPG", taken="2026:01:02 03:04:05")
+    with caplog.at_level(logging.WARNING):
+        imported = job_for(tmp_path, inp, "link")
+    assert names(imported) == ["20260102-030405-OK.JPG", "NODATE.JPG"]
+    assert "NODATE" in caplog.text and "no capture date" in caplog.text
+
+
+def test_default_keeps_names(tmp_path: Path) -> None:
+    inp = tmp_path / "in"
+    inp.mkdir()
+    make_source_jpeg(inp / "P1.JPG")
+    assert names(job_for(tmp_path, inp, "link", rename=None)) == ["P1.JPG"]
+    (tmp_path / "x").mkdir()
+    assert names(job_for(tmp_path / "x", inp, "link", rename="none")) == ["P1.JPG"]
+
+
+def test_name_collision_aborts_job_creation(tmp_path: Path) -> None:
+    inp = tmp_path / "in"
+    inp.mkdir()
+    make_source_jpeg(inp / "A.JPG", taken="2026:01:02 03:04:05")
+    (inp / "20260102-030405-A.JPG").write_bytes(b"no date in here")  # keeps this very name
+    with pytest.raises(JobError, match="same name"):
+        job_for(tmp_path, inp, "link")
+    out = tmp_path / "out"
+    assert not out.exists() or not (out / ".nightlab").exists()
+
+
+def test_collision_through_the_cli_leaves_nothing_behind(tmp_path: Path) -> None:
+    inp = tmp_path / "in"
+    inp.mkdir()
+    make_source_jpeg(inp / "A.JPG", taken="2026:01:02 03:04:05")
+    (inp / "20260102-030405-A.JPG").write_bytes(b"no date in here")
+    config = write_config(
+        tmp_path / "c.toml", extra='\n[options.link]\nrename = "date"\n', import_tool="link"
+    )
+    out = tmp_path / "out"
+    assert main(["run", "--input", str(inp), "--output", str(out), "--config", str(config)]) == 1
+    assert not (out / ".nightlab").exists()
+
+
+def test_option_validation() -> None:
+    from nightlab.tools.importers import CopyImport, LinkImport
+
+    for tool in (LinkImport(), CopyImport()):
+        assert tool.validate_options({"rename": "date"}) == []
+        assert tool.validate_options({"rename": "none"}) == []
+        assert tool.validate_options({"rename": "time"}) and tool.validate_options({"x": 1})
+
+
+def test_renamed_photos_flow_through_the_run(tmp_path: Path) -> None:
+    inp = tmp_path / "in"
+    inp.mkdir()
+    make_source_jpeg(inp / "A.JPG", orientation=1, size=(160, 120), textured=True,
+                     taken="2026:01:02 03:04:05")  # fmt: skip
+    config = write_config(
+        tmp_path / "c.toml", extra='\n[options.link]\nrename = "date"\n', import_tool="link"
+    )
+    out = tmp_path / "out"
+    assert main(["run", "--input", str(inp), "--output", str(out), "--config", str(config)]) == 0
+    assert (out / "20260102-030405-A.jpg").is_file() or (out / "20260102-030405-A.JPG").is_file()
+
+
+@pytest.mark.parametrize("taken", ["0099:01:02 03:04:05", "0999:12:31 23:59:59"])
+def test_year_below_1000_is_an_invalid_date(tmp_path: Path, taken: str) -> None:
+    inp = tmp_path / "in"
+    inp.mkdir()
+    make_source_jpeg(inp / "OLD.JPG", taken=taken)
+    assert names(job_for(tmp_path, inp, "copy")) == ["OLD.JPG"]

@@ -9,8 +9,11 @@ run is resumable and idempotent and safe to start from a nightly timer.
 - Out of the box: `nightlab run --input photos --output out` turns camera RAW files
   into improved JPEGs. The default pipeline needs only Python packages: no models and no
   external programs (see [Dependencies & licences](#dependencies--licences)).
-- Automatic culling: blurry photos and weaker shots of a burst are set aside, not deleted,
-  and can be restored (see [Rejection](#rejection)).
+- Automatic culling: blurry or badly exposed photos, closed eyes, duplicates and weaker
+  shots of a burst are set aside, not deleted, and can be restored
+  (see [Rejection](#rejection)).
+- Optional AI tools run locally on the CPU: face-aware sharpness, eye state, sky
+  adjustments, face lighting and aesthetic scores (see [Models](#models)).
 - Originals are never modified or deleted.
 - Extensible through Python entry points.
 - Your photos stay on your machine and there is no telemetry. The only network access is
@@ -85,26 +88,73 @@ to `OUT/.nightlab/pipeline.toml` when the job is created and used for later runs
 
 ### Built-in tools
 
-| Tool | Step(s) | Behaviour |
-|---|---|---|
-| `link`, `copy` | import | symlink / copy supported files from the input folder |
-| `blur` | cull | judge: rejects photos that are blurry everywhere (see [Rejection](#rejection)) |
-| `series` | cull | group judge: keeps the best shot(s) of a burst and rejects the alternatives |
-| `basic` | develop | RAW to 16-bit TIFF: camera white balance, auto exposure (`target_key`), filmic curve, sRGB, ISO-dependent denoise |
-| `clahe` | local, style | CLAHE on lightness, blended by `amount` (0-1) |
-| `jpeg` | export | optional unsharp mask (`sharpen`), JPEG at `quality`, EXIF copied from the source files (including GPS unless `gps = "strip"`) |
-| `copy` | deliver | copy the finished file into the output folder (never overwrites) |
+The defaults of the built-in pipeline are marked (default); everything else is opt-in.
+The columns on the right say what a tool needs beyond the base install (details in
+[Dependencies & licences](#dependencies--licences)).
+
+| Tool | Step(s) | Behaviour | Needs |
+|---|---|---|---|
+| `link`, `copy` | import | symlink / copy supported files from the input folder; `rename = "date"` prefixes the names with the capture time | - |
+| `blur` (default) | cull | judge: rejects photos that are blurry everywhere; looks at the largest face if the `yunet` model is available | `yunet` (optional) |
+| `exposure` | cull | judge: rejects extreme over- or underexposure, hints at moderate clipping | - |
+| `eyes` | cull | judge: rejects photos whose main face has both eyes closed | extra `ai`, 3 models |
+| `duplicates` | cull | group judge: near-identical frames regardless of time, keeps the best | - |
+| `series` (default) | cull | group judge: keeps the best shot(s) of a burst and rejects the alternatives | exiftool (optional) |
+| `aesthetic` | cull | judge: reports an aesthetic score (never rejects unless asked) | extra `ai`, 1 model |
+| `basic` (default) | develop | RAW to 16-bit TIFF: lens correction, camera white balance, auto exposure (`target_key`), filmic curve, sRGB, ISO-dependent denoise | `lensfunpy` |
+| `darktable` | develop | RAW to 16-bit TIFF with `darktable-cli` (optionally a style and the RAW's sidecar) | `darktable-cli` |
+| `clahe` (default) | local, style | CLAHE on lightness, blended by `amount` (0-1) | - |
+| `face_light` | local | lifts dark faces gently with a soft mask | 1 model |
+| `sky` | local | darkens the sky and adds contrast there only | extra `ai`, 1 model |
+| `lut` | style | applies a 3D LUT from a `.cube` file | - |
+| `level` | crop | straightens a tilted horizon and crops the borders | - |
+| `jpeg` (default) | export | optional resize (`max_side`), unsharp mask (`sharpen`), JPEG at `quality`, EXIF copied from the source files (including GPS unless `gps = "strip"`) | exiftool (optional) |
+| `webp`, `avif` | export | the same options as `jpeg`, written as WebP / AVIF | exiftool (optional) |
+| `copy` (default) | deliver | copy the finished file into the output folder (never overwrites) | - |
 
 Tools that evaluate photos instead of changing them are called *judges*; `nightlab tools`
 shows each tool's type (`tool`, `judge` or `import`). A step may list judges and
 processing tools together, for example `cull = ["blur", "series"]`. The tools of a step run
 one after the other across all photos of the run, so a judge sees the results of the
-tools before it.
+tools before it. Put `eyes` (or `aesthetic`) before `series` or `duplicates`: their scores
+are then used to pick the best shot.
 
 Options live in `[options.<tool>]` and are keyed by tool name only, so a tool used in two
-steps (for example `clahe` in `local` and `style`) shares one option table.
+steps (for example `clahe` in `local` and `style`) shares one option table. This also means
+that `import = "copy"` and `deliver = "copy"` share `[options.copy]`; each tool reads only the
+keys it knows (here `rename` belongs to the import), and a key that no tool of that name
+accepts is a configuration error.
 
 `nightlab tools` lists everything installed, including plugins.
+
+An example pipeline using most tools:
+
+```toml
+[steps]
+import  = "link"
+cull    = ["blur", "exposure", "eyes", "duplicates", "series"]
+develop = "basic"
+local   = ["face_light", "sky", "clahe"]
+style   = "none"
+crop    = "level"
+export  = "jpeg"
+deliver = "copy"
+
+[options.link]
+rename = "date"
+
+[options.jpeg]
+max_side = 3000
+metadata = "exiftool"
+```
+
+#### `import`: `link` and `copy`
+
+`rename = "none" | "date"` (default `"none"`). With `"date"` every file name is prefixed
+with the capture time, `YYYYMMDD-HHMMSS-<original name>`, read from the EXIF
+`DateTimeOriginal`; both files of a RAW+JPEG pair get the same prefix, taken from the RAW if
+there is one. A photo without a capture time keeps its name (a warning is logged). If two
+files would end up with the same name, the job is not created.
 
 #### `blur`
 
@@ -115,7 +165,44 @@ counts as sharp) and rejects photos below a threshold. Options:
 
 - `strictness = "low" | "medium" | "high"` (default `"low"`: only obvious cases) sets the
   threshold to 50, 80 or 120;
-- `threshold = <number>` overrides the strictness.
+- `threshold = <number>` overrides the strictness;
+- `use_faces = "auto" | "yes" | "no"` (default `"auto"`): when a face is found, a photo is
+  also kept if the largest face is sharp (`face_sharpness`, the Laplacian variance of the
+  face reduced to 256 px; faces narrower than 48 px of the preview are ignored). `"auto"`
+  does this only if the `yunet` model is already downloaded, `"yes"` requires it (and
+  downloads it before the run), `"no"` never looks for faces.
+  The report gets a `faces` score (the number of faces found) whenever detection ran; in
+  `"auto"` mode without the model a single hint tells you how to download it;
+- `face_threshold = <number>`: the limit for `face_sharpness`; the default follows the
+  strictness (25, 40 or 60).
+
+#### `exposure`
+
+Reports `clipped_highlights` (percent of pixels at least 250 of 255 in luma),
+`clipped_shadows` (at most 5) and `mean_luma`. It rejects only extremes. The limits per
+`strictness` (`"low"` default, `"medium"`, `"high"`) are: highlights above 40 / 25 / 15 %,
+shadows above 90 / 75 / 60 %, mean luma below 8 / 15 / 25 or above 247 / 240 / 230.
+`max_highlights`, `max_shadows`, `min_luma` and `max_luma` override single limits.
+Moderate clipping (highlights above 5 %, shadows above 15 %) only adds a hint such as
+"8 % highlights clipped".
+
+#### `eyes`
+
+Detects faces (YuNet), reads the eye blink scores of up to `max_faces` faces (default 5;
+faces narrower than 40 px are skipped) with the MediaPipe face landmark and blendshape models
+(converted to ONNX, run by onnxruntime; the `mediapipe` package is not used) and reports
+`eyes_open` = 1 minus the larger blink score of the largest face. The photo is rejected only
+if both eyes of the largest face are closed (only the largest face decides; if it has no
+usable landmarks the photo is kept with a hint) (blink at least `blink_threshold`, default 0.6;
+`strictness = "medium"` or `"high"` lower it to 0.5 or 0.4). Closed eyes of a smaller face only
+add a hint. Photos without a face are kept and get no score.
+
+#### `duplicates`
+
+Frames whose perceptual hash is within `hash_distance` (default 4) of the first frame of a
+group (names in alphabetical order), whatever their capture times, form a group. The best
+frame by `rank_by` (default `["eyes_open", "sharpness"]`, like `series`) stays; the others
+are rejected as `duplicate of <best photo>`. It reports `duplicate_group` and `duplicate_size`.
 
 #### `series`
 
@@ -130,6 +217,85 @@ photos (default 1) stay; the others are rejected with the reason
 (default `["eyes_open", "sharpness"]`) using the scores of earlier tools; a score missing
 for any photo of the series is not used, and if nothing is left `series` measures the
 sharpness itself. It reports `series_id` and `series_size` for photos in a series.
+
+If `exiftool` is installed, burst information of the camera is used as well
+(`use_exiftool = "auto"`, the default; `"no"` never runs it): shots with the same burst
+identifier, or consecutive sequence numbers in a continuous drive mode, stay in one series
+even if they are further apart than `gap_seconds`. They must still look alike
+(`hash_distance`). Without exiftool only the capture times count.
+
+#### `aesthetic`
+
+Reports `aesthetic`, the mean of the 1-10 score distribution of the NIMA (MobileNet)
+model, for ranking. It never rejects unless `reject_below` is set (a number from 1 to 10).
+
+#### `basic` and `darktable`
+
+`basic` corrects the lens (`lens_correction = true`, the default): distortion, lateral
+chromatic aberration and vignetting from the [lensfun](https://lensfun.github.io/) database,
+looked up by the EXIF camera and lens name and applied in linear light before tone mapping.
+A lens that is not in the database leaves the photo as it is and adds the hint
+`lens not in lensfun database: <name>`. `lens_correction = false` switches it off.
+
+`darktable` runs `darktable-cli` and needs darktable installed. The RAW is hard-linked (or
+copied) into a private temporary folder, together with darktable's configuration, cache and
+an in-memory library, and sidecar writing is turned off: your originals and your darktable
+library are never touched. Options:
+
+- `style = "<name>"`: a darktable style; it needs `use_user_config = true`, because styles
+  live in your `~/.config/darktable`;
+- `use_user_config = true|false` (default `false`): make your styles available. `darktablerc`,
+  `data.db` and `styles/` of your darktable configuration folder (`$XDG_CONFIG_HOME/darktable`
+  or `~/.config/darktable`) are copied into the private temporary folder, and `darktable-cli`
+  runs on the copy only, so your own files are never changed. The library is not used;
+- `xmp = "auto" | "none"` (default `"auto"`): apply the darktable sidecar
+  (`<name>.ARW.xmp` or `<name>.xmp`) found next to the original RAW;
+- `timeout = <seconds>` (default 300).
+
+#### `face_light` and `sky`
+
+Both tools assume sRGB-encoded data; an embedded ICC profile is passed through unchanged.
+
+`face_light` finds faces (YuNet) and lifts each one inside a soft elliptical mask, in linear
+light, by at most `amount` EV (default 0.3), only if the face is darker than the median of
+the image by more than `min_gap` EV (default 0.5). Highlights are never pushed into clipping.
+Without a face, or without a dark one, the file is passed on unchanged.
+
+`sky` segments the sky at 512 px (SegFormer-B0, ADE20K), sharpens the mask along the edges
+of the image (guided filter) to avoid halos, and inside the sky darkens by `darken` EV
+(default 0.3), adds local contrast (`contrast`, default 0.3, CLAHE) and a little colour
+(`saturation`, default 0.1). With less than `min_fraction` (default 0.05) sky the file is
+unchanged and the hint `no sky detected` is added.
+
+#### `lut` and `level`
+
+`lut` applies a 3D LUT from a `.cube` file (`file`, required; `~` is expanded) with trilinear
+interpolation, blended by `strength` (0-1, default 1). `file` must be an absolute path
+(or start with `~`), because a relative path would depend on where nightlab is started. The
+LUT is applied to the sRGB-encoded image, as most creative LUTs expect. 1D LUTs and
+unknown keywords in the file are not supported. A missing or invalid file is a configuration
+error. The file is read line by line and limited to 16 MiB. Expect about 10 s per 24 MP photo
+(numpy, in strips).
+
+`level` detects the dominant near-horizontal line (Canny and a probabilistic Hough transform
+on a reduced copy), within `max_angle` degrees (default 5) of horizontal. If the lines agree
+well enough (`min_confidence`, default 0.5, relative to the image width) it rotates by the
+median angle and crops to the largest rectangle of the original aspect ratio that has no
+empty borders. The agreeing lines must form one dominant line: parallel stripes (floorboards,
+fences) are not mistaken for a horizon. Otherwise the file is unchanged with the hint
+`horizon not detected`.
+
+#### `jpeg`, `webp`, `avif`
+
+Options: `quality` (JPEG 92, WebP 90, AVIF 75), `sharpen` (0-2, default 0.3), `gps`
+(`"keep"` or `"strip"`), `max_side` (reduce the long side to at most this many pixels, never
+enlarges) and `metadata = "basic" | "exiftool"` (default `"basic"`). `"exiftool"` copies all
+metadata from the RAW (or else the camera JPEG) with exiftool, sets Orientation to 1 and
+removes embedded previews; it needs `exiftool` on the `PATH`, version 12.38 or newer (older ones have a code-execution
+flaw, CVE-2022-23935; nightlab checks `exiftool -ver` before the run). WebP and AVIF files are an
+output format: they are delivered like JPEGs but never imported from an input folder.
+WebP is limited to 16383 pixels per side; a larger image is reduced to that, with a hint. AVIF
+needs a Pillow build with AVIF support (the usual wheels have it).
 
 ### Rejection
 
@@ -188,8 +354,18 @@ steps = ["cull", "local"]      # optional: only hints of these steps (default: a
 
 ### Models
 
-Some tools need a model file (a neural network, for example). The default pipeline needs
-none; tools that do declare it, and nightlab handles it before the run starts:
+Some tools need a model file (a neural network). Built-in models, all small ONNX files that
+run on the CPU:
+
+| Model | Used by | Size | Licence |
+|---|---|---|---|
+| `yunet` (face detection) | `blur` (optional), `eyes`, `face_light` | 0.2 MB | MIT |
+| `face-landmarks`, `face-blendshapes` (MediaPipe Face Landmarker, ONNX) | `eyes` | 4.9 + 1.9 MB | Apache-2.0 |
+| `segformer-b0-ade` (SegFormer-B0, ADE20K) | `sky` | 15 MB | NVIDIA Source Code License (non-commercial) |
+| `nima-mobilenet` (NIMA aesthetic score) | `aesthetic` | 12.9 MB | Apache-2.0 (weights by idealo; unofficial ONNX conversion) |
+
+The default pipeline needs none; tools that do declare it, and nightlab handles it before
+the run starts:
 
 - `nightlab models list` shows the known models with size, licence and whether they are in
   the cache.
@@ -218,9 +394,11 @@ names what to install.
 
 ### Speed and memory
 
-Expect roughly 20-30 s per 24 MP photo on an 8-core CPU,
+Expect roughly 20-30 s per 24 MP photo on an 8-core CPU for the default pipeline,
 mostly the non-local-means denoise for ISO above 400. Peak memory is about 2 GB per photo
-(photos are processed one at a time).
+(photos are processed one at a time). The model-based tools add a few seconds per photo:
+detection and segmentation run on reduced copies of the image, and lens correction and the
+`sky` mask work on the full image in strips.
 
 ## How it works
 
@@ -331,7 +509,9 @@ class TooDark:
 `JudgeInput` has `stem`, `working_file`, `kind`, `source_files` and the `scores` reported by
 earlier tools of the step. A tool (or judge) may declare `requires_packages`,
 `requires_programs` (executables on `PATH`) and `requires_models` (names from the model
-catalogue). Plugins can add models by exposing a `ModelSpec` (or a list of them) under the
+catalogue); needs that depend on the options can be returned by an optional
+`requirements_for(options)` method as a mapping with the keys `packages`, `programs` and
+`models`. Plugins can add models by exposing a `ModelSpec` (or a list of them) under the
 entry point group `nightlab.models`. Call external programs with an argument list (never
 through a shell) and a timeout.
 
@@ -358,8 +538,9 @@ can use CC0 sample RAW files from <https://raw.pixls.us/>.
   Your photos, file names and metadata never leave your machine.
 - Plugins are ordinary Python packages and run with your permissions. Install only plugins
   you trust.
-- Images with more than 200 megapixels (`nightlab.tools.imageio.MAX_PIXELS`) are refused
-  before they are decoded, and decompression-bomb warnings of Pillow are errors.
+- Images with more than 120 megapixels (`nightlab.tools.imageio.MAX_PIXELS`) are refused
+  before they are decoded (TIFFs with samples wider than 16 bit too), and decompression-bomb
+  warnings of Pillow are errors.
 - A tool or judge that changes a file it was given (for example through a symlink to an
   original) fails the photo with "modified its input".
 - Control characters in file names, reasons and messages are escaped on the console;
@@ -380,22 +561,36 @@ The base install needs only Python packages. Optional parts are marked.
 |---|---|---|
 | `rawpy` (bundles LibRaw) | RAW decoding | MIT; LibRaw is LGPL-2.1 / CDDL-1.0 |
 | `numpy` | arrays | BSD-3-Clause |
-| `opencv-python-headless` | image processing | Apache-2.0 |
-| `pillow` | JPEG reading and writing | MIT-CMU (HPND) |
+| `opencv-python-headless` | image processing, face detection (YuNet) | Apache-2.0 |
+| `pillow` (11.3 or newer) | JPEG, WebP and AVIF reading and writing | MIT-CMU (HPND) |
 | `exifread` | reading EXIF | BSD-3-Clause |
-| `imagehash` (with `scipy`, `PyWavelets`) | perceptual hash for `series` | BSD-2-Clause (BSD-3-Clause, MIT) |
-| `onnxruntime` (extra `ai`) | model-based tools; no built-in tool of this version needs it | MIT |
-| external programs (for example darktable, exiftool) | optional; only for tools that declare them | see the program |
-| model files | none are used by the built-in tools yet; `nightlab models list` shows each model's licence | per model |
+| `imagehash` (with `scipy`, `PyWavelets`) | perceptual hash for `series` and `duplicates` | BSD-2-Clause (BSD-3-Clause, MIT) |
+| `lensfunpy` (bundles lensfun) | lens correction in `basic` | MIT; lensfun is LGPL-3.0, its lens database CC-BY-SA-3.0 |
+| `onnxruntime` (extra `ai`) | running the ONNX models of `eyes`, `sky` and `aesthetic` | MIT |
+| `darktable-cli` (darktable) | optional program for `darktable` | GPL-3.0 |
+| `exiftool` (12.38 or newer) | optional program for `metadata = "exiftool"` and burst information; older versions are refused (CVE-2022-23935) | Perl Artistic License / GPL |
+| model files | see [Models](#models) | per model, shown by `nightlab models list` |
 
-| Built-in tool | Python packages | Extra | External program | Model |
-|---|---|---|---|---|
-| `link`, `copy`, `basic`, `clahe`, `jpeg` | base install | - | - | - |
-| `blur` | base install | - | - | - |
-| `series` | base install (`imagehash`) | - | - | - |
+| Built-in tool | Python packages | Extra | External program | Model | Licence of the model |
+|---|---|---|---|---|---|
+| `link`, `copy`, `clahe`, `exposure`, `duplicates`, `lut`, `level`, `webp`, `avif` | base install | - | - | - | - |
+| `jpeg` | base install | - | `exiftool` only for `metadata = "exiftool"` | - | - |
+| `blur` | base install | - | - | `yunet` only for `use_faces` `"yes"` or `"auto"` | MIT |
+| `series` | base install (`imagehash`) | - | `exiftool` optional (burst information) | - | - |
+| `basic` | base install (`lensfunpy` for the lens correction) | - | - | - | - |
+| `darktable` | base install | - | `darktable-cli` | - | - |
+| `face_light` | base install | - | - | `yunet` | MIT |
+| `eyes` | `onnxruntime` | `ai` | - | `yunet`, `face-landmarks`, `face-blendshapes` | MIT, Apache-2.0 |
+| `sky` | `onnxruntime` | `ai` | - | `segformer-b0-ade` | NVIDIA Source Code License (non-commercial) |
+| `aesthetic` | `onnxruntime` | `ai` | - | `nima-mobilenet` | Apache-2.0 (weights by idealo) |
 
-Licences are quoted from the packages' metadata; check the upstream projects for the
-authoritative text.
+Install the extra with `uv sync --extra ai` or `pip install "nightlab[ai]"`. The
+`mediapipe` package is deliberately not used: it would pull in a second OpenCV build that
+clashes with `opencv-python-headless`.
+
+The SegFormer model is licensed for non-commercial use only; the other models and
+libraries allow private and commercial use. Licences are quoted from the packages' metadata
+and the model pages; check the upstream projects for the authoritative text.
 
 ## Licence
 

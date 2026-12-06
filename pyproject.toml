@@ -1,6 +1,6 @@
 [project]
 name = "nightlab"
-version = "0.2.0"
+version = "0.3.0"
 description = "Automatic, resumable photo post-processing workflow driven by plain folders."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -10,9 +10,10 @@ dependencies = [
     "rawpy",
     "numpy",
     "opencv-python-headless>=4.8,<5",
-    "pillow",
+    "pillow>=11.3",
     "exifread",
     "imagehash",
+    "lensfunpy",
 ]
 
 [project.optional-dependencies]
@@ -31,6 +32,17 @@ nightlab = "nightlab.cli:main"
 "deliver.copy" = "nightlab.tools.deliver:CopyDeliver"
 "cull.blur" = "nightlab.tools.judge_blur:BlurJudge"
 "cull.series" = "nightlab.tools.judge_series:SeriesJudge"
+"cull.exposure" = "nightlab.tools.judge_exposure:ExposureJudge"
+"cull.duplicates" = "nightlab.tools.judge_duplicates:DuplicatesJudge"
+"cull.eyes" = "nightlab.tools.judge_eyes:EyesJudge"
+"cull.aesthetic" = "nightlab.tools.judge_aesthetic:AestheticJudge"
+"develop.darktable" = "nightlab.tools.develop_darktable:DarktableDevelop"
+"local.face_light" = "nightlab.tools.local_face_light:FaceLight"
+"local.sky" = "nightlab.tools.local_sky:SkyTool"
+"style.lut" = "nightlab.tools.style_lut:LutTool"
+"crop.level" = "nightlab.tools.crop_level:LevelTool"
+"export.webp" = "nightlab.tools.export_web:WebpExport"
+"export.avif" = "nightlab.tools.export_web:AvifExport"
 
 [build-system]
 requires = ["hatchling"]
@@ -54,7 +66,7 @@ strict = true
 files = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["cv2", "cv2.*", "rawpy", "rawpy.*", "exifread", "exifread.*", "imagehash", "imagehash.*"]
+module = ["cv2", "cv2.*", "onnxruntime", "onnxruntime.*", "lensfunpy", "lensfunpy.*", "rawpy", "rawpy.*", "exifread", "exifread.*", "imagehash", "imagehash.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

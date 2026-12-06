@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import os
 import signal
 import sys
 from collections.abc import Sequence
@@ -38,12 +39,17 @@ from nightlab.models import (
     is_offline,
     load_catalogue,
 )
-from nightlab.photos import scan_folder
+from nightlab.photos import supported_files
 from nightlab.registry import Registry
 from nightlab.report import RunReport, escape_control
 from nightlab.requirements import check_requirements, required_models
 
 log = logging.getLogger("nightlab")
+
+
+def _absolute(text: str) -> Path:
+    """A path argument as an absolute path (never relative, never mistaken for an option)."""
+    return Path(os.path.abspath(text))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -55,9 +61,15 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     run_p = sub.add_parser("run", help="create a job (first run) and reconcile all steps")
-    run_p.add_argument("--output", "-o", type=Path, required=True, help="output folder (the job)")
-    run_p.add_argument("--input", "-i", type=Path, help="input folder (read only at job creation)")
-    run_p.add_argument("--config", "-c", type=Path, help="pipeline.toml (default: job or built-in)")
+    run_p.add_argument(
+        "--output", "-o", type=_absolute, required=True, help="output folder (the job)"
+    )
+    run_p.add_argument(
+        "--input", "-i", type=_absolute, help="input folder (read only at job creation)"
+    )
+    run_p.add_argument(
+        "--config", "-c", type=_absolute, help="pipeline.toml (default: job or built-in)"
+    )
     run_p.add_argument(
         "--dry-run", action="store_true", help="show what would be done, write nothing"
     )
@@ -67,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
 
     clean_p = sub.add_parser("clean", help="empty all step folders of a job")
-    clean_p.add_argument("--output", "-o", type=Path, required=True)
+    clean_p.add_argument("--output", "-o", type=_absolute, required=True)
     clean_p.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation")
     clean_p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
 
@@ -84,7 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
     download_p.add_argument(
         "--config",
         "-c",
-        type=Path,
+        type=_absolute,
         help="pipeline.toml whose models to download (default: built-in)",
     )
     return parser
@@ -269,7 +281,7 @@ def _dry_run(
     check_import_input(tool, name, args.input)
     seeds: dict[str, int] = {}
     if tool is not None and tool.needs_input:
-        seeds = {stem: 1 for stem in scan_folder(args.input)}
+        seeds = {stem: 1 for stem in {p.stem for p in supported_files(args.input)}}
     return run(Job(args.output), config, registry, dry_run=True, initial_positions=seeds)
 
 

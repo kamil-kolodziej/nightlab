@@ -3,6 +3,11 @@
 Plugins should import from here only::
 
     from nightlab.plugin import Tool, Judge, ImportTool, ToolContext, PhotoError
+
+A tool or judge may declare what it needs: the attributes `requires_packages`,
+`requires_programs` and `requires_models` (tuples of names), and optionally the method
+`requirements_for(options)`, which returns a mapping with the same keys for needs that depend
+on the tool's options. These are checked before a run.
 """
 
 from nightlab.models import ModelSpec

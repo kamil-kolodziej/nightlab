@@ -148,7 +148,7 @@ def test_preview_refuses_a_huge_raw_before_decoding(
 
 
 def test_default_pixel_limit() -> None:
-    assert imageio.MAX_PIXELS == 200_000_000
+    assert imageio.MAX_PIXELS == 120_000_000
 
 
 # ------------------------------------------------- tools must not modify their inputs
@@ -299,3 +299,36 @@ def test_materialised_copy_is_owner_writable_even_if_the_original_is_not(
     assert not link.is_symlink() and link.read_bytes() == b"data"
     assert stat.S_IMODE(link.stat().st_mode) & stat.S_IWUSR
     assert stat.S_IMODE(original.stat().st_mode) == 0o444
+
+
+def test_tiff_wider_than_16_bit_is_refused_before_decoding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import cv2
+    import numpy as np
+
+    from nightlab.plugin import PhotoError
+
+    ok, encoded = cv2.imencode(".tif", np.zeros((8, 8, 3), dtype=np.float32))
+    assert ok
+    path = tmp_path / "float.tif"
+    path.write_bytes(encoded.tobytes())
+
+    def forbidden(*args: object) -> None:
+        raise AssertionError("must not be decoded")
+
+    monkeypatch.setattr(imageio.cv2, "imdecode", forbidden)
+    with pytest.raises(PhotoError, match="32-bit"):
+        imageio.read_image(path)
+
+
+@pytest.mark.parametrize("dtype", ["uint8", "uint16"])
+def test_8_and_16_bit_tiffs_are_still_read(tmp_path: Path, dtype: str) -> None:
+    import cv2
+    import numpy as np
+
+    ok, encoded = cv2.imencode(".tif", np.zeros((8, 8, 3), dtype=dtype))
+    assert ok
+    path = tmp_path / "ok.tif"
+    path.write_bytes(encoded.tobytes())
+    assert imageio.read_image(path).dtype == np.dtype(dtype)

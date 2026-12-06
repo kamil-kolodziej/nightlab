@@ -28,7 +28,7 @@ def test_kind_of(name: str, kind: str | None) -> None:
 
 
 def test_priority() -> None:
-    assert KIND_PRIORITY == ("raw", "tiff", "jpeg")
+    assert KIND_PRIORITY == ("raw", "tiff", "jpeg", "webp", "avif")
 
 
 def test_scan_ignores_hidden_dirs_unsupported(tmp_path: Path) -> None:

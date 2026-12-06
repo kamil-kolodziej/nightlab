@@ -42,7 +42,7 @@ def make_source_jpeg(
     sub[ExifTags.Base.ExposureTime] = IFDRational(1, 250)
     sub[ExifTags.Base.FocalLength] = IFDRational(30, 1)
     sub[ExifTags.Base.ExposureBiasValue] = IFDRational(-1, 3)
-    sub[ExifTags.Base.LensModel] = "Test Lens 30mm"
+    sub[ExifTags.Base.LensModel] = "Test Lens 50mm"
     if iso is not None:
         sub[ExifTags.Base.ISOSpeedRatings] = iso
     if rich:
@@ -97,10 +97,44 @@ def make_jpeg_no_exif(path: Path, size: tuple[int, int] = (64, 48), noisy: bool 
 
 
 @pytest.fixture(autouse=True)
-def _fresh_fakes() -> None:
+def _isolated_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
+    """No test sees the user's environment, model cache or process-wide caches.
+
+    Tests that need a particular setting set it explicitly with `monkeypatch`.
+    """
+    if "integration" in request.node.nodeid:  # the optional real-photo test uses the real setup
+        return
+    import os
+
+    for name in list(os.environ):
+        if name.startswith("NIGHTLAB_") or name in ("XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
+            monkeypatch.delenv(name)
+    cache = tmp_path / "isolated-model-cache"
+    monkeypatch.setenv("NIGHTLAB_MODELS_DIR", str(cache))
+
+    from nightlab import faces, models, onnx_runtime
+    from nightlab.tools import external, lens
+
+    models._VERIFIED.clear()
+    onnx_runtime.clear_sessions()
+    faces.clear_cache()
+    external._VERSIONS.clear()
+    lens.clear_database()
+    monkeypatch.setattr("nightlab.tools.judge_blur._auto_hint_given", False)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_fakes(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:
     from tests.fakes import reset_fake_state
+    from tests.lens_fakes import install_lensfun
 
     reset_fake_state()
+    monkeypatch.setattr("nightlab.tools.judge_blur._auto_hint_given", False)
+    if "integration" in request.node.nodeid:  # the optional real-photo test uses the real library
+        return
+    install_lensfun(monkeypatch, lenses=())  # an empty lens database: no real data is read
 
 
 @pytest.fixture

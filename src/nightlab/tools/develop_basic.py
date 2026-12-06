@@ -2,6 +2,7 @@
 
 import logging
 import math
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import numpy as np
 from nightlab.tools.base import ToolContext, check_unknown_options
 from nightlab.tools.exif import read_metadata
 from nightlab.tools.imageio import F32, U16, check_pixels, from_float, write_tiff16
+from nightlab.tools.lens import apply_lens_correction
 
 log = logging.getLogger(__name__)
 
@@ -158,7 +160,9 @@ class BasicDevelop:
     produces: str | None = "tiff"
 
     def validate_options(self, options: dict[str, Any]) -> list[str]:
-        errors = check_unknown_options(options, {"target_key"})
+        errors = check_unknown_options(options, {"target_key", "lens_correction"})
+        if "lens_correction" in options and not isinstance(options["lens_correction"], bool):
+            errors.append("lens_correction must be true or false")
         if "target_key" in options:
             value = options["target_key"]
             if (
@@ -170,9 +174,19 @@ class BasicDevelop:
                 errors.append("target_key must be a number between 0 and 1 (exclusive)")
         return errors
 
+    def requirements_for(self, options: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
+        """Lens correction needs `lensfunpy` unless it is switched off."""
+        return {} if options.get("lens_correction", True) is False else {"packages": ("lensfunpy",)}
+
     def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
         target_key = float(ctx.options.get("target_key", 0.11))
         lin = decode_raw(input_path)
+        meta = read_metadata(ctx.source_files)
+        if ctx.options.get("lens_correction", True):
+            corrected = apply_lens_correction(lin, meta)
+            if corrected.hint:
+                ctx.add_hint(corrected.hint)
+            lin = corrected.image
         exposed, gain = auto_exposure(lin, target_key)
         del lin
         ctx.logger.debug(
@@ -183,7 +197,7 @@ class BasicDevelop:
         img16 = from_float(encoded, np.uint16)
         del encoded
 
-        iso = read_metadata(ctx.source_files).iso
+        iso = meta.iso
         if iso is None:
             ctx.logger.warning("%s: ISO unknown, denoise disabled", ctx.photo_id)
         strength = denoise_strength(iso)

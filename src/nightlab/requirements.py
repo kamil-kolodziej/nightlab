@@ -10,6 +10,7 @@ from nightlab.config import PipelineConfig
 from nightlab.models import ModelSpec, is_cached, is_offline
 from nightlab.registry import Registry
 from nightlab.steps import STEPS
+from nightlab.tools.external import version_problem
 
 _find_spec = importlib.util.find_spec
 
@@ -34,17 +35,40 @@ def check_requirements(
     offline = is_offline(config.offline)
     seen_models: set[str] = set()
     for tool in _used_tools(config, registry):
-        for package in getattr(tool, "requires_packages", ()):
+        for package in _declared(tool, config, "packages", result.errors):
             if not _package_available(package):
                 result.errors.append(_package_message(tool.name, package))
-        for program in getattr(tool, "requires_programs", ()):
+        for program in _declared(tool, config, "programs", result.errors):
             if shutil.which(program) is None:
                 result.errors.append(
                     f"tool {tool.name!r} needs the program {program!r}, which is not on PATH"
                 )
-        for model_name in getattr(tool, "requires_models", ()):
+            elif (problem := version_problem(program)) is not None:
+                result.errors.append(f"tool {tool.name!r}: {problem}")
+        for model_name in _declared(tool, config, "models", result.errors):
             _check_model(tool.name, model_name, catalogue, offline, seen_models, result)
     return result
+
+
+def _declared(tool: Any, config: PipelineConfig, kind: str, errors: list[str]) -> tuple[str, ...]:
+    """What a tool needs of one kind (`packages`, `programs`, `models`).
+
+    The static `requires_<kind>` attribute always applies. A tool may also define
+    `requirements_for(options)`, returning a mapping with the same keys, for needs that
+    depend on its options (for example a program that is only used by one setting).
+    """
+    needed = list(getattr(tool, f"requires_{kind}", ()))
+    dynamic = getattr(tool, "requirements_for", None)
+    if dynamic is not None:
+        options = config.options.get(tool.name, {})
+        try:
+            extra = dynamic(options if isinstance(options, dict) else {})
+            needed.extend(name for name in extra.get(kind, ()) if name not in needed)
+        except Exception as exc:  # a plugin bug is a configuration problem, not a crash
+            message = f"tool {tool.name!r}: requirements_for() failed: {exc}"
+            if message not in errors:
+                errors.append(message)
+    return tuple(needed)
 
 
 def required_models(
@@ -55,7 +79,7 @@ def required_models(
     specs: dict[str, ModelSpec] = {}
     errors: list[str] = []
     for tool in _used_tools(config, registry):
-        for model_name in getattr(tool, "requires_models", ()):
+        for model_name in _declared(tool, config, "models", errors):
             spec = catalogue.get(model_name)
             if spec is None:
                 errors.append(_unknown_model_message(tool.name, model_name, catalogue))
