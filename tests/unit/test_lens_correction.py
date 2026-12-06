@@ -255,3 +255,56 @@ def test_strips_hold_a_bounded_number_of_pixels(width: int) -> None:
     assert rows >= 1
     assert rows * width <= max(lens.MAX_STRIP_PIXELS, width)
     assert lens.strip_rows(width * 2) <= rows
+
+
+def _vignetted(width: int = 80, height: int = 60) -> np.ndarray:  # type: ignore[type-arg]
+    from tests.lens_fakes import VIGNETTE, radius2
+
+    ys, xs = np.mgrid[0:height, 0:width]
+    falloff = (1 - VIGNETTE * radius2(xs, ys, width, height)).astype(np.float32)
+    return (0.5 * falloff)[:, :, None].repeat(3, axis=2).astype(np.float32)
+
+
+def _corner_gain(strength: float | None, monkeypatch: pytest.MonkeyPatch) -> float:
+    install_lensfun(monkeypatch)
+    FakeModifier.distortion = False
+    image = _vignetted()
+    if strength is None:
+        result = lens.apply_lens_correction(image, sample_meta())
+    else:
+        result = lens.apply_lens_correction(image, sample_meta(), vignetting=strength)
+    return float(result.image[0, 0, 0] / image[0, 0, 0])
+
+
+def test_vignetting_strength_zero_changes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_lensfun(monkeypatch)
+    FakeModifier.distortion = False
+    image = _vignetted()
+    result = lens.apply_lens_correction(image, sample_meta(), vignetting=0.0)
+    assert result.hint is None
+    assert np.allclose(result.image, image, atol=1e-6)
+
+
+def test_vignetting_strength_one_is_the_full_correction(monkeypatch: pytest.MonkeyPatch) -> None:
+    full = _corner_gain(None, monkeypatch)
+    assert full > 1.2
+    assert _corner_gain(1.0, monkeypatch) == pytest.approx(full)
+
+
+def test_vignetting_strength_half_is_halfway_in_linear_space(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    full = _corner_gain(None, monkeypatch)
+    assert _corner_gain(0.5, monkeypatch) == pytest.approx(1 + 0.5 * (full - 1), rel=1e-4)
+
+
+def test_vignetting_strength_keeps_distortion_correction(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_lensfun(monkeypatch)
+    FakeModifier.vignetting = False
+    straight = grid()
+    distorted = distort(straight)
+    result = lens.apply_lens_correction(distorted, sample_meta(), vignetting=0.0)
+    inner = (slice(35, -35), slice(45, -45))
+    assert (
+        np.abs(result.image - straight)[inner].mean() < np.abs(distorted - straight)[inner].mean()
+    )

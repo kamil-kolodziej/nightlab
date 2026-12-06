@@ -1,6 +1,6 @@
 [project]
 name = "nightlab"
-version = "0.3.0"
+version = "0.3.1"
 description = "Automatic, resumable photo post-processing workflow driven by plain folders."
 readme = "README.md"
 requires-python = ">=3.11"

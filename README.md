@@ -237,6 +237,13 @@ looked up by the EXIF camera and lens name and applied in linear light before to
 A lens that is not in the database leaves the photo as it is and adds the hint
 `lens not in lensfun database: <name>`. `lens_correction = false` switches it off.
 
+`vignetting` (a number from 0 to 1, default `0.5`) sets the strength of the vignetting
+correction: each pixel is multiplied by `1 + vignetting * (gain - 1)`, where `gain` is the
+full lensfun correction. `0` leaves the vignetting alone and `1` applies the full
+correction. The default is a deliberately partial correction that keeps some natural
+vignetting, so the corners are not lifted to the brightness of the centre. Distortion and
+chromatic aberration are always corrected fully.
+
 `darktable` runs `darktable-cli` and needs darktable installed. The RAW is hard-linked (or
 copied) into a private temporary folder, together with darktable's configuration, cache and
 an in-memory library, and sidecar writing is turned off: your originals and your darktable

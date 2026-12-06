@@ -76,3 +76,29 @@ def test_requirements_follow_the_option() -> None:
     tool = BasicDevelop()
     assert tool.requirements_for({}) == {"packages": ("lensfunpy",)}
     assert tool.requirements_for({"lens_correction": False}) == {}
+
+
+def test_vignetting_option_validation() -> None:
+    tool = BasicDevelop()
+    for good in (0, 0.0, 0.5, 1, 1.0):
+        assert tool.validate_options({"vignetting": good}) == []
+    for bad in (-0.1, 1.1, True, "0.5", None, float("nan")):
+        assert tool.validate_options({"vignetting": bad}), bad
+
+
+def test_vignetting_option_reaches_the_correction(
+    setup: tuple[Path, Path], tmp_path: Path, ctx_factory: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[float] = []
+    original = develop_basic.apply_lens_correction
+
+    def spy(image: Any, meta: Any, vignetting: float = 1.0) -> Any:
+        seen.append(vignetting)
+        return original(image, meta, vignetting=vignetting)
+
+    monkeypatch.setattr(develop_basic, "apply_lens_correction", spy)
+    database = install_lensfun(monkeypatch, lenses=("Test Lens 50mm",))
+    database.cameras = ("TC-1",)
+    develop(*setup, tmp_path, ctx_factory)
+    develop(*setup, tmp_path, ctx_factory, vignetting=0.2)
+    assert seen == [0.5, 0.2]

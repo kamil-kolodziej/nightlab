@@ -153,6 +153,9 @@ def decode_raw(path: Path) -> F32:
 
 
 # ---------------------------------------------------------------------------- tool
+DEFAULT_VIGNETTING = 0.5
+
+
 class BasicDevelop:
     name = "basic"
     steps = frozenset({"develop"})
@@ -160,9 +163,17 @@ class BasicDevelop:
     produces: str | None = "tiff"
 
     def validate_options(self, options: dict[str, Any]) -> list[str]:
-        errors = check_unknown_options(options, {"target_key", "lens_correction"})
+        errors = check_unknown_options(options, {"target_key", "lens_correction", "vignetting"})
         if "lens_correction" in options and not isinstance(options["lens_correction"], bool):
             errors.append("lens_correction must be true or false")
+        if "vignetting" in options:
+            amount = options["vignetting"]
+            if (
+                isinstance(amount, bool)
+                or not isinstance(amount, int | float)
+                or not 0 <= amount <= 1
+            ):
+                errors.append("vignetting must be a number between 0 and 1")
         if "target_key" in options:
             value = options["target_key"]
             if (
@@ -183,7 +194,9 @@ class BasicDevelop:
         lin = decode_raw(input_path)
         meta = read_metadata(ctx.source_files)
         if ctx.options.get("lens_correction", True):
-            corrected = apply_lens_correction(lin, meta)
+            corrected = apply_lens_correction(
+                lin, meta, vignetting=float(ctx.options.get("vignetting", DEFAULT_VIGNETTING))
+            )
             if corrected.hint:
                 ctx.add_hint(corrected.hint)
             lin = corrected.image

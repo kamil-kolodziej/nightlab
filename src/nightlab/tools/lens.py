@@ -65,11 +65,12 @@ def _database() -> Any:
     return _DATABASE
 
 
-def apply_lens_correction(image: F32, meta: Metadata) -> LensResult:
+def apply_lens_correction(image: F32, meta: Metadata, vignetting: float = 1.0) -> LensResult:
     """Correct `image` (linear float32 BGR) for the lens named in `meta`.
 
     The input array is never modified. Without a usable lens profile the same array is
-    returned together with a hint.
+    returned together with a hint. `vignetting` (0 to 1) scales the vignetting correction:
+    the gain is blended linearly, `original * (1 + vignetting * (gain - 1))`.
     """
     if not meta.lens_model:
         return LensResult(image, "lens correction skipped: the lens is not named in the EXIF data")
@@ -95,10 +96,12 @@ def apply_lens_correction(image: F32, meta: Metadata) -> LensResult:
     modifier.initialize(float(meta.focal_length), aperture, pixel_format=np.float32)
 
     work = image.copy()
-    vignetting = bool(modifier.apply_color_modification(work))
+    vignetted = bool(modifier.apply_color_modification(work))
+    if vignetted and vignetting < 1.0:
+        work = image + np.float32(vignetting) * (work - image)
     geometry = _remap(work, modifier, width, height)
     if geometry is None:
-        if not vignetting:
+        if not vignetted:
             return LensResult(image, f"no lens calibration data for {meta.lens_model}")
         return LensResult(work)
     return LensResult(geometry)
