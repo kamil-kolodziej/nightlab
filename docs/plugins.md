@@ -1,0 +1,77 @@
+# Writing a nightlab plugin
+
+Tools are classes registered under the entry point group `nightlab.tools`:
+
+```toml
+# pyproject.toml of your plugin
+[project.entry-points."nightlab.tools"]
+"retouch.mytool" = "my_package.tools:MyTool"
+```
+
+```python
+from pathlib import Path
+from nightlab.plugin import (
+    ToolContext,
+)  # the stable plugin API (also: Tool, ImportTool, PhotoError)
+
+
+class MyTool:
+    name = "mytool"  # the name used in the config
+    steps = frozenset({"retouch"})  # steps where it may be used
+    accepts = frozenset({"tiff", "jpeg"})  # input kinds: raw, tiff, jpeg
+    produces = None  # output kind, None = same as input
+
+    def validate_options(self, options: dict) -> list[str]:
+        return []  # error messages for bad [options.mytool]
+
+    def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
+        out = out_dir / f"{input_path.stem}{input_path.suffix}"
+        ...  # write a NEW file, never modify input_path
+        return out
+```
+
+`ToolContext` provides `photo_id`, `options`, `input_kind`, `source_files` (the RAW and
+camera JPEG of the photo, for metadata), `logger`, and two methods to report back:
+`ctx.add_score(name, value)` and `ctx.add_hint(text)`. (Group judges report scores and hints
+through their `Verdict`s only; the context of a group call belongs to no photo.) Import tools define `name`,
+`steps = {"import"}`, `needs_input` and `run_import(input_dir, import_dir, ctx)`.
+The same tool name may exist for different steps; tools are resolved by (step, name).
+
+A **judge** evaluates photos and never writes images. A `SingleJudge` sets `group = False`
+and implements `judge(photo, ctx) -> Verdict`; a `GroupJudge` sets `group = True` and
+implements `judge_group(photos, ctx) -> {stem: Verdict}`, which receives all candidates of a
+step at once (`Judge` is the union of both). A judge whose `group` flag does not match its
+method is not registered, with a warning:
+
+```python
+from nightlab.plugin import JudgeInput, ToolContext, Verdict, load_preview
+
+
+class TooDark:
+    name = "toodark"
+    steps = frozenset({"cull"})
+    accepts = frozenset({"raw", "tiff", "jpeg"})
+    group = False
+
+    def validate_options(self, options: dict) -> list[str]:
+        return []
+
+    def judge(self, photo: JudgeInput, ctx: ToolContext) -> Verdict:
+        brightness = float(load_preview(photo).mean())  # BGR uint8, upright, at most 1500 px
+        if brightness < 20:
+            return Verdict(keep=False, reason=f"too dark ({brightness:.0f})")
+        return Verdict(keep=True, scores={"brightness": brightness})
+```
+
+`JudgeInput` has `stem`, `working_file`, `kind`, `source_files` and the `scores` reported by
+earlier tools of the step. A tool (or judge) may declare `requires_packages`,
+`requires_programs` (executables on `PATH`) and `requires_models` (names from the model
+catalogue); needs that depend on the options can be returned by an optional
+`requirements_for(options)` method as a mapping with the keys `packages`, `programs` and
+`models`. Plugins can add models by exposing a `ModelSpec` (or a list of them) under the
+entry point group `nightlab.models`. Call external programs with an argument list (never
+through a shell) and a timeout.
+
+`check_unknown_options(options, allowed)` from `nightlab.plugin` returns one error per unknown
+option key, which is what `validate_options` usually needs first. Built-in tools in
+`src/nightlab/tools/` are complete examples.

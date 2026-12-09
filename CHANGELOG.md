@@ -1,0 +1,63 @@
+# Changelog
+
+## 0.4.1 (2026-12-09)
+
+Released together with 0.4.
+
+- **Storage:** only the latest intermediate file of a photo is kept and intermediates are
+  removed on delivery, based on a record of the files nightlab wrote (`published.json`);
+  Deflate-compressed TIFFs; a free-space check (`min_free_gb`) and a clean stop of the whole run
+  when the disk is full.
+- **`series`:** a moment is now a chain of frames at most `moment_seconds` apart, or one camera
+  burst, limited by `max_span_seconds`; a frame starts a new moment only if it differs clearly
+  from the one before it. The options `gap_seconds` and `hash_distance` were renamed to
+  `moment_seconds` and `split_hash_distance` (the old names are an error that names the new
+  one).
+- **`vlm_series`:** `same_scene` and `also_keep`, so genuinely different scenes in one moment
+  are kept, with a nested decision among them.
+- **Skin:** prompt version 2 of `vlm_edit` (natural skin, no warming of scenes lit by warm
+  lamps), `max_temperature` and `max_tint`, and a skin guard judged against a tone-only
+  baseline.
+- **`vlm_local`:** prompt version 2, boxes on the model's 0-1000 grid, no temperature change on
+  faces or the main subject.
+- TIFF header checks (repeated or unsorted tags) and the OpenCV pixel cap.
+
+## 0.4.0
+
+- Local vision-language model (Qwen3-VL-8B through `llama-server` on `127.0.0.1` with a
+  per-run API key): schema-constrained answers, retries, a cache, and every retry and fallback
+  reported.
+- Tools `vlm_judge`, `vlm_series`, `vlm_edit`, `vlm_local` (SAM 2.1 masks), `vlm_crop` and the
+  deterministic `adjust`.
+- AI raw denoise in `basic` (`denoise = "nind"` or `"okeinla"`) with detail recovery and
+  highlight protection; `nafnet` for RGB images.
+- Model catalogue entries from archives (darktable-ai `.dtmodel`); a 60 MP cap for the AI
+  denoise.
+- The server cannot outlive nightlab (`PR_SET_PDEATHSIG`, pidfile); logs written without
+  following symlinks; control characters escaped in logs.
+
+## 0.3.1 (2026-12-06)
+
+- `vignetting` option of `basic` (0-1, default 0.5): partial vignetting correction.
+
+## 0.3.0 (2026-12-06)
+
+- Judges `exposure`, `duplicates`, `eyes`, `aesthetic`; `blur` checks the largest face;
+  `series` uses the camera's burst information through exiftool.
+- Lens correction in `basic` (lensfun); `darktable` tool.
+- `face_light`, `sky`, `lut`, `level`.
+- `max_side`, WebP and AVIF export, metadata copy with exiftool, `rename = "date"` on import.
+- Built-in model catalogue with pinned URLs and checksums; the `ai` extra.
+- 120 MP pixel cap, bounded `.cube` parser, exiftool 12.38 or newer.
+
+## 0.2.0 (2026-12-06)
+
+- Judges and the plugin API for them; `blur` and `series` in the default pipeline.
+- Reversible rejection into `_rejected/`.
+- `report.json` with `last_run` and the current set of rejected photos; hints and `--no-hints`.
+- Model downloads (`nightlab models`), offline mode, requirement checks before a run.
+
+## 0.1.0 (2026-12-05)
+
+- Folder-based, resumable pipeline with `run`, `clean` and `tools`; tools `link`, `copy`,
+  `basic`, `clahe`, `jpeg` and the `copy` delivery.
