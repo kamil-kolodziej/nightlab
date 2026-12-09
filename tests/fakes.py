@@ -364,7 +364,7 @@ class StubBasic(_Base):
     steps = frozenset({"develop"})
     accepts = frozenset({"raw"})
     produces = "tiff"
-    allowed_options = frozenset({"target_key"})
+    allowed_options = frozenset({"target_key", "denoise"})
 
 
 class StubClahe(_Base):

@@ -17,10 +17,8 @@ from numpy.typing import NDArray
 from PIL import Image, ImageOps
 
 from nightlab.kinds import kind_of
+from nightlab.limits import MAX_PIXELS
 from nightlab.tools.base import PhotoError
-
-#: Images with more pixels than this are refused before they are decoded (memory cap).
-MAX_PIXELS = 120_000_000
 
 # Aliases document intent; numpy's dtype typing is too strict to be useful here.
 U8 = NDArray[Any]
@@ -77,12 +75,22 @@ def tiff_dimensions(path: Path) -> tuple[int, int]:
                 count_fmt, count_size, entry_size, inline = "H", 2, 12, 4
             fh.seek(ifd_offset)
             (count,) = struct.unpack(endian + count_fmt, fh.read(count_size))
+            if count > 512:
+                raise PhotoError(f"{path.name}: unreadable TIFF header (too many tags)")
             found: dict[int, int] = {}
             bits: list[int] = []
-            for _ in range(min(count, 512)):
+            previous = -1
+            for _ in range(count):
                 entry = fh.read(entry_size)
                 tag, kind = struct.unpack(endian + "HH", entry[:4])
-                if tag not in (256, 257, 258):
+                # libtiff and OpenCV take the first of two equal tags and expect ascending
+                # order; a reader that kept the last would see other dimensions than they do
+                if tag == previous:
+                    raise PhotoError(f"{path.name}: TIFF header with a duplicate tag ({tag})")
+                if tag < previous:
+                    raise PhotoError(f"{path.name}: TIFF header with tags out of order")
+                previous = tag
+                if tag not in (256, 257, 258, 277):
                     continue
                 fmt = {3: "H", 4: "I", 16: "Q"}.get(kind)
                 if not fmt:
@@ -92,7 +100,7 @@ def tiff_dimensions(path: Path) -> tuple[int, int]:
                     endian + ("Q" if big else "I"), entry[4 : 4 + (8 if big else 4)]
                 )
                 value_at = 12 if big else 8
-                if tag in (256, 257):
+                if tag in (256, 257, 277):
                     (found[tag],) = struct.unpack(endian + fmt, entry[value_at : value_at + size])
                     continue
                 if items > 16:
@@ -113,9 +121,31 @@ def tiff_dimensions(path: Path) -> tuple[int, int]:
                     f"{path.name}: {max(bits)}-bit TIFF samples are not supported "
                     "(only 8 and 16 bit)"
                 )
-            return found[256], found[257]
+            samples = found.get(277, 1)
+            if samples not in (1, 3, 4):
+                raise PhotoError(f"{path.name}: {samples} samples per pixel are not supported")
+            width, height = found[256], found[257]
     except (OSError, struct.error, KeyError) as exc:
         raise PhotoError(f"{path.name}: cannot read the TIFF header ({exc})") from exc
+    _cross_check(path, width, height)
+    return width, height
+
+
+def _cross_check(path: Path, width: int, height: int) -> None:
+    """Compare the header read above with Pillow's own header-only read, where Pillow can
+    open the file (it cannot open every 16-bit colour TIFF; then there is nothing to compare)."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with Image.open(path) as img:
+                size = tuple(img.size)
+    except Exception:
+        return
+    if size != (width, height):
+        raise PhotoError(
+            f"{path.name}: the TIFF header and Pillow disagree about the size "
+            f"({width}x{height} against {size[0]}x{size[1]})"
+        )
 
 
 def read_image(path: Path) -> Image3:
@@ -160,10 +190,34 @@ def from_float(img: F32, dtype: type[np.uint8] | type[np.uint16]) -> Image3:
 ICC_TAG = 34675
 _TYPE_UNDEFINED = 7
 
+#: TIFF compression tag values; `none` is code 1.
+_TIFF_CODES = {"deflate": 8, "lzw": 5, "none": 1}
+_PREDICTOR_HORIZONTAL = 2
+_tiff_compression = "deflate"
+
+
+@contextmanager
+def use_tiff_compression(mode: str) -> Iterator[None]:
+    """Write the TIFFs of the block with `mode` (`deflate`, `lzw` or `none`); the previous
+    mode is restored afterwards. Compression is lossless."""
+    global _tiff_compression
+    if mode not in _TIFF_CODES:
+        raise ValueError(f"unknown TIFF compression {mode!r} (use {', '.join(_TIFF_CODES)})")
+    previous, _tiff_compression = _tiff_compression, mode
+    try:
+        yield
+    finally:
+        _tiff_compression = previous
+
 
 def write_tiff16(path: Path, bgr16: U16, icc: bytes | None = None) -> None:
-    """Write a 16-bit BGR array as TIFF, optionally embedding an ICC profile."""
-    ok, buf = cv2.imencode(".tif", bgr16)
+    """Write a 16-bit BGR array as a (by default Deflate-compressed) TIFF, optionally
+    embedding an ICC profile."""
+    code = _TIFF_CODES[_tiff_compression]
+    params = [cv2.IMWRITE_TIFF_COMPRESSION, code]
+    if code != 1:
+        params += [cv2.IMWRITE_TIFF_PREDICTOR, _PREDICTOR_HORIZONTAL]
+    ok, buf = cv2.imencode(".tif", bgr16, params)
     if not ok:
         raise ValueError(f"cannot encode TIFF {path.name}")
     data = buf.tobytes()

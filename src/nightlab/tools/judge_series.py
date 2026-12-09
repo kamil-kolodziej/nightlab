@@ -22,14 +22,21 @@ from nightlab.tools.judge_blur import sharpness_score
 
 log = logging.getLogger(__name__)
 
-DEFAULT_GAP_SECONDS = 2.0
-DEFAULT_HASH_DISTANCE = 12
+DEFAULT_MOMENT_SECONDS = 3.0
+#: Perceptual-hash distance (of 64 bits) between neighbouring frames above which they are
+#: clearly different scenes.
+DEFAULT_SPLIT_HASH_DISTANCE = 28
 DEFAULT_MAX_SPAN_SECONDS = 10.0
+#: Options of earlier versions and what they are called now.
+_RENAMED_OPTIONS = {
+    "gap_seconds": "moment_seconds",
+    "hash_distance": "split_hash_distance",
+}
 DEFAULT_RANK_BY = ("eyes_open", "sharpness")
 
 
 @dataclass
-class _Shot:
+class SeriesShot:
     photo: JudgeInput
     time: float | None
     phash: imagehash.ImageHash | None = None
@@ -43,12 +50,14 @@ def _is_number(value: object) -> bool:
 
 
 class SeriesJudge:
-    """Keeps the best `keep` shots of every series and rejects the alternatives.
+    """Keeps the best `keep` shots of every series (a "moment") and rejects the alternatives.
 
-    Consecutive shots (sorted by capture time) belong to one series if they are at most
-    `gap_seconds` apart, look like the first shot of the series (perceptual-hash distance at
-    most `hash_distance`) and are at most `max_span_seconds` after that first shot. This
-    keeps a slowly changing scene from chaining into one endless series.
+    Consecutive shots (sorted by capture time) form one moment if they are at most
+    `moment_seconds` apart, or if the camera recorded them as one burst. A moment lasts at most
+    `max_span_seconds` from its first shot, unless all its shots are one camera burst. How the
+    frames look is not compared with the first frame (a moving subject changes a lot over a
+    moment); only a frame that is clearly a different scene than its neighbour (perceptual-hash
+    distance above `split_hash_distance`) starts a new moment.
     """
 
     name = "series"
@@ -58,25 +67,32 @@ class SeriesJudge:
 
     def validate_options(self, options: dict[str, Any]) -> list[str]:
         allowed = {
-            "gap_seconds",
-            "hash_distance",
+            "moment_seconds",
+            "split_hash_distance",
             "keep",
             "rank_by",
             "max_span_seconds",
             "use_exiftool",
         }
-        errors = check_unknown_options(options, allowed)
+        errors = [
+            f"option {old!r} was renamed to {new!r}"
+            for old, new in _RENAMED_OPTIONS.items()
+            if old in options
+        ]
+        errors += check_unknown_options(
+            {k: v for k, v in options.items() if k not in _RENAMED_OPTIONS}, allowed
+        )
         if options.get("use_exiftool", "auto") not in ("auto", "no"):
             errors.append('use_exiftool must be "auto" or "no"')
-        gap = options.get("gap_seconds", DEFAULT_GAP_SECONDS)
+        gap = options.get("moment_seconds", DEFAULT_MOMENT_SECONDS)
         if not _is_number(gap) or gap < 0:
-            errors.append(f"gap_seconds must be a number >= 0 (got {gap!r})")
+            errors.append(f"moment_seconds must be a number >= 0 (got {gap!r})")
         span = options.get("max_span_seconds", DEFAULT_MAX_SPAN_SECONDS)
         if not _is_number(span) or span <= 0:
             errors.append(f"max_span_seconds must be a number > 0 (got {span!r})")
-        distance = options.get("hash_distance", DEFAULT_HASH_DISTANCE)
+        distance = options.get("split_hash_distance", DEFAULT_SPLIT_HASH_DISTANCE)
         if isinstance(distance, bool) or not isinstance(distance, int) or not 0 <= distance <= 64:
-            errors.append(f"hash_distance must be an integer from 0 to 64 (got {distance!r})")
+            errors.append(f"split_hash_distance must be an integer from 0 to 64 (got {distance!r})")
         keep = options.get("keep", 1)
         if isinstance(keep, bool) or not isinstance(keep, int) or keep < 1:
             errors.append(f"keep must be an integer >= 1 (got {keep!r})")
@@ -90,8 +106,8 @@ class SeriesJudge:
         return errors
 
     def judge_group(self, photos: Sequence[JudgeInput], ctx: ToolContext) -> Mapping[str, Verdict]:
-        gap = float(ctx.options.get("gap_seconds", DEFAULT_GAP_SECONDS))
-        max_distance = int(ctx.options.get("hash_distance", DEFAULT_HASH_DISTANCE))
+        gap = float(ctx.options.get("moment_seconds", DEFAULT_MOMENT_SECONDS))
+        max_distance = int(ctx.options.get("split_hash_distance", DEFAULT_SPLIT_HASH_DISTANCE))
         max_span = float(ctx.options.get("max_span_seconds", DEFAULT_MAX_SPAN_SECONDS))
         keep = int(ctx.options.get("keep", 1))
         rank_by = tuple(ctx.options.get("rank_by", DEFAULT_RANK_BY))
@@ -109,16 +125,16 @@ class SeriesJudge:
             if len(members) < 2:
                 continue
             series_id += 1
-            self._rank_and_judge(members, keep, rank_by, series_id, verdicts)
+            self._rank_and_judge(members, keep, rank_by, series_id, verdicts, ctx)
         for shot in shots:
             verdicts.setdefault(shot.photo.stem, Verdict(keep=True, hints=tuple(shot.hints)))
         return verdicts
 
     @staticmethod
-    def _describe(photo: JudgeInput) -> _Shot:
+    def _describe(photo: JudgeInput) -> SeriesShot:
         """Capture time and perceptual hash of a photo (photos without a time stay alone)."""
         sources = _sources(photo)
-        shot = _Shot(photo, None, scores=dict(photo.scores))
+        shot = SeriesShot(photo, None, scores=dict(photo.scores))
         try:
             shot.time = read_capture_timestamp(sources)
         except Exception as exc:  # a broken file must not fail the whole group
@@ -134,14 +150,16 @@ class SeriesJudge:
             shot.hints.append(f"series: could not compare with neighbouring shots ({exc})")
         return shot
 
-    @staticmethod
     def _rank_and_judge(
-        members: list[_Shot],
+        self,
+        members: list[SeriesShot],
         keep: int,
         rank_by: tuple[str, ...],
         series_id: int,
         verdicts: dict[str, Verdict],
+        ctx: ToolContext,
     ) -> None:
+        """Decide one series (more than one shot) and add a verdict per member."""
         keys = [key for key in rank_by if all(key in m.scores for m in members)]
         computed = False
         if not keys:
@@ -174,7 +192,7 @@ def _sources(photo: JudgeInput) -> list[Path]:
     return list(photo.source_files) or [photo.working_file]
 
 
-def _same_burst(previous: _Shot, shot: _Shot) -> bool:
+def _same_burst(previous: SeriesShot, shot: SeriesShot) -> bool:
     """Does the camera say that `shot` directly follows `previous` in one burst?"""
     first, second = previous.burst, shot.burst
     if first is None or second is None:
@@ -196,33 +214,46 @@ def _own_sharpness(photo: JudgeInput) -> float:
         return 0.0
 
 
+@dataclass
+class _Moment:
+    members: list[SeriesShot]
+    #: every shot so far was recorded by the camera as following the one before it
+    all_burst: bool = True
+
+
 def _build_series(
-    shots: list[_Shot], gap: float, max_distance: int, max_span: float
-) -> list[list[_Shot]]:
-    """Group the shots with a capture time; the others are returned as single-shot series."""
+    shots: list[SeriesShot], moment_seconds: float, split_distance: int, max_span: float
+) -> list[list[SeriesShot]]:
+    """Group the shots with a capture time into moments; the others are single-shot series."""
     timed = sorted((s for s in shots if s.time is not None), key=lambda s: (s.time, s.photo.stem))
-    series: list[list[_Shot]] = []
+    moments: list[_Moment] = []
     for shot in timed:
-        if series and _belongs_to(series[-1], shot, gap, max_distance, max_span):
-            series[-1].append(shot)
+        if moments and _continues(moments[-1], shot, moment_seconds, split_distance, max_span):
+            moment = moments[-1]
+            moment.all_burst = moment.all_burst and _same_burst(moment.members[-1], shot)
+            moment.members.append(shot)
         else:
-            series.append([shot])
+            moments.append(_Moment([shot]))
+    series = [moment.members for moment in moments]
     series.extend([s] for s in shots if s.time is None)
     return series
 
 
-def _belongs_to(
-    members: list[_Shot], shot: _Shot, gap: float, max_distance: int, max_span: float
+def _continues(
+    moment: _Moment, shot: SeriesShot, moment_seconds: float, split_distance: int, max_span: float
 ) -> bool:
-    """Does `shot` continue the series? Time is compared with the previous shot (gap) and the
-    first one (span); the look is compared with the first shot (the anchor)."""
-    anchor, previous = members[0], members[-1]
-    if anchor.time is None or previous.time is None or shot.time is None:
+    """Does `shot` belong to `moment`?"""
+    first, previous = moment.members[0], moment.members[-1]
+    if first.time is None or previous.time is None or shot.time is None:
         return False
-    if anchor.phash is None or shot.phash is None:
-        return False
-    if int(anchor.phash - shot.phash) > max_distance:
-        return False
-    if _same_burst(previous, shot):
+    if (
+        previous.phash is not None
+        and shot.phash is not None
+        and int(previous.phash - shot.phash) > split_distance
+    ):
+        return False  # clearly a different scene; the hash only ever splits
+    burst = _same_burst(previous, shot)
+    if burst and moment.all_burst:
         return True  # the camera knows better than the clock
-    return shot.time - previous.time <= gap and shot.time - anchor.time <= max_span
+    close = burst or shot.time - previous.time <= moment_seconds
+    return close and shot.time - first.time <= max_span

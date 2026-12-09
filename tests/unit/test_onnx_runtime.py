@@ -104,3 +104,43 @@ def test_models_without_known_layout_are_not_checked(monkeypatch: pytest.MonkeyP
     session = FakeSession(lambda feeds: [], "in", (7, 7))
     install_sessions(monkeypatch, {"some-plugin-model": session})
     assert onnx_runtime.get_session("some-plugin-model") is session
+
+
+def test_members_of_an_archive_model_have_their_own_sessions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    encoder = FakeSession(lambda feeds: [], input_shape=(1, 3, 1024, 1024))
+    decoder = FakeSession(lambda feeds: [], input_shape=(1, 256, 64, 64))
+    install_sessions(monkeypatch, {"sam/encoder.onnx": encoder, "sam/decoder.onnx": decoder})
+    assert onnx_runtime.get_session("sam", "encoder.onnx") is encoder
+    assert onnx_runtime.get_session("sam", "decoder.onnx") is decoder
+    assert onnx_runtime.get_session("sam", "encoder.onnx") is encoder
+
+
+def test_member_layouts_are_checked(monkeypatch: pytest.MonkeyPatch) -> None:
+    good = FakeSession(
+        lambda feeds: [], input_shape=(1, 4, 512, 512), output_shapes=[(1, 3, 1024, 1024)]
+    )
+    install_sessions(monkeypatch, {"rawdenoise-nind/model_bayer.onnx": good})
+    assert onnx_runtime.get_session("rawdenoise-nind", "model_bayer.onnx") is good
+    bad = FakeSession(
+        lambda feeds: [], input_shape=(1, 3, 512, 512), output_shapes=[(1, 3, 1024, 1024)]
+    )
+    install_sessions(monkeypatch, {"rawdenoise-nind/model_bayer.onnx": bad})
+    with pytest.raises(ModelError, match="unexpected layout"):
+        onnx_runtime.get_session("rawdenoise-nind", "model_bayer.onnx")
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "rawdenoise-nind/model_bayer.onnx",
+        "rawdenoise-nind/model_linear.onnx",
+        "rawdenoise-okeinla/model_bayer.onnx",
+        "denoise-nafnet/model.onnx",
+        "sam21-small/encoder.onnx",
+        "sam21-small/decoder.onnx",
+    ],
+)
+def test_layouts_of_the_heavy_models_are_known(key: str) -> None:
+    assert key in onnx_runtime.LAYOUTS

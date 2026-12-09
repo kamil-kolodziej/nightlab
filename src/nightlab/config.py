@@ -8,7 +8,9 @@ from typing import Any, Literal
 
 from nightlab.registry import Registry
 from nightlab.steps import STEPS
+from nightlab.storage import StorageSettings, parse_storage_table
 from nightlab.tools.base import is_import_tool, is_judge
+from nightlab.vlm.settings import VlmSettings, parse_vlm_table
 
 StepKind = Literal["none", "manual", "tools"]
 
@@ -42,6 +44,14 @@ class PipelineConfig:
     hints_enabled: bool = True
     #: `[hints] steps`: only hints of these steps; None = all steps
     hint_steps: tuple[str, ...] | None = None
+    #: `[vlm]`: the validated table (see `vlm_settings`)
+    vlm: dict[str, Any] = field(default_factory=dict)
+    #: `[storage]`: what is kept on disk, TIFF compression, the free-space guard
+    storage: StorageSettings = field(default_factory=StorageSettings)
+
+    def vlm_settings(self) -> VlmSettings:
+        """The settings of the local vision-language model (defaults for missing keys)."""
+        return VlmSettings.from_table(self.vlm)
 
 
 def default_config_path() -> Path:
@@ -97,7 +107,20 @@ def parse_config(data: dict[str, Any]) -> PipelineConfig:
         options = {}
     offline = _parse_models_table(data.get("models", {}), errors)
     hints_enabled, hint_steps = _parse_hints_table(data.get("hints", {}), errors)
-    return PipelineConfig(steps, options, errors, offline, hints_enabled, hint_steps)
+    vlm_table, vlm_errors = parse_vlm_table(data.get("vlm", {}))
+    errors.extend(vlm_errors)
+    storage, storage_errors = parse_storage_table(data.get("storage", {}))
+    errors.extend(storage_errors)
+    return PipelineConfig(
+        steps,
+        options,
+        errors,
+        offline,
+        hints_enabled,
+        hint_steps,
+        vlm_table if not vlm_errors else {},
+        storage,
+    )
 
 
 def _parse_hints_table(table: Any, errors: list[str]) -> tuple[bool, tuple[str, ...] | None]:

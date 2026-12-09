@@ -1,5 +1,6 @@
 """Job layout: creation, opening and cleaning."""
 
+import contextlib
 import fcntl
 import logging
 import os
@@ -12,16 +13,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from nightlab import storage
 from nightlab.config import PipelineConfig
-from nightlab.photos import scan_folder
+from nightlab.photos import scan_folder, supported_files
 from nightlab.registry import Registry
 from nightlab.rejection import REJECTED_DIR
 from nightlab.steps import README_NAME, STEP_FOLDERS
 from nightlab.tools.base import ToolContext
+from nightlab.vlm.server import kill_stale_server
 
 log = logging.getLogger(__name__)
 
 NIGHTLAB_DIR = ".nightlab"
+VLM_CACHE_DIR = "vlm-cache"
+VLM_PID_FILE = "vlm-server.pid"
+#: What nightlab itself wrote into the step folders (see `nightlab.published`).
+PUBLISHED_FILE = "published.json"
 
 
 class JobError(Exception):
@@ -52,6 +59,10 @@ class Job:
     @property
     def log_path(self) -> Path:
         return self.root / "run.log"
+
+    @property
+    def vlm_cache_path(self) -> Path:
+        return self.root / VLM_CACHE_DIR
 
 
 def job_exists(output: Path) -> bool:
@@ -95,8 +106,18 @@ def create_job(
             (tmp / folder).mkdir()
         shutil.copyfile(config_path, tmp / "pipeline.toml")
         if tool is not None and import_name is not None and input_dir is not None:
+            if getattr(tool, "copies_files", False):
+                need = sum(p.stat().st_size for p in supported_files(input_dir))
+                storage.check_free_space(tmp, config.storage.min_free_gb, need)
             ctx = ToolContext(photo_id="", options=dict(config.options.get(import_name, {})))
-            created = tool.run_import(input_dir, tmp / STEP_FOLDERS["import"], ctx)
+            try:
+                created = tool.run_import(input_dir, tmp / STEP_FOLDERS["import"], ctx)
+            except OSError as exc:
+                if storage.is_out_of_space(exc):
+                    raise storage.DiskSpaceError(
+                        f"not enough disk space while copying the input: {exc}"
+                    ) from exc
+                raise
             log.info("imported %d file(s) with %r", len(created), import_name)
         os.rename(tmp, output / NIGHTLAB_DIR)
     except BaseException:
@@ -206,7 +227,9 @@ _TEMP_SUFFIX = r"[a-z0-9_]{8}"
 _STEP_TEMP = re.compile(
     rf"\.tmp-{_TEMP_SUFFIX}|\.tmp-materialise-{_TEMP_SUFFIX}|\.tmp-reject-[0-9a-f]{{12}}"
 )
-_ROOT_TEMP = re.compile(rf"\.tmp-deliver-{_TEMP_SUFFIX}|\.report-{_TEMP_SUFFIX}")
+_ROOT_TEMP = re.compile(
+    rf"\.tmp-deliver-{_TEMP_SUFFIX}|\.report-{_TEMP_SUFFIX}|\.published-{_TEMP_SUFFIX}"
+)
 _OUTPUT_TEMP = re.compile(rf"\.nightlab\.tmp-{_TEMP_SUFFIX}|\.tmp-deliver-{_TEMP_SUFFIX}")
 
 
@@ -220,6 +243,11 @@ def sweep_stale(job: Job) -> int:
     A user's own files that merely start with such a prefix are left alone.
     """
     removed = _sweep(job.root, _ROOT_TEMP)
+    if kill_stale_server(job.root / VLM_PID_FILE):
+        log.warning("stopped a llama-server left behind by an earlier run")
+    cache = job.vlm_cache_path
+    if cache.is_dir() and not cache.is_symlink():
+        removed += _sweep(cache, _STEP_TEMP)
     for name in STEP_FOLDERS.values():
         folder = job.root / name
         if folder.is_dir() and not folder.is_symlink():
@@ -278,8 +306,21 @@ def clean_job(
         for entry in sorted(folder.iterdir()):
             _remove_entry(entry, folder)
             removed += 1
+    _remove_vlm_cache(job)
+    for name in (VLM_PID_FILE, "vlm-server.log", "vlm-server.log.1", PUBLISHED_FILE):
+        with contextlib.suppress(OSError):
+            (job.root / name).unlink(missing_ok=True)  # a symlink is removed, not followed
     log.info("clean: removed %d entr(ies)", removed)
     return removed
+
+
+def _remove_vlm_cache(job: Job) -> None:
+    """Remove the model-answer cache (a symlink is removed itself, never followed)."""
+    cache = job.vlm_cache_path
+    if cache.is_symlink() or cache.is_file():
+        cache.unlink()
+    elif cache.is_dir():
+        shutil.rmtree(cache)
 
 
 def _remove_entry(entry: Path, folder: Path) -> None:

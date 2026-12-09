@@ -47,13 +47,15 @@ class FakeSession:
 def install_sessions(monkeypatch: pytest.MonkeyPatch, sessions: Mapping[str, Any]) -> None:
     """Make `onnx_runtime.get_session(name)` return the fake session registered under `name`."""
 
-    def fake_require(name: str) -> Path:
-        if name not in sessions:
-            raise KeyError(f"no fake session for model {name!r}")
-        return Path(f"/fake-models/{name}/model.onnx")
+    def fake_require(name: str, member: str | None = None) -> Path:
+        key = f"{name}/{member}" if member else name
+        if key not in sessions:
+            raise KeyError(f"no fake session for model {key!r}")
+        return Path(f"/fake-models/{name}/{member or 'model.onnx'}")
 
     def fake_create(path: Path) -> Any:
-        return sessions[path.parent.name]
+        member_key = f"{path.parent.name}/{path.name}"
+        return sessions[member_key] if member_key in sessions else sessions[path.parent.name]
 
     onnx_runtime.clear_sessions()
     monkeypatch.setattr(onnx_runtime, "require_model", fake_require)

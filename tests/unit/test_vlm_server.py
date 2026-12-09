@@ -1,0 +1,238 @@
+"""The llama-server process: arguments, health wait, shutdown, external endpoint."""
+
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+from nightlab import vlm
+from nightlab.vlm import (
+    HttpTransport,
+    LlamaServer,
+    VlmError,
+    VlmSettings,
+    VlmStartError,
+    VlmTimeoutError,
+    VlmTransportError,
+    external_server,
+)
+from tests.conftest import FAKE_ANSWER
+
+
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def make_server(paths: dict[str, Path], tmp_path: Path, **settings: object) -> LlamaServer:
+    return LlamaServer(
+        VlmSettings(**settings),  # type: ignore[arg-type]
+        model=paths["model"],
+        mmproj=paths["mmproj"],
+        log_path=tmp_path / "server.log",
+        start_timeout=20,
+    )
+
+
+def test_arguments_bind_to_loopback_and_use_the_settings(
+    fake_server: dict[str, Path], tmp_path: Path
+) -> None:
+    server = make_server(fake_server, tmp_path, gpu_layers=12, context=4096, threads=3)
+    try:
+        server.start()
+        args = fake_server["args"].read_text().split("\n")
+    finally:
+        server.stop()
+    assert args[args.index("--host") + 1] == "127.0.0.1"
+    assert int(args[args.index("--port") + 1]) > 0
+    assert args[args.index("-m") + 1] == str(fake_server["model"])
+    assert args[args.index("--mmproj") + 1] == str(fake_server["mmproj"])
+    assert args[args.index("-ngl") + 1] == "12"
+    assert args[args.index("-c") + 1] == "4096"
+    assert args[args.index("-t") + 1] == "3"
+    assert "--no-webui" in args
+    assert args[args.index("-np") + 1] == "1"
+
+
+def test_waits_for_health_and_serves_requests(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_MODE", "slow")
+    server = make_server(fake_server, tmp_path)
+    try:
+        transport = server.start()
+        reply = transport.chat({"messages": []}, timeout=10)
+    finally:
+        server.stop()
+    assert reply["choices"][0]["message"]["content"] == FAKE_ANSWER
+
+
+def test_stop_kills_the_whole_process_group(fake_server: dict[str, Path], tmp_path: Path) -> None:
+    server = make_server(fake_server, tmp_path)
+    server.start()
+    parent, child = (int(x) for x in fake_server["pids"].read_text().split())
+    assert alive(parent) and alive(child)
+    server.stop()
+    for _ in range(50):
+        if not alive(child):
+            break
+        time.sleep(0.05)
+    assert not alive(child)
+    server.stop()  # idempotent
+
+
+def test_a_server_that_dies_gives_a_clear_error_with_its_log(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_MODE", "die")
+    server = make_server(fake_server, tmp_path)
+    with pytest.raises(VlmStartError, match=r"exited.*failed to load model"):
+        server.start()
+
+
+def test_a_server_that_never_becomes_healthy_times_out_and_is_killed(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_MODE", "hang")
+    server = LlamaServer(
+        VlmSettings(),
+        model=fake_server["model"],
+        mmproj=fake_server["mmproj"],
+        log_path=tmp_path / "server.log",
+        start_timeout=1.0,
+    )
+    with pytest.raises(VlmStartError, match="did not become ready"):
+        server.start()
+    _parent, child = (int(x) for x in fake_server["pids"].read_text().split())
+    time.sleep(0.2)
+    assert not alive(child)
+
+
+def test_a_missing_program_is_a_start_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    server = LlamaServer(
+        VlmSettings(), model=tmp_path / "m", mmproj=tmp_path / "p", log_path=tmp_path / "log"
+    )
+    with pytest.raises(VlmStartError, match="llama-server"):
+        server.start()
+
+
+def test_the_server_is_not_started_through_a_shell(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    seen: dict[str, object] = {}
+    real = subprocess.Popen
+
+    def spy(args, **kwargs):  # type: ignore[no-untyped-def]
+        seen["args"], seen["shell"], seen["session"] = (
+            args,
+            kwargs.get("shell"),
+            kwargs.get("start_new_session"),
+        )
+        return real(args, **kwargs)
+
+    monkeypatch.setattr(vlm.server.subprocess, "Popen", spy)
+    server = make_server(fake_server, tmp_path)
+    try:
+        server.start()
+    finally:
+        server.stop()
+    assert isinstance(seen["args"], list) and not seen["shell"] and seen["session"] is True
+
+
+def test_http_errors_and_timeouts_are_classified(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_MODE", "http500")
+    server = make_server(fake_server, tmp_path)
+    try:
+        transport = server.start()
+        with pytest.raises(VlmTransportError, match=r"500.*fake failure"):
+            transport.chat({"messages": []}, timeout=10)
+    finally:
+        server.stop()
+    dead = HttpTransport("http://127.0.0.1:9")  # nothing listens there
+    with pytest.raises(VlmTransportError):
+        dead.chat({"messages": []}, timeout=2)
+
+
+def test_slow_answers_raise_the_timeout_error() -> None:
+    import socket
+    import threading
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    port = listener.getsockname()[1]
+    held: list[socket.socket] = []
+    thread = threading.Thread(target=lambda: held.append(listener.accept()[0]), daemon=True)
+    thread.start()
+    try:
+        with pytest.raises(VlmTimeoutError):
+            HttpTransport(f"http://127.0.0.1:{port}").chat({"messages": []}, timeout=0.5)
+    finally:
+        thread.join(2)
+        for sock in held:
+            sock.close()
+        listener.close()
+
+
+def test_the_transport_ignores_proxy_variables(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    server = make_server(fake_server, tmp_path)
+    try:
+        transport = server.start()
+        assert transport.chat({"messages": []}, timeout=10)["choices"]
+    finally:
+        server.stop()
+
+
+def test_external_endpoint_is_used_without_starting_a_process(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = make_server(fake_server, tmp_path)
+    runner.start()
+    monkeypatch.setenv("EXT_KEY", Path(str(fake_server["args"]) + ".key").read_text())
+    try:
+        port = int(
+            fake_server["args"]
+            .read_text()
+            .split("\n")[fake_server["args"].read_text().split("\n").index("--port") + 1]
+        )
+        before = fake_server["pids"].read_text()
+        external = external_server(
+            f"http://127.0.0.1:{port}", start_timeout=5, api_key_env="EXT_KEY"
+        )
+        transport = external.start()
+        assert transport.chat({"messages": []}, timeout=10)["choices"]
+        external.stop()  # leaves the server alone
+        assert alive(int(before.split()[0]))
+    finally:
+        runner.stop()
+
+
+def test_external_endpoint_that_is_not_answering_is_a_start_error() -> None:
+    external = external_server("http://127.0.0.1:9", start_timeout=0.5)
+    with pytest.raises(VlmStartError, match=r"127\.0\.0\.1:9"):
+        external.start()
+
+
+def test_default_server_factory_uses_the_endpoint_setting() -> None:
+    server = vlm.default_server_factory(VlmSettings(endpoint="http://127.0.0.1:9"))
+    assert not isinstance(server, LlamaServer)
+
+
+def test_vlm_error_hierarchy() -> None:
+    assert issubclass(VlmStartError, VlmError)
+    assert issubclass(VlmTimeoutError, VlmTransportError)

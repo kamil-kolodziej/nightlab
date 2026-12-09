@@ -1,3 +1,5 @@
 """nightlab: automatic, resumable photo post-processing."""
 
-__version__ = "0.3.1"
+from nightlab import limits  # noqa: F401  (first: caps the OpenCV decoder before it is imported)
+
+__version__ = "0.4.1"

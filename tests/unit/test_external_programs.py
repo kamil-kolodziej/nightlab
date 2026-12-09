@@ -65,5 +65,5 @@ def test_interrupt_kills_the_whole_process_group_and_reraises(
 def test_timeout_still_raises_a_photo_error(tmp_path: Path) -> None:
     script = make_sleeper(tmp_path)
     with pytest.raises(PhotoError, match="timed out"):
-        external.run_program([str(script), str(tmp_path / "p")], timeout=0.3)
+        external.run_program([str(script), str(tmp_path / "p")], timeout=2.0)
     assert not alive(int((tmp_path / "p.child").read_text()))

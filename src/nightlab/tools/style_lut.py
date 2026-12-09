@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from nightlab.tools.base import ToolContext, check_unknown_options
+from nightlab.tools.base import ToolContext, check_unknown_options, is_nan
 from nightlab.tools.editio import load_edit, save_edit
 from nightlab.tools.imageio import F32
 
@@ -184,7 +184,7 @@ class LutTool:
             if (
                 isinstance(strength, bool)
                 or not isinstance(strength, int | float)
-                or math.isnan(strength)
+                or is_nan(strength)
                 or not 0 <= strength <= 1
             ):
                 errors.append("strength must be a number between 0 and 1")

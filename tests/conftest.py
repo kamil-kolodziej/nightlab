@@ -1,3 +1,4 @@
+import functools
 import logging
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from PIL.TiffImagePlugin import IFDRational
 
 from nightlab.tools.base import ToolContext
 from nightlab.tools.imageio import write_tiff16
+from tests.fake_programs import install_llama_server
 
 
 def gradient_bgr(height: int = 48, width: int = 64, seed: int = 0) -> np.ndarray:  # type: ignore[type-arg]
@@ -74,7 +76,9 @@ def make_source_jpeg(
     return path
 
 
+@functools.lru_cache(maxsize=1)
 def srgb_profile_bytes() -> bytes:
+    """One sRGB profile per session: `createProfile` embeds a timestamp."""
     from PIL import ImageCms
 
     return ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
@@ -114,7 +118,7 @@ def _isolated_environment(
     cache = tmp_path / "isolated-model-cache"
     monkeypatch.setenv("NIGHTLAB_MODELS_DIR", str(cache))
 
-    from nightlab import faces, models, onnx_runtime
+    from nightlab import faces, models, onnx_runtime, vlm
     from nightlab.tools import external, lens
 
     models._VERIFIED.clear()
@@ -122,7 +126,10 @@ def _isolated_environment(
     faces.clear_cache()
     external._VERSIONS.clear()
     lens.clear_database()
+    vlm.reset()
     monkeypatch.setattr("nightlab.tools.judge_blur._auto_hint_given", False)
+    # the free-space guard must not depend on the disk of the machine that runs the tests
+    monkeypatch.setattr("nightlab.storage.free_bytes", lambda path: 10**12)
 
 
 @pytest.fixture(autouse=True)
@@ -153,3 +160,21 @@ def ctx_factory():  # type: ignore[no-untyped-def]
         )
 
     return make
+
+
+FAKE_ANSWER = '{"score": 5, "kind": "a"}'
+
+
+@pytest.fixture
+def fake_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    install_llama_server(tmp_path, monkeypatch)
+    paths = {"args": tmp_path / "args.txt", "pids": tmp_path / "pids.txt"}
+    monkeypatch.setenv("FAKE_ARGS", str(paths["args"]))
+    monkeypatch.setenv("FAKE_PID_FILE", str(paths["pids"]))
+    monkeypatch.setenv("FAKE_ANSWER", FAKE_ANSWER)
+    model = tmp_path / "model.gguf"
+    mmproj = tmp_path / "mmproj.gguf"
+    model.write_bytes(b"m")
+    mmproj.write_bytes(b"p")
+    paths["model"], paths["mmproj"] = model, mmproj
+    return paths

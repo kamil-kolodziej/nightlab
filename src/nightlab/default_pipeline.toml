@@ -9,8 +9,15 @@ crop    = "none"
 export  = "jpeg"
 deliver = "copy"
 
+[storage]
+keep_intermediates = false  # only the latest file of a photo is kept in the step folders
+clean_delivered = true      # a delivered photo's intermediate files are removed
+tiff_compression = "deflate"
+min_free_gb = 5             # the run stops when less than this is free
+
 [options.basic]
 target_key = 0.11
+denoise = "nlm"
 
 [options.clahe]
 amount = 0.5

@@ -82,9 +82,39 @@ def test_every_declared_model_is_in_the_catalogue() -> None:
 
 
 def test_every_catalogue_model_is_used_by_a_tool() -> None:
-    used = {
-        model
-        for info in REGISTRY.all()
-        for model in getattr(REGISTRY.get(info.steps[0], info.name), "requires_models", ())
-    } | {"yunet"}  # also used (optionally) by the blur judge
+    """Models are needed statically, by an option, or by the `[vlm]` configuration."""
+    from nightlab.config import parse_config
+
+    used = {"yunet"}  # also used (optionally) by the blur judge
+    variants: list[dict[str, Any]] = [
+        {},
+        {"mask": "sam"},
+        {"faces": "sam"},
+        {"denoise": "nind"},
+        {"denoise": "okeinla"},
+    ]
+    config = parse_config({"steps": {"import": "copy"}})
+    for info in REGISTRY.all():
+        tool = REGISTRY.get(info.steps[0], info.name)
+        used.update(getattr(tool, "requires_models", ()))
+        for options in variants:
+            used.update(getattr(tool, "requirements_for", lambda o: {})(options).get("models", ()))
+        if hasattr(tool, "requirements_for_config"):
+            used.update(tool.requirements_for_config(config).get("models", ()))
     assert {spec.name for spec in BUILTIN_MODELS} <= used
+
+
+def test_model_driven_tools_declare_the_server_and_the_models() -> None:
+    from nightlab.config import parse_config
+
+    config = parse_config({"steps": {"import": "copy"}})
+    external = parse_config(
+        {"steps": {"import": "copy"}, "vlm": {"endpoint": "http://127.0.0.1:1"}}
+    )
+    for key in (("cull", "vlm_judge"), ("cull", "vlm_series"), ("develop", "vlm_edit"),
+                ("local", "vlm_local"), ("crop", "vlm_crop")):  # fmt: skip
+        tool = REGISTRY.get(*key)
+        needs = tool.requirements_for_config(config)
+        assert needs["programs"] == ("llama-server",)
+        assert needs["models"] == ("qwen3-vl-8b-q4km", "qwen3-vl-8b-mmproj-f16")
+        assert tool.requirements_for_config(external) == {}

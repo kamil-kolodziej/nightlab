@@ -103,13 +103,13 @@ def test_same_time_but_different_scenes_stay_separate(tmp_path: Path) -> None:
     assert kept(run(photos)) == ["S1", "S2", "S3"]
 
 
-def test_gap_larger_than_gap_seconds_separates(tmp_path: Path) -> None:
+def test_gap_larger_than_moment_seconds_separates(tmp_path: Path) -> None:
     photos = [
         shot(write(tmp_path / "S1.jpg", scene("A"), taken="2026:01:02 03:04:05"), {"sharpness": 1}),
-        shot(write(tmp_path / "S2.jpg", scene("A"), taken="2026:01:02 03:04:08"), {"sharpness": 2}),
+        shot(write(tmp_path / "S2.jpg", scene("A"), taken="2026:01:02 03:04:09"), {"sharpness": 2}),
     ]
-    assert kept(run(photos)) == ["S1", "S2"]
-    assert kept(run(photos, {"gap_seconds": 5})) == ["S2"]
+    assert kept(run(photos)) == ["S1", "S2"]  # 4 s apart, the default is 3 s
+    assert kept(run(photos, {"moment_seconds": 5})) == ["S2"]
 
 
 def test_subsecond_precision_is_used(tmp_path: Path) -> None:
@@ -123,8 +123,8 @@ def test_subsecond_precision_is_used(tmp_path: Path) -> None:
             {"sharpness": 2},
         ),
     ]
-    assert kept(run(photos, {"gap_seconds": 0.5})) == ["S2"]
-    assert kept(run(photos, {"gap_seconds": 0.1})) == ["S1", "S2"]
+    assert kept(run(photos, {"moment_seconds": 0.5})) == ["S2"]
+    assert kept(run(photos, {"moment_seconds": 0.1})) == ["S1", "S2"]
 
 
 def test_offset_is_taken_into_account(tmp_path: Path) -> None:
@@ -163,7 +163,7 @@ def test_chain_of_close_shots_forms_one_series(tmp_path: Path) -> None:
         )
         for i in range(4)
     ]
-    assert kept(run(photos, {"gap_seconds": 1.5})) == ["S3"]
+    assert kept(run(photos, {"moment_seconds": 1.5})) == ["S3"]
 
 
 def test_scene_change_splits_a_burst(tmp_path: Path) -> None:
@@ -173,7 +173,7 @@ def test_scene_change_splits_a_burst(tmp_path: Path) -> None:
         shot(write(tmp_path / "S3.jpg", scene("B"), sub="40"), {"sharpness": 3}),
         shot(write(tmp_path / "S4.jpg", scene("B"), sub="60"), {"sharpness": 4}),
     ]
-    assert kept(run(photos)) == ["S2", "S4"]
+    assert kept(run(photos, {"split_hash_distance": 12})) == ["S2", "S4"]
 
 
 def test_keep_two(tmp_path: Path) -> None:
@@ -281,9 +281,10 @@ def test_photo_without_usable_preview_is_kept_with_a_hint(
         shot(write(tmp_path / "S2.jpg", scene("A"), sub="40"), {"sharpness": 2.0}),
     ]
     verdicts = run(photos)
-    assert kept(verdicts) == ["S0", "S2"]
+    # the hash only splits: S0 has none, so it joins its neighbours by time and ranks last
+    assert all(v.scores["series_size"] == 3.0 for v in verdicts.values())
+    assert len(kept(verdicts)) == 1 and "S0" not in kept(verdicts)
     assert any("cannot decode" in hint for hint in verdicts["S0"].hints)
-    assert verdicts["S1"].reason == "series: alternative to S2"
 
 
 def test_empty_batch_and_single_photo(tmp_path: Path) -> None:
@@ -296,10 +297,12 @@ def test_empty_batch_and_single_photo(tmp_path: Path) -> None:
     ("options", "fragment"),
     [
         ({"gap": 1}, "unknown option"),
-        ({"gap_seconds": -1}, "gap_seconds"),
-        ({"gap_seconds": "2"}, "gap_seconds"),
-        ({"hash_distance": 65}, "hash_distance"),
-        ({"hash_distance": 1.5}, "hash_distance"),
+        ({"gap_seconds": 2}, "renamed to 'moment_seconds'"),
+        ({"hash_distance": 4}, "renamed to 'split_hash_distance'"),
+        ({"moment_seconds": -1}, "moment_seconds"),
+        ({"moment_seconds": "2"}, "moment_seconds"),
+        ({"split_hash_distance": 65}, "split_hash_distance"),
+        ({"split_hash_distance": 1.5}, "split_hash_distance"),
         ({"keep": 0}, "keep"),
         ({"keep": True}, "keep"),
         ({"rank_by": []}, "rank_by"),
@@ -313,7 +316,7 @@ def test_option_validation(options: dict[str, Any], fragment: str) -> None:
 
 
 def test_valid_options() -> None:
-    options = {"gap_seconds": 1, "hash_distance": 0, "keep": 3, "rank_by": ["sharpness"]}
+    options = {"moment_seconds": 1, "split_hash_distance": 0, "keep": 3, "rank_by": ["sharpness"]}
     assert SeriesJudge().validate_options(options) == []
     assert SeriesJudge().validate_options({}) == []
 
@@ -340,19 +343,19 @@ def install_fake_hashes(monkeypatch: pytest.MonkeyPatch, values: dict[str, int])
     )
 
 
-def test_series_is_compared_with_its_first_shot_not_only_the_previous(
+def test_a_scene_that_drifts_away_slowly_stays_one_moment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # every step to the previous shot is 8 (<= 12) but the scene drifts away from the first one
+    # a subject that moves: every frame differs from the first one a lot, from the previous
+    # one only a little; the frames are one moment
     install_fake_hashes(monkeypatch, {"S0": 0, "S1": 8, "S2": 16, "S3": 24})
     photos = [
         shot(write(tmp_path / f"S{i}.jpg", scene("A"), sub=f"{i}0"), {"sharpness": float(i)})
         for i in range(4)
     ]
     verdicts = run(photos)
-    assert kept(verdicts) == ["S1", "S3"]  # series [S0, S1] and [S2, S3]
-    assert verdicts["S0"].reason == "series: alternative to S1"
-    assert verdicts["S2"].reason == "series: alternative to S3"
+    assert kept(verdicts) == ["S3"]
+    assert verdicts["S0"].reason == "series: alternative to S3"
 
 
 def test_time_gap_is_still_measured_to_the_previous_shot(
@@ -366,7 +369,8 @@ def test_time_gap_is_still_measured_to_the_previous_shot(
         )
         for i in range(4)
     ]
-    assert kept(run(photos, {"gap_seconds": 2})) == ["S3"]  # 2 s steps chain into one series
+    assert kept(run(photos, {"moment_seconds": 2})) == ["S3"]  # 2 s steps chain into one series
+    assert kept(run(photos, {"moment_seconds": 1})) == ["S0", "S1", "S2", "S3"]
 
 
 def test_max_span_seconds_caps_the_duration_of_a_series(
@@ -413,3 +417,12 @@ def test_timestamp_read_failure_means_no_time_and_a_hint(
 def test_max_span_seconds_validation(value: Any) -> None:
     problems = SeriesJudge().validate_options({"max_span_seconds": value})
     assert problems and any("max_span_seconds" in p for p in problems)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"), [("gap_seconds", "moment_seconds"), ("hash_distance", "split_hash_distance")]
+)
+def test_removed_options_name_their_replacement(old: str, new: str) -> None:
+    problems = SeriesJudge().validate_options({old: 2})
+    assert len(problems) == 1 and old in problems[0] and new in problems[0]
+    assert "renamed" in problems[0]

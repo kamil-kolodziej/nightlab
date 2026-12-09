@@ -11,6 +11,11 @@ def make_input(folder: Path, names: list[str]) -> Path:
     return folder
 
 
+#: Most tests look at the files every step leaves behind, so they keep them unless the test
+#: brings its own `[storage]` table.
+KEEP_FILES = "\n[storage]\nkeep_intermediates = true\nclean_delivered = false\n"
+
+
 def write_config(path: Path, extra: str = "", **steps: str) -> Path:
     """Write a simple pipeline config; keyword names are step names ('import_tool' -> import)."""
     values = {
@@ -32,7 +37,8 @@ def write_config(path: Path, extra: str = "", **steps: str) -> Path:
             lines.append(f"{step} = {value}")
         else:
             lines.append(f'{step} = "{value}"')
-    path.write_text("\n".join(lines) + "\n" + extra)
+    keep = "" if "[storage]" in extra else KEEP_FILES
+    path.write_text("\n".join(lines) + "\n" + extra + keep)
     return path
 
 

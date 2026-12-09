@@ -1,7 +1,6 @@
 """Shared parts of the export tools: options, resizing, sharpening, EXIF and `exiftool`."""
 
 import dataclasses
-import math
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,7 +11,7 @@ import numpy as np
 from PIL import Image
 
 from nightlab.kinds import KIND_PRIORITY, kind_of
-from nightlab.tools.base import PhotoError, ToolContext, check_unknown_options
+from nightlab.tools.base import PhotoError, ToolContext, check_unknown_options, is_nan
 from nightlab.tools.exif import build_exif, read_metadata
 from nightlab.tools.external import run_program
 from nightlab.tools.imageio import (
@@ -52,12 +51,7 @@ def validate_options(options: dict[str, Any], extra: Collection[str] = ()) -> li
             errors.append("quality must be an integer between 1 and 100")
     if "sharpen" in options:
         s = options["sharpen"]
-        if (
-            isinstance(s, bool)
-            or not isinstance(s, int | float)
-            or math.isnan(s)
-            or not 0 <= s <= 2
-        ):
+        if isinstance(s, bool) or not isinstance(s, int | float) or is_nan(s) or not 0 <= s <= 2:
             errors.append("sharpen must be a number between 0 and 2")
     if "max_side" in options:
         m = options["max_side"]

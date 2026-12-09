@@ -79,3 +79,94 @@ if [ "$FAKE_MODE" = "fail" ]; then
 fi
 cat "$FAKE_JSON"
 """
+
+
+#: A fake `llama-server` (a Python script): serves /health and /v1/chat/completions on the
+#: --host/--port it is given, using only the standard library. $FAKE_ARGS receives its
+#: arguments (one per line), $FAKE_PID_FILE its pid and the pid of a child process.
+#: $FAKE_MODE: ok, die (exits at once), hang (never healthy), slow (503 for two polls),
+#: $FAKE_ANSWER: the JSON text returned as the model's answer.
+LLAMA_SERVER = r"""#!__PYTHON__
+import json, os, subprocess, sys, time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+args = sys.argv[1:]
+with open(os.environ["FAKE_ARGS"], "w") as handle:
+    handle.write("\n".join(args) + "\n")
+mode = os.environ.get("FAKE_MODE", "ok")
+if mode == "die":
+    sys.stderr.write("error: failed to load model (fake)\n")
+    sys.exit(3)
+if os.environ.get("FAKE_STUBBORN"):
+    child = subprocess.Popen(["sh", "-c", "trap '' TERM; sleep 60"])
+else:
+    child = subprocess.Popen(["sleep", "60"])
+with open(os.environ["FAKE_PID_FILE"], "w") as handle:
+    handle.write(f"{os.getpid()} {child.pid}\n")
+host = args[args.index("--host") + 1]
+port = int(args[args.index("--port") + 1])
+polls = {"n": 0}
+key = os.environ.get("LLAMA_API_KEY")
+if key:
+    with open(os.environ["FAKE_ARGS"] + ".key", "w") as handle:
+        handle.write(key)
+enforce = bool(key) and not os.environ.get("FAKE_NOAUTH")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body):
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _denied(self):
+        if enforce and self.headers.get("Authorization") != f"Bearer {key}":
+            self._send(401, {"error": {"message": "Invalid API Key"}})
+            return True
+        return False
+
+    def do_GET(self):
+        if self.path == "/health":
+            polls["n"] += 1
+            if mode == "hang" or (mode == "slow" and polls["n"] <= 2):
+                return self._send(503, {"error": {"message": "Loading model"}})
+            return self._send(200, {"status": "ok"})
+        if self.path == "/props":
+            if self._denied():
+                return
+            shown = os.environ.get("FAKE_MODEL_PATH") or args[args.index("-m") + 1]
+            return self._send(200, {"model_path": shown, "modalities": {"vision": True}})
+        self._send(404, {})
+
+    def do_POST(self):
+        if self._denied():
+            return
+        length = int(self.headers.get("Content-Length", 0))
+        body = json.loads(self.rfile.read(length))
+        with open(os.environ["FAKE_ARGS"] + ".request", "w") as handle:
+            json.dump(body, handle)
+        if mode == "http500":
+            return self._send(500, {"error": {"message": "fake failure"}})
+        if mode == "slow_answer":
+            time.sleep(float(os.environ.get("FAKE_DELAY", "3")))
+        answer = os.environ.get("FAKE_ANSWER", "{}")
+        self._send(200, {"choices": [{"finish_reason": "stop", "message": {"content": answer}}]})
+
+
+HTTPServer((host, port), Handler).serve_forever()
+"""
+
+
+def install_llama_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Put the fake `llama-server` first on PATH; returns the folder."""
+    import sys
+
+    return install_program(
+        tmp_path, monkeypatch, "llama-server", LLAMA_SERVER.replace("__PYTHON__", sys.executable)
+    )

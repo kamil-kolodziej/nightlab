@@ -1,5 +1,7 @@
 """Tool protocols and the context passed to tools."""
 
+import copy
+import json
 import logging
 import math
 from collections.abc import Collection, Mapping, Sequence
@@ -30,6 +32,10 @@ class ToolContext:
     scores: dict[str, float] = field(default_factory=dict)
     #: hints reported through `add_hint`, in order
     hints: list[str] = field(default_factory=list)
+    #: the step the tool runs in
+    step: str = ""
+    #: what the tool applied or decided, reported through `add_applied` (kept in the report)
+    applied: dict[str, Any] = field(default_factory=dict)
 
     def add_score(self, name: str, value: float) -> None:
         """Report a numeric score for this photo (shown in the report, passed to later tools)."""
@@ -38,11 +44,29 @@ class ToolContext:
             raise ValueError(f"invalid score {name!r}={value!r}: needs a name and a finite number")
         self.scores[name] = number
 
+    def add_applied(self, data: Mapping[str, Any]) -> None:
+        """Report the parameters the tool applied (or the decisions it made) for this photo.
+
+        The data must be JSON-serialisable; it appears in `report.json` under
+        `last_run.applied`.
+        """
+        self.applied.update(json_data(data))
+
     def add_hint(self, text: str) -> None:
         """Report a short, human-readable remark about this photo."""
         if not text.strip():
             raise ValueError("a hint must not be empty")
         self.hints.append(text)
+
+
+def json_data(data: Mapping[str, Any]) -> dict[str, Any]:
+    """A deep, JSON-normalised copy of `data` (ValueError if it is not JSON data)."""
+    try:
+        text = json.dumps(dict(data), allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"data must be JSON-serialisable without NaN or infinity: {exc}") from exc
+    loaded: dict[str, Any] = json.loads(text)
+    return copy.deepcopy(loaded)
 
 
 @dataclass(frozen=True)
@@ -53,6 +77,8 @@ class Verdict:
     reason: str = ""
     scores: Mapping[str, float] = field(default_factory=dict)
     hints: Sequence[str] = ()
+    #: JSON data about the decision (a model's reasons, ...), kept in the report
+    details: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.keep and not self.reason.strip():
@@ -62,6 +88,7 @@ class Verdict:
             raise ValueError("verdict scores must be finite numbers")
         object.__setattr__(self, "scores", MappingProxyType(scores))
         object.__setattr__(self, "hints", tuple(self.hints))
+        object.__setattr__(self, "details", MappingProxyType(json_data(self.details)))
 
 
 @dataclass(frozen=True)
@@ -207,3 +234,36 @@ def umask_mode() -> int:
     mask = os.umask(0)
     os.umask(mask)
     return 0o666 & ~mask
+
+
+def is_nan(value: object) -> bool:
+    """Is `value` a float NaN? (`math.isnan` raises OverflowError for huge integers.)"""
+    return isinstance(value, float) and math.isnan(value)
+
+
+def check_number(
+    options: dict[str, Any],
+    key: str,
+    low: float,
+    high: float,
+    integer: bool = False,
+    low_open: bool = False,
+) -> list[str]:
+    """One error if `options[key]` is present but not a number (a whole number with `integer`)
+    from `low` to `high` (`low` excluded with `low_open`); a missing key is fine."""
+    if key not in options:
+        return []
+    value = options[key]
+    ok = (
+        not isinstance(value, bool)
+        and isinstance(value, int if integer else int | float)
+        and not (isinstance(value, float) and math.isnan(value))
+        and (low < value if low_open else low <= value)
+        and value <= high
+    )
+    if ok:
+        return []
+    kind = "a whole number" if integer else "a number"
+    if low_open:
+        return [f"{key} must be {kind} above {low:g} and at most {high:g}"]
+    return [f"{key} must be {kind} from {low:g} to {high:g}"]

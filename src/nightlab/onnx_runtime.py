@@ -18,6 +18,16 @@ LAYOUTS: dict[
     "face-blendshapes": (((1, 146, 2),), ((52,),)),
     "segformer-b0-ade": (((_N, 3, _N, _N),), ((_N, 150, _N, _N),)),
     "nima-mobilenet": (((_N, 224, 224, 3),), ((_N, 10),)),
+    # members of archive models are keyed `<model>/<file>`
+    "rawdenoise-nind/model_bayer.onnx": (((_N, 4, 512, 512),), ((_N, 3, 1024, 1024),)),
+    "rawdenoise-nind/model_linear.onnx": (((_N, 3, 512, 512),), ((_N, 3, 512, 512),)),
+    "rawdenoise-okeinla/model_bayer.onnx": (((_N, 4, 512, 512),), ((_N, 3, 1024, 1024),)),
+    "denoise-nafnet/model.onnx": (((_N, 3, 768, 768),), ((_N, 3, 768, 768),)),
+    "sam21-small/encoder.onnx": (
+        ((_N, 3, 1024, 1024),),
+        ((_N, 32, 256, 256), (_N, 64, 128, 128), (_N, 256, 64, 64)),
+    ),
+    "sam21-small/decoder.onnx": (((_N, 256, 64, 64),), ((_N, _N, 256, 256),)),
 }
 
 
@@ -69,13 +79,15 @@ def _create_session(path: Path) -> Any:
     return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
 
 
-def get_session(model_name: str) -> Any:
-    """The session of a catalogue model; the model must already be downloaded."""
-    session = _SESSIONS.get(model_name)
+def get_session(model_name: str, member: str | None = None) -> Any:
+    """The session of a catalogue model (of one `member` file of an archive model); the model
+    must already be downloaded."""
+    key = f"{model_name}/{member}" if member else model_name
+    session = _SESSIONS.get(key)
     if session is None:
-        session = _create_session(require_model(model_name))
-        check_layout(model_name, session)
-        _SESSIONS[model_name] = session
+        session = _create_session(require_model(model_name, member))
+        check_layout(key, session)
+        _SESSIONS[key] = session
     return session
 
 

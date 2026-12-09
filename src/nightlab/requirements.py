@@ -34,7 +34,7 @@ def check_requirements(
     result = Requirements()
     offline = is_offline(config.offline)
     seen_models: set[str] = set()
-    for tool in _used_tools(config, registry):
+    for tool in used_tools(config, registry):
         for package in _declared(tool, config, "packages", result.errors):
             if not _package_available(package):
                 result.errors.append(_package_message(tool.name, package))
@@ -55,9 +55,18 @@ def _declared(tool: Any, config: PipelineConfig, kind: str, errors: list[str]) -
 
     The static `requires_<kind>` attribute always applies. A tool may also define
     `requirements_for(options)`, returning a mapping with the same keys, for needs that
-    depend on its options (for example a program that is only used by one setting).
+    depend on its options (for example a program that is only used by one setting), and
+    `requirements_for_config(config)` for needs that depend on the whole configuration.
     """
     needed = list(getattr(tool, f"requires_{kind}", ()))
+    from_config = getattr(tool, "requirements_for_config", None)
+    if from_config is not None:
+        try:
+            needed.extend(n for n in from_config(config).get(kind, ()) if n not in needed)
+        except Exception as exc:  # a plugin bug is a configuration problem, not a crash
+            message = f"tool {tool.name!r}: requirements_for_config() failed: {exc}"
+            if message not in errors:
+                errors.append(message)
     dynamic = getattr(tool, "requirements_for", None)
     if dynamic is not None:
         options = config.options.get(tool.name, {})
@@ -78,7 +87,7 @@ def required_models(
     for names missing from the catalogue."""
     specs: dict[str, ModelSpec] = {}
     errors: list[str] = []
-    for tool in _used_tools(config, registry):
+    for tool in used_tools(config, registry):
         for model_name in _declared(tool, config, "models", errors):
             spec = catalogue.get(model_name)
             if spec is None:
@@ -98,7 +107,7 @@ def _unknown_model_message(
     )
 
 
-def _used_tools(config: PipelineConfig, registry: Registry) -> list[Any]:
+def used_tools(config: PipelineConfig, registry: Registry) -> list[Any]:
     tools: list[Any] = []
     seen: set[int] = set()
     for step in STEPS:

@@ -7,7 +7,6 @@ neither the original nor the user's darktable installation is touched. Only with
 """
 
 import glob
-import math
 import os
 import shutil
 import tempfile
@@ -15,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from nightlab.kinds import kind_of
-from nightlab.tools.base import PhotoError, ToolContext, check_unknown_options
+from nightlab.tools.base import PhotoError, ToolContext, check_unknown_options, is_nan
 from nightlab.tools.external import run_program
 
 PROGRAM = "darktable-cli"
@@ -52,7 +51,7 @@ class DarktableDevelop:
             if (
                 isinstance(value, bool)
                 or not isinstance(value, int | float)
-                or math.isnan(value)
+                or is_nan(value)
                 or value <= 0
             ):
                 errors.append("timeout must be a positive number of seconds")

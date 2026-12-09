@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from nightlab.tools.base import umask_mode
+from nightlab.vlm.records import VlmReport
 
 REPORT_VERSION = 2
 
@@ -82,6 +83,8 @@ class RunReport:
     warnings: list[str] = field(default_factory=list)
     dry_run: bool = False
     interrupted: bool = False
+    #: why the run was stopped as a whole (a full disk), if it was
+    stopped: str | None = None
     started: datetime = field(default_factory=lambda: datetime.now().astimezone())
     #: the current set of rejected photos (carried over from earlier runs, see the engine)
     rejected: dict[str, RejectedEntry] = field(default_factory=dict)
@@ -89,6 +92,13 @@ class RunReport:
     new_rejections: list[RejectedEntry] = field(default_factory=list)
     hints: list[HintEntry] = field(default_factory=list)
     scores: dict[str, dict[str, float]] = field(default_factory=dict)
+    #: what the tools applied, by photo, step and tool (`last_run.applied`)
+    applied: dict[str, dict[str, dict[str, dict[str, Any]]]] = field(default_factory=dict)
+    #: what the run did with the vision-language model; None if no tool needed it
+    vlm: VlmReport | None = None
+
+    def add_applied(self, photo: str, step: str, tool: str, data: dict[str, Any]) -> None:
+        self.applied.setdefault(photo, {}).setdefault(step, {}).setdefault(tool, {}).update(data)
 
     @property
     def error_count(self) -> int:
@@ -105,14 +115,18 @@ class RunReport:
         raise KeyError(step)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        steps = [asdict(s) for s in self.steps]
+        if self.vlm is not None:
+            for entry in steps:
+                entry["vlm_fallbacks"] = self.vlm.fallbacks(entry["step"])
+        data: dict[str, Any] = {
             "version": REPORT_VERSION,
             "last_run": {
                 "started": self.started.isoformat(timespec="seconds"),
                 "finished": datetime.now().astimezone().isoformat(timespec="seconds"),
                 "dry_run": self.dry_run,
                 "interrupted": self.interrupted,
-                "steps": [asdict(s) for s in self.steps],
+                "steps": steps,
                 "errors": [asdict(p) for p in self.problems],
                 "warnings": self.warnings,
                 "hints": [asdict(h) for h in self.hints],
@@ -129,6 +143,14 @@ class RunReport:
                 for photo, entry in sorted(self.rejected.items())
             },
         }
+        last: dict[str, Any] = data["last_run"]
+        if self.stopped is not None:
+            last["stopped"] = self.stopped
+        if self.applied:
+            last["applied"] = self.applied
+        if self.vlm is not None:
+            last["vlm"] = self.vlm.to_dict()
+        return data
 
     def write_json(self, path: Path) -> None:
         """Write the report atomically."""
@@ -149,7 +171,8 @@ class RunReport:
         def cell(value: object) -> str:
             return "-" if value is None else str(value)
 
-        rows = [list(COLUMNS)] + [
+        columns = list(COLUMNS) + (["vlm"] if self.vlm is not None else [])
+        rows = [columns] + [
             [
                 s.step,
                 escape_control(s.tool),
@@ -158,15 +181,20 @@ class RunReport:
                 ("-" if s.step == "import" else "?") if s.rejected is None else str(s.rejected),
                 cell(s.waiting),
                 cell(s.errors),
+                *(
+                    []
+                    if self.vlm is None
+                    else ["-" if s.step == "import" else str(self.vlm.fallbacks(s.step))]
+                ),
             ]
             for s in self.steps
         ]
-        widths = [max(len(row[i]) for row in rows) for i in range(len(COLUMNS))]
+        widths = [max(len(row[i]) for row in rows) for i in range(len(columns))]
         lines = []
         for row in rows:
             parts = [
                 row[i].ljust(widths[i]) if i < 2 else row[i].rjust(widths[i])
-                for i in range(len(COLUMNS))
+                for i in range(len(columns))
             ]
             lines.append("  ".join(parts).rstrip())
         return "\n".join(lines)
@@ -205,6 +233,20 @@ class RunReport:
                 for h in self.hints
             ]
             parts.append(_render_list(f"hints ({len(rows)}):", rows))
+        if self.vlm is not None and self.vlm.problems:
+            rows = [
+                (
+                    escape_control(p.photo),
+                    escape_control(f"{p.step}/{p.tool}"),
+                    escape_control(
+                        f"attempt {p.attempt}: {p.detail} -> "
+                        + ("fell back: " if p.fallback else "")
+                        + p.action
+                    ),
+                )
+                for p in self.vlm.problems
+            ]
+            parts.append(_render_list(f"vlm problems ({len(rows)}):", rows))
         if self.rejected:
             parts.append(
                 f"rejected in total: {len(self.rejected)} (see .nightlab/report.json; "

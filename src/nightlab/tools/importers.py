@@ -93,6 +93,8 @@ class LinkImport(_ImportBase):
 
 class CopyImport(_ImportBase):
     name = "copy"
+    #: the job needs room for the files (the job checks the free space before it imports)
+    copies_files = True
 
     def _transfer(self, source: Path, target: Path) -> None:
         shutil.copy2(source, target)

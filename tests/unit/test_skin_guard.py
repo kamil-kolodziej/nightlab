@@ -1,0 +1,321 @@
+"""The skin guard: faces are looked at before and after an edit, and an edit that pushes skin
+towards orange is scaled back (code only, no model question)."""
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from nightlab import faces
+from nightlab.tools import skin
+from nightlab.tools.adjust import AdjustParams, AdjustTool, adjust_image
+from nightlab.tools.base import ToolContext
+from nightlab.tools.imageio import read_image, to_float, write_tiff16
+from nightlab.tools.skin import Skin, SkinGuard, guard_adjust, measure, skin_ok
+from tests.onnx_fakes import install_detector, yunet_row
+
+HEIGHT, WIDTH = 120, 160
+FACE = (50.0, 20.0, 50.0, 70.0)  # x, y, w, h of the detected face
+
+#: sRGB colours (RGB 0-255) of a few skin tones
+MEDIUM = (198, 134, 66)
+PALE = (255, 224, 189)
+PINK = (238, 190, 180)
+DEEP = (90, 56, 37)
+ORANGE = (230, 140, 70)
+
+
+def scene(rgb: tuple[int, int, int] = MEDIUM) -> Any:
+    """A grey frame with a skin-coloured face area (BGR float32)."""
+    image = np.full((HEIGHT, WIDTH, 3), 0.4, dtype=np.float32)
+    x, y, w, h = (int(v) for v in FACE)
+    image[y : y + h, x : x + w] = np.array(rgb[::-1], dtype=np.float32) / 255.0
+    return image
+
+
+@pytest.fixture
+def one_face(monkeypatch: pytest.MonkeyPatch) -> Any:
+    return install_detector(monkeypatch, lambda image: [yunet_row(*FACE)])
+
+
+@pytest.fixture
+def no_face(monkeypatch: pytest.MonkeyPatch) -> Any:
+    return install_detector(monkeypatch, lambda image: [])
+
+
+def face() -> faces.Face:
+    x, y, w, h = FACE
+    return faces.Face(x, y, w, h, 0.9, ())
+
+
+# -------------------------------------------------------------------- measuring
+def test_skin_is_measured_as_hue_angle_and_chroma_in_oklch() -> None:
+    medium = measure(scene(MEDIUM), face())
+    assert medium is not None
+    assert medium.hue == pytest.approx(65.2, abs=0.5) and medium.chroma == pytest.approx(
+        0.115, abs=0.003
+    )
+    pink = measure(scene(PINK), face())
+    assert pink is not None and pink.hue < 40 and pink.chroma < 0.07
+
+
+def test_measuring_ignores_a_few_odd_pixels() -> None:
+    image = scene(MEDIUM)
+    image[50:56, 70:76] = (0.0, 0.0, 1.0)  # a red spot inside the face area
+    odd = measure(image, face())
+    plain = measure(scene(MEDIUM), face())
+    assert odd is not None and plain is not None
+    assert odd.hue == pytest.approx(plain.hue, abs=0.3)
+    assert odd.chroma == pytest.approx(plain.chroma, abs=0.003)
+
+
+def test_a_face_without_skin_like_pixels_is_not_measured() -> None:
+    assert measure(np.full((HEIGHT, WIDTH, 3), 0.4, dtype=np.float32), face()) is None  # grey
+    blue = np.zeros((HEIGHT, WIDTH, 3), dtype=np.float32)
+    blue[..., 0] = 0.9
+    assert measure(blue, face()) is None
+
+
+def test_a_face_that_is_mostly_outside_the_image_is_not_measured() -> None:
+    outside = faces.Face(WIDTH - 2, HEIGHT - 2, 40, 40, 0.9, ())
+    assert measure(scene(), outside) is None
+
+
+# ----------------------------------------------------------------------- the rule
+def test_natural_skin_stays_natural() -> None:
+    before = Skin(65.0, 0.10)
+    assert skin_ok(before, Skin(63.0, 0.108))
+    assert skin_ok(before, Skin(64.0, 0.09))  # less colour is fine
+    assert skin_ok(Skin(30.0, 0.06), Skin(33.0, 0.065))
+
+
+def test_a_move_towards_orange_is_limited() -> None:
+    before = Skin(65.0, 0.10)
+    assert not skin_ok(before, Skin(65.0, 0.125))  # chroma +0.025
+    assert not skin_ok(Skin(30.0, 0.06), Skin(40.0, 0.062))  # pink pulled 10 degrees to orange
+    assert skin_ok(Skin(75.0, 0.10), Skin(68.0, 0.101))  # a yellow cast corrected
+
+
+def test_skin_outside_the_natural_range_is_refused() -> None:
+    assert not skin_ok(Skin(60.0, 0.12), Skin(58.0, 0.14))  # too colourful
+    assert not skin_ok(Skin(60.0, 0.10), Skin(100.0, 0.10))  # hue far out of range
+
+
+def test_skin_that_was_already_odd_may_not_get_worse() -> None:
+    odd = Skin(58.0, 0.145)  # lit by warm light
+    assert skin_ok(odd, Skin(58.5, 0.146))  # nothing changes
+    assert skin_ok(odd, Skin(60.0, 0.12))  # neutralised
+    assert not skin_ok(odd, Skin(57.0, 0.16))  # warmer still
+
+
+# -------------------------------------------------------------------- the guard
+def test_no_faces_means_no_guard(no_face: Any) -> None:
+    assert SkinGuard.for_image(scene()) is None
+    assert no_face.calls == 1
+
+
+def test_a_missing_model_means_no_guard() -> None:
+    assert SkinGuard.for_image(scene()) is None  # the model is not installed in the tests
+
+
+def test_tiny_faces_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_detector(monkeypatch, lambda image: [yunet_row(10, 10, 3, 3)])
+    assert SkinGuard.for_image(scene()) is None
+
+
+def test_large_images_are_examined_at_a_reduced_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    sizes = []
+
+    def rows(image: Any) -> list[list[float]]:
+        sizes.append(image.shape[:2])
+        return [yunet_row(100, 50, 200, 250)]
+
+    install_detector(monkeypatch, rows)
+    big = np.full((1500, 2000, 3), 0.4, dtype=np.float32)
+    big[100:600, 200:700] = np.array(MEDIUM[::-1], dtype=np.float32) / 255.0
+    guard = SkinGuard.for_image(big)
+    assert guard is not None and max(guard.small.shape[:2]) <= 1024
+    assert sizes and max(sizes[0]) <= 1024
+
+
+def test_a_harmless_edit_keeps_its_strength(one_face: Any) -> None:
+    guard = SkinGuard.for_image(scene())
+    assert guard is not None
+    params = AdjustParams(temperature=0.1, saturation=0.05)
+    result = guard.choose(lambda s: adjust_image(guard.small, skin.scaled(params, s)))
+    assert result.scale == 1.0 and result.faces == 1
+    assert result.before and result.after
+
+
+def test_an_edit_that_makes_skin_orange_is_scaled_down_until_it_is_natural(
+    one_face: Any,
+) -> None:
+    guard = SkinGuard.for_image(scene(PALE))
+    assert guard is not None
+    params = AdjustParams(temperature=1.0, saturation=0.8, vibrance=0.5, exposure_ev=0.2)
+    result = guard.choose(lambda s: adjust_image(guard.small, skin.scaled(params, s)))
+    assert 0.0 <= result.scale < 1.0
+    # what the guard settled on really is acceptable (or is the end of the road: no change)
+    final = adjust_image(guard.small, skin.scaled(params, result.scale))
+    after = measure(final, face())
+    assert after is not None and (skin_ok(result.before[0], after) or result.scale == 0.0)
+    # and the next step up is not acceptable: it scaled as little as it had to
+    higher = [s for s in skin.SCALES if s > result.scale]
+    if higher:
+        step = min(higher)
+        above = measure(adjust_image(guard.small, skin.scaled(params, step)), face())
+        assert above is not None and not skin_ok(result.before[0], above)
+
+
+def test_scaling_leaves_the_other_controls_alone() -> None:
+    params = AdjustParams(
+        temperature=0.8, tint=0.3, saturation=0.4, vibrance=0.2, exposure_ev=0.5, contrast=0.2
+    )
+    half = skin.scaled(params, 0.5)
+    assert (half.temperature, half.saturation, half.vibrance) == (0.4, 0.2, 0.1)
+    assert (half.tint, half.exposure_ev, half.contrast) == (0.3, 0.5, 0.2)
+
+
+def test_cooling_is_never_scaled(one_face: Any) -> None:
+    guard = SkinGuard.for_image(scene(ORANGE))
+    assert guard is not None
+    params = AdjustParams(temperature=-0.8)
+    result = guard.choose(lambda s: adjust_image(guard.small, skin.scaled(params, s)))
+    assert result.scale == 1.0
+
+
+def test_the_record_has_before_after_and_the_scaled_temperature(one_face: Any) -> None:
+    params = AdjustParams(temperature=1.0, saturation=0.8)
+    ctx = ToolContext(photo_id="P")
+    final = guard_adjust(scene(PALE), params, ctx)
+    record = ctx.applied["skin_guard"]
+    assert record["faces"] == 1
+    assert set(record["before"][0]) == {"hue", "chroma"} and set(record["after"][0]) == {
+        "hue",
+        "chroma",
+    }
+    assert record["scaled_temperature_from"] == 1.0
+    assert record["to"] == pytest.approx(final.temperature)
+    assert final.temperature < 1.0
+    assert any("skin" in hint for hint in ctx.hints)
+
+
+def test_without_faces_nothing_is_recorded_or_changed(no_face: Any) -> None:
+    ctx = ToolContext(photo_id="P")
+    params = AdjustParams(temperature=1.0)
+    assert guard_adjust(scene(), params, ctx) == params
+    assert "skin_guard" not in ctx.applied and ctx.hints == []
+
+
+def test_a_harmless_edit_is_recorded_without_a_hint(one_face: Any) -> None:
+    ctx = ToolContext(photo_id="P")
+    params = AdjustParams(temperature=0.05)
+    assert guard_adjust(scene(), params, ctx) == params
+    assert ctx.applied["skin_guard"]["scaled_temperature_from"] == 0.05
+    assert ctx.applied["skin_guard"]["to"] == 0.05 and ctx.hints == []
+
+
+def test_edits_without_colour_changes_are_not_examined(one_face: Any) -> None:
+    ctx = ToolContext(photo_id="P")
+    assert guard_adjust(scene(), AdjustParams(exposure_ev=0.5), ctx) == AdjustParams(
+        exposure_ev=0.5
+    )
+    assert one_face.calls == 0 and ctx.applied == {}
+
+
+# ----------------------------------------------------------------------- `adjust`
+def photo_file(path: Path) -> Path:
+    write_tiff16(path, (scene(PALE) * 65535).astype(np.uint16))
+    return path
+
+
+def run_adjust(tmp_path: Path, options: dict[str, Any]) -> tuple[Path, ToolContext]:
+    photo = photo_file(tmp_path / "A.tif")
+    out = tmp_path / "out"
+    out.mkdir()
+    ctx = ToolContext(photo_id="A", options=options, step="style")
+    return AdjustTool().run(photo, out, ctx), ctx
+
+
+def test_adjust_does_not_guard_by_default(tmp_path: Path, one_face: Any) -> None:
+    result, ctx = run_adjust(tmp_path, {"temperature": 1.0, "saturation": 0.8})
+    assert one_face.calls == 0 and "skin_guard" not in ctx.applied
+    expected = adjust_image(
+        to_float(read_image(tmp_path / "A.tif")), AdjustParams(temperature=1.0, saturation=0.8)
+    )
+    assert np.abs(to_float(read_image(result)) - expected).max() < 2e-4
+
+
+def test_adjust_can_guard_skin(tmp_path: Path, one_face: Any) -> None:
+    _, ctx = run_adjust(tmp_path, {"temperature": 1.0, "saturation": 0.8, "skin_guard": True})
+    assert ctx.applied["skin_guard"]["scaled_temperature_from"] == 1.0
+    assert ctx.applied.get("temperature", 0.0) < 1.0  # a zero is not listed
+
+
+def test_adjust_validates_and_declares_the_skin_guard() -> None:
+    tool = AdjustTool()
+    assert tool.validate_options({"skin_guard": True}) == []
+    assert any("skin_guard" in e for e in tool.validate_options({"skin_guard": "yes"}))
+    assert tool.requirements_for({}) == {}
+    assert tool.requirements_for({"skin_guard": True}) == {"models": ("yunet",)}
+
+
+# ------------------------------------------------- only the colour edits are judged
+TONES = [("pale", PALE), ("medium", MEDIUM), ("deep", DEEP)]
+
+
+@pytest.mark.parametrize("name, rgb", TONES)
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"exposure_ev": 1.0},
+        {"exposure_ev": -1.0},
+        {"contrast": 0.6},
+        {"shadows": 0.8, "highlights": -0.5},
+        {"exposure_ev": 0.7, "contrast": 0.4, "blacks": 0.3},
+    ],
+)
+def test_tone_edits_alone_are_never_scaled(one_face: Any, name: str, rgb: Any, kw: Any) -> None:
+    ctx = ToolContext(photo_id="P")
+    params = AdjustParams(**kw)
+    # no colour control is set, so there is nothing to guard
+    assert guard_adjust(scene(rgb), params, ctx) == params
+    # and with a small colour edit on top the tone edit must not make the guard strict
+    with_colour = AdjustParams(**kw, temperature=0.1)
+    assert guard_adjust(scene(rgb), with_colour, ctx) == with_colour
+
+
+@pytest.mark.parametrize("name, rgb", TONES)
+def test_warming_is_still_scaled_next_to_an_exposure_edit(
+    one_face: Any, name: str, rgb: Any
+) -> None:
+    ctx = ToolContext(photo_id="P")
+    params = AdjustParams(temperature=1.0, saturation=0.8, exposure_ev=0.7)
+    final = guard_adjust(scene(rgb), params, ctx)
+    assert final.temperature < 1.0 and final.exposure_ev == 0.7
+
+
+def test_the_record_keeps_the_original_and_the_baseline(one_face: Any) -> None:
+    ctx = ToolContext(photo_id="P")
+    guard_adjust(scene(MEDIUM), AdjustParams(exposure_ev=1.0, temperature=0.1), ctx)
+    record = ctx.applied["skin_guard"]
+    assert set(record) >= {"before", "baseline", "after"}
+
+
+def test_a_face_that_cannot_be_measured_after_the_edit_fails_that_scale(one_face: Any) -> None:
+    guard = SkinGuard.for_image(scene(MEDIUM))
+    assert guard is not None
+    grey = np.full_like(guard.small, 0.4)
+
+    def render(scale: float) -> Any:
+        return guard.small if scale <= 0.5 else grey  # the skin is gone at the strong scales
+
+    assert guard.choose(render).scale == 0.5
+
+
+def test_a_correction_from_a_yellow_cast_is_allowed() -> None:
+    before = Skin(75.0, 0.10)
+    assert skin_ok(before, Skin(60.0, 0.098))  # 15 degrees towards orange, still natural
+    assert not skin_ok(Skin(50.0, 0.10), Skin(57.0, 0.10))  # a rosy skin pushed to orange
+    assert not skin_ok(Skin(75.0, 0.10), Skin(60.0, 0.14))  # out of the natural range

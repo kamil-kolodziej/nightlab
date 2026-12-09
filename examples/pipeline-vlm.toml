@@ -1,0 +1,113 @@
+# nightlab pipeline for machines with a GPU (or a lot of patience): a local vision-language
+# model (VLM) judges the photos and suggests the corrections; heavy pixel tools do the work.
+#
+# Needs (see the README, section "Local vision-language model"):
+#   * llama.cpp's `llama-server` on PATH (Vulkan or CUDA build for GPU use),
+#   * the Python extra:   uv sync --extra ai
+#   * the models:         nightlab models download --config examples/pipeline-vlm.toml
+#                         (about 7 GB: the VLM and its projector, SAM 2.1, the raw denoiser)
+#
+# Nothing leaves the machine: the server listens on 127.0.0.1 only, and models are
+# downloaded before a run, never during it.
+#
+# Every model-driven tool has a light alternative that needs no GPU and no large models:
+#   vlm_judge  -> blur, exposure, eyes        vlm_series -> series
+#   vlm_edit   -> basic (auto exposure), adjust with fixed values
+#   vlm_local  -> face_light, sky, clahe      vlm_crop   -> level
+# The built-in default configuration uses only the light tools.
+
+[steps]
+import  = "copy"
+cull    = ["blur", "exposure", "eyes", "duplicates", "vlm_judge", "vlm_series"]
+develop = ["basic", "vlm_edit"]
+local   = ["vlm_local", "clahe"]
+style   = "none"
+retouch = "none"
+crop    = "level"          # "vlm_crop" lets the model propose a crop as well
+export  = "jpeg"
+deliver = "copy"
+
+# The model server. `endpoint = "http://127.0.0.1:8080"` uses a server that is already
+# running instead (loopback addresses only).
+[vlm]
+model = "qwen3-vl-8b-q4km"
+gpu_layers = 99             # all layers on the GPU; 0 = CPU only
+context = 8192
+threads = 8
+timeout = 300               # seconds per request
+preview_side = 1280         # long side of the images sent to the model
+
+[models]
+offline = false
+
+# What is kept on disk. Each processing step normally writes a large 16-bit TIFF per photo;
+# only the latest one is kept and a photo's intermediate files are removed once it is delivered.
+[storage]
+keep_intermediates = false  # true keeps the files of every step
+clean_delivered = true
+tiff_compression = "deflate"   # "lzw" or "none"
+min_free_gb = 5             # the run stops when less than this is free (0 = no minimum)
+
+# `import` and `deliver` share this table; each reads its own keys.
+[options.copy]
+rename = "date"
+
+[options.blur]
+strictness = "low"
+
+[options.exposure]
+strictness = "low"
+
+[options.eyes]
+strictness = "low"
+
+[options.duplicates]
+hash_distance = 4
+
+# Only clear cases are rejected: closed eyes with high confidence. Rejecting by the
+# technical score is off unless `reject_technical_below` is set.
+[options.vlm_judge]
+reject_eyes = true
+eyes_confidence = 0.8
+# reject_technical_below = 3
+
+# Frames at most `moment_seconds` apart (or one camera burst) form a moment; the model picks
+# the best shot of the moment and keeps shots of genuinely different scenes.
+[options.vlm_series]
+moment_seconds = 3.0
+split_hash_distance = 28    # of 64: a frame this different from its neighbour starts a new moment
+keep = 1
+group_size = 4              # photos shown to the model at once
+use_exiftool = "auto"
+
+[options.basic]
+denoise = "okeinla"         # "nind" also supports sensors without a Bayer filter; "nlm" is the light default
+# denoise_strength = 0.9    # a number, or by ISO: { "3200" = 1.0, "12800" = 0.8 }
+vignetting = 0.5
+
+[options.vlm_edit]
+iterations = 2
+max_exposure = 1.0          # EV, summed over all rounds
+max_other = 0.6
+max_temperature = 0.15      # white balance is limited separately: warming turns skin orange
+max_tint = 0.15
+skin_guard = true           # scales warming and colour boosts back if faces would look unnatural
+
+[options.vlm_local]
+max_regions = 3
+mask = "sam"                # "box" uses soft boxes and needs no SAM model
+skin_guard = true
+
+[options.clahe]
+amount = 0.5
+
+[options.level]
+max_angle = 5
+min_confidence = 0.5
+
+[options.jpeg]
+quality = 92
+sharpen = 0.3
+max_side = 4000
+metadata = "basic"
+gps = "keep"

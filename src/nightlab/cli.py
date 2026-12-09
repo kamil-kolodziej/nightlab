@@ -43,6 +43,8 @@ from nightlab.photos import supported_files
 from nightlab.registry import Registry
 from nightlab.report import RunReport, escape_control
 from nightlab.requirements import check_requirements, required_models
+from nightlab.storage import DiskSpaceError
+from nightlab.vlm import VlmError
 
 log = logging.getLogger("nightlab")
 
@@ -120,7 +122,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except SystemExit as exc:  # SIGTERM handler (143); temp dirs were cleaned while unwinding
         print("error: terminated", file=sys.stderr)
         return exc.code if isinstance(exc.code, int) else 1
-    except OSError as exc:
+    except (OSError, VlmError, DiskSpaceError) as exc:
         return _fail(str(exc))
     finally:
         _restore_sigterm(previous_handler)
@@ -146,8 +148,12 @@ def _restore_sigterm(previous: Any) -> None:
 class _SafeFormatter(logging.Formatter):
     """Console formatter that neutralises control characters (terminal escape injection)."""
 
+    def __init__(self, fmt: str, escape_newlines: bool = False) -> None:
+        super().__init__(fmt)
+        self._keep_newlines = not escape_newlines
+
     def format(self, record: logging.LogRecord) -> str:
-        return escape_control(super().format(record), keep_newlines=True)
+        return escape_control(super().format(record), keep_newlines=self._keep_newlines)
 
 
 def _setup_logging(verbose: bool) -> list[logging.Handler]:
@@ -162,7 +168,9 @@ def _setup_logging(verbose: bool) -> list[logging.Handler]:
 def _attach_log_file(job: Job, handlers: list[logging.Handler], verbose: bool) -> None:
     file_handler = logging.FileHandler(job.log_path, encoding="utf-8")
     file_handler.setLevel(logging.DEBUG if verbose else logging.INFO)
-    file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    file_handler.setFormatter(
+        _SafeFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s", escape_newlines=True)
+    )
     log.addHandler(file_handler)
     handlers.append(file_handler)
 

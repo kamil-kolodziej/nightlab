@@ -10,12 +10,13 @@ import re
 import tempfile
 import time
 import urllib.request
+import zipfile
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from http.client import HTTPMessage
 from importlib.metadata import entry_points
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import IO, Any, Protocol
 from urllib.parse import urlsplit
 
@@ -52,8 +53,30 @@ _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 
 
 @dataclass(frozen=True)
+class ArchiveMember:
+    """A file inside a model archive, pinned by its own SHA-256 and size."""
+
+    path: str
+    sha256: str
+    size: int
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "sha256", str(self.sha256).strip().lower())
+
+    @property
+    def filename(self) -> str:
+        """The name the member gets in the cache folder."""
+        return PurePosixPath(self.path).name
+
+
+@dataclass(frozen=True)
 class ModelSpec:
-    """A downloadable model file pinned by URL and SHA-256."""
+    """A downloadable model pinned by URL and SHA-256.
+
+    A plain entry is one file. An archive entry (`members` given) is a zip archive: `sha256`
+    and `size` describe the archive, each member is extracted into the cache and verified
+    against its own SHA-256 (the archive itself is not kept).
+    """
 
     name: str
     url: str
@@ -62,6 +85,7 @@ class ModelSpec:
     license: str
     license_url: str
     source: str
+    members: tuple[ArchiveMember, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "sha256", str(self.sha256).strip().lower())
@@ -80,6 +104,32 @@ def spec_problem(spec: "ModelSpec") -> str | None:
         return f"model {spec.name!r}: size must be a positive number of bytes"
     if urlsplit(str(spec.url)).scheme.lower() != "https":
         return f"model {spec.name!r}: url must be https (got {spec.url})"
+    return _members_problem(spec)
+
+
+def safe_member_path(path: str) -> bool:
+    """A relative `/`-separated path without empty, `.`, `..` or hidden parts."""
+    if not path or "\\" in path or "\x00" in path or path.startswith("/"):
+        return False
+    return all(
+        part and part not in (".", "..") and not part.startswith(".") for part in path.split("/")
+    )
+
+
+def _members_problem(spec: "ModelSpec") -> str | None:
+    seen: set[str] = set()
+    for member in spec.members:
+        if not isinstance(member, ArchiveMember) or not safe_member_path(member.path):
+            return f"model {spec.name!r}: unsafe archive member path {member!r}"
+        if not _SHA256.fullmatch(str(member.sha256)):
+            return f"model {spec.name!r}: member {member.path!r}: sha256 must be 64 hex characters"
+        if not isinstance(member.size, int) or isinstance(member.size, bool) or member.size <= 0:
+            return f"model {spec.name!r}: member {member.path!r}: size must be positive"
+        if not _SAFE_NAME.fullmatch(member.filename):
+            return f"model {spec.name!r}: member {member.path!r} has an unsafe file name"
+        if member.filename in seen:
+            return f"model {spec.name!r}: two members have the same file name {member.filename!r}"
+        seen.add(member.filename)
     return None
 
 
@@ -95,7 +145,108 @@ _YUNET_LICENSE = (
     f"https://github.com/opencv/opencv_zoo/blob/{_YUNET_REV}/models/face_detection_yunet/LICENSE"
 )
 
+_QWEN_REPO = "https://huggingface.co/unsloth/Qwen3-VL-8B-Instruct-GGUF"
+_QWEN_REV = "b93a7ee713758252c555be4210c00540df954dc2"
+_DT_AI = "https://github.com/darktable-org/darktable-ai"
+_DT_AI_LICENSE = f"{_DT_AI}/blob/master/LICENSE"
+#: Archives of the stable release; okeinla exists only in the (pre-release) nightly tag and is
+#: pinned by its archive checksum, so a republished nightly fails the download, never silently.
+_DT_AI_STABLE = f"{_DT_AI}/releases/download/release-5.6.0"
+_DT_AI_NIGHTLY = f"{_DT_AI}/releases/download/nightly-5.7.0"
+
 BUILTIN_MODELS: tuple[ModelSpec, ...] = (
+    ModelSpec(
+        name="qwen3-vl-8b-q4km",
+        url=f"{_QWEN_REPO}/resolve/{_QWEN_REV}/Qwen3-VL-8B-Instruct-Q4_K_M.gguf",
+        sha256="108e7ff92b78eefd3db4741885104acba514255c11b617d3c7b197a5f46efe89",
+        size=5_027_785_568,
+        license="Apache-2.0 (Qwen3-VL-8B-Instruct, GGUF quantisation by Unsloth)",
+        license_url=_APACHE,
+        source=_QWEN_REPO,
+    ),
+    ModelSpec(
+        name="qwen3-vl-8b-mmproj-f16",
+        url=f"{_QWEN_REPO}/resolve/{_QWEN_REV}/mmproj-F16.gguf",
+        sha256="d406d03ebabefdef86a2c86bf0c1b65f9e046f7a81c218f25de4931b46a07fc4",
+        size=1_159_030_336,
+        license="Apache-2.0 (Qwen3-VL-8B-Instruct vision projector, GGUF by Unsloth)",
+        license_url=_APACHE,
+        source=_QWEN_REPO,
+    ),
+    ModelSpec(
+        name="rawdenoise-nind",
+        url=f"{_DT_AI_STABLE}/rawdenoise-nind.dtmodel",
+        sha256="d71b5f1e727c85a359e6f74dca9e2016c9d8fc3e2f7ac3e9b347d80ceca969af",
+        size=57_700_134,
+        license="GPL-3.0 (RawNIND UtNet2, packaged by darktable-ai)",
+        license_url="https://www.gnu.org/licenses/gpl-3.0.html",
+        source="https://github.com/trougnouf/rawnind_jddc",
+        members=(
+            ArchiveMember(
+                "rawdenoise-nind/model_bayer.onnx",
+                "da27509dab6a2915da67e988acd86cf71f9d5bbc8d1aa0ed32933578a887b901",
+                31_056_425,
+            ),
+            ArchiveMember(
+                "rawdenoise-nind/model_linear.onnx",
+                "df957efadcc152c007d5d3b0917bdff9e41c0d4a0efe56584ef30b36393cd181",
+                31_053_823,
+            ),
+        ),
+    ),
+    ModelSpec(
+        name="rawdenoise-okeinla",
+        url=f"{_DT_AI_NIGHTLY}/rawdenoise-okeinla.dtmodel",
+        sha256="a2d2714daf51941764c4d7197f1ee30ed3ebd1f5cd16929f98863e191217def5",
+        size=108_762_386,
+        license="GPL-3.0-only (Okeinla, NAFNet adapted from RawNIND; NAFNet part MIT)",
+        license_url="https://www.gnu.org/licenses/gpl-3.0.html",
+        source="https://github.com/AyedaOk/okeinla",
+        members=(
+            ArchiveMember(
+                "rawdenoise-okeinla/model_bayer.onnx",
+                "76077c2312cae19eb87aa7f5c6879d29324f556d4ba06ed36c50c1f021cc9c7c",
+                117_179_233,
+            ),
+        ),
+    ),
+    ModelSpec(
+        name="denoise-nafnet",
+        url=f"{_DT_AI_STABLE}/denoise-nafnet.dtmodel",
+        sha256="4b5c0b9c2650956eaab9a3fc6ffe3e11d4dc4f55b246b7f3a0d2d72161b6980c",
+        size=108_413_592,
+        license="MIT (NAFNet, SIDD weights, packaged by darktable-ai)",
+        license_url="https://github.com/megvii-research/NAFNet/blob/main/LICENSE",
+        source="https://github.com/megvii-research/NAFNet",
+        members=(
+            ArchiveMember(
+                "denoise-nafnet/model.onnx",
+                "8b437280db2f9f0ef5c733fa0fec70fc10012a62d19dac24a25b80ec8c529230",
+                117_341_957,
+            ),
+        ),
+    ),
+    ModelSpec(
+        name="sam21-small",
+        url=f"{_DT_AI_STABLE}/mask-object-sam21-small.dtmodel",
+        sha256="06a629ac1adf40daec47d2191cbdbdac609d93769584a05f65f4276bf784663f",
+        size=169_639_526,
+        license="Apache-2.0 (SAM 2.1 Hiera small, ONNX by darktable-ai)",
+        license_url=_APACHE,
+        source="https://github.com/facebookresearch/sam2",
+        members=(
+            ArchiveMember(
+                "mask-object-sam21-small/encoder.onnx",
+                "82ee8774d6c362de06b35481ff6e6e68bb33ed5973aee8c45c606dfae7300d06",
+                162_683_048,
+            ),
+            ArchiveMember(
+                "mask-object-sam21-small/decoder.onnx",
+                "606d43f1f16e2c61dafb93d7781f7461c9604baf10aaf372ddf77e3bdddb1e8d",
+                20_603_850,
+            ),
+        ),
+    ),
     ModelSpec(
         name="yunet",
         url=f"{_YUNET_DIR}/face_detection_yunet_2023mar.onnx",
@@ -152,7 +303,7 @@ def models_dir() -> Path:
     else `~/.cache/nightlab/models`."""
     explicit = os.environ.get(MODELS_DIR_ENV)
     if explicit:
-        return Path(explicit)
+        return Path(os.path.abspath(explicit))
     xdg = os.environ.get("XDG_CACHE_HOME")
     # the XDG specification says that a relative path must be ignored
     base = Path(xdg) if xdg and os.path.isabs(xdg) else Path.home() / ".cache"
@@ -160,11 +311,23 @@ def models_dir() -> Path:
 
 
 def model_path(spec: ModelSpec) -> Path:
-    """Where a model file lives in the cache: `<name>/<basename of the url>`."""
+    """Where a model file lives in the cache: `<name>/<basename of the url>`; for an archive
+    entry the path of its first member (`<name>/<member file name>`)."""
+    if spec.members:
+        return member_path(spec, spec.members[0].filename)
     basename = Path(urlsplit(spec.url).path).name or "model.bin"
     if not _SAFE_NAME.fullmatch(spec.name) or not _SAFE_NAME.fullmatch(basename):
         raise ModelError(f"model {spec.name!r}: unsafe name or file name {basename!r}")
     return models_dir() / spec.name / basename
+
+
+def member_path(spec: ModelSpec, filename: str) -> Path:
+    """Where an extracted member of an archive entry lives in the cache."""
+    if not any(member.filename == filename for member in spec.members):
+        raise ModelError(f"model {spec.name!r} has no member {filename!r}")
+    if not _SAFE_NAME.fullmatch(spec.name):
+        raise ModelError(f"model {spec.name!r}: unsafe name")
+    return models_dir() / spec.name / filename
 
 
 def file_sha256(path: Path) -> str:
@@ -175,17 +338,16 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def is_cached(spec: ModelSpec) -> bool:
-    """True if the model file exists and has the pinned SHA-256."""
-    path = model_path(spec)
+def _file_matches(path: Path, sha256: str) -> bool:
+    """Does the file exist with the pinned SHA-256? (verified once per process and version)"""
     try:
         if not path.is_file():
             return False
         stat = path.stat()
-        key = (str(path), stat.st_mtime_ns, stat.st_size, spec.sha256)
+        key = (str(path), stat.st_mtime_ns, stat.st_size, sha256)
         if key in _VERIFIED:
             return True
-        if file_sha256(path) != spec.sha256:
+        if file_sha256(path) != sha256:
             return False
         _VERIFIED.add(key)
         return True
@@ -193,14 +355,27 @@ def is_cached(spec: ModelSpec) -> bool:
         return False
 
 
-def require_model(name: str) -> Path:
-    """Path of a cached catalogue model; never downloads (models are fetched before a run)."""
+def is_cached(spec: ModelSpec) -> bool:
+    """True if the model file (every member of an archive entry) exists with its pinned SHA-256."""
+    if spec.members:
+        return all(
+            _file_matches(member_path(spec, member.filename), member.sha256)
+            for member in spec.members
+        )
+    return _file_matches(model_path(spec), spec.sha256)
+
+
+def require_model(name: str, member: str | None = None) -> Path:
+    """Path of a cached catalogue model; never downloads (models are fetched before a run).
+
+    For an archive entry `member` is the file name of the member (default: the first one).
+    """
     spec = load_catalogue().get(name)
     if spec is None:
         raise ModelError(f"unknown model {name!r}")
     if not is_cached(spec):
         raise ModelError(f"model {name!r} is not downloaded; run: nightlab models download {name}")
-    return model_path(spec)
+    return member_path(spec, member) if member and spec.members else model_path(spec)
 
 
 def is_offline(configured: bool) -> bool:
@@ -357,6 +532,22 @@ def _private_dir(path: Path) -> None:
         os.chmod(folder, 0o700)  # mkdir's mode is filtered by the umask on some systems
 
 
+_STALE_DOWNLOAD = re.compile(r"\.tmp-(archive-)?[a-z0-9_]{8}")
+
+
+def _sweep_stale_downloads(folder: Path) -> None:
+    """Remove temporary files that interrupted downloads left in a model's folder (strict
+    name pattern; symlinks are removed as links, never followed). Called under the lock."""
+    try:
+        entries = list(os.scandir(folder))
+    except OSError:
+        return
+    for entry in entries:
+        if _STALE_DOWNLOAD.fullmatch(entry.name) and not entry.is_dir(follow_symlinks=False):
+            with contextlib.suppress(OSError):
+                os.unlink(entry.path)
+
+
 def download_deadline(size: int) -> float:
     """Wall-clock limit for downloading `size` bytes: generous, but never unbounded."""
     return min(MAX_DEADLINE, max(MIN_DEADLINE, size / MIN_SPEED))
@@ -383,14 +574,116 @@ def ensure_model(
     with _download_lock(path.parent, lock_timeout):
         if is_cached(spec):  # another process finished while we waited
             return path
+        _sweep_stale_downloads(path.parent)
         limit = download_deadline(spec.size) if deadline is None else deadline
         try:
-            _download(spec, path, fetch or default_fetch, timeout, limit)
+            if spec.members:
+                _download_archive(spec, path.parent, fetch or default_fetch, timeout, limit)
+            else:
+                _download(spec, path, fetch or default_fetch, timeout, limit)
         except ModelError:
             raise
-        except (OSError, ValueError, http.client.HTTPException) as exc:
+        except (OSError, ValueError, http.client.HTTPException, zipfile.BadZipFile) as exc:
             raise ModelError(f"downloading model {spec.name!r} failed: {exc}") from exc
     return path
+
+
+def _download_archive(
+    spec: ModelSpec, folder: Path, fetch: Fetch, timeout: float, deadline: float
+) -> None:
+    """Download the archive (verified against its SHA-256), extract the pinned members."""
+    fd, archive_name = tempfile.mkstemp(prefix=".tmp-archive-", dir=folder)
+    os.close(fd)
+    archive = Path(archive_name)
+    try:
+        _download(spec, archive, fetch, timeout, deadline)
+        _extract_members(spec, archive, folder)
+    finally:
+        archive.unlink(missing_ok=True)
+
+
+def _extract_members(spec: ModelSpec, archive: Path, folder: Path) -> None:
+    """Extract exactly the pinned members into `folder`, each verified before it is published.
+
+    Nothing is published unless every member verifies. Archive entries with unsafe names are
+    refused outright; symbolic links are never extracted.
+    """
+    staged: list[tuple[Path, Path]] = []
+    try:
+        with zipfile.ZipFile(archive) as bundle:
+            infos = {info.filename: info for info in bundle.infolist()}
+            for name in infos:
+                if not safe_archive_name(name):
+                    raise ModelError(
+                        f"model {spec.name!r}: the archive has an unsafe entry {name!r}"
+                    )
+            for member in spec.members:
+                info = infos.get(member.path)
+                if info is None:
+                    raise ModelError(
+                        f"model {spec.name!r}: member {member.path!r} is not in the archive"
+                    )
+                if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                    raise ModelError(
+                        f"model {spec.name!r}: member {member.path!r} is a symbolic link"
+                    )
+                if info.file_size != member.size:
+                    raise ModelError(
+                        f"model {spec.name!r}: member {member.path!r} has size {info.file_size}, "
+                        f"expected {member.size}"
+                    )
+                staged.append(
+                    (_stage_member(spec, bundle, info, member, folder), folder / member.filename)
+                )
+        for tmp, final in staged:
+            os.replace(tmp, final)
+    finally:
+        for tmp, _ in staged:
+            tmp.unlink(missing_ok=True)
+
+
+def safe_archive_name(name: str) -> bool:
+    """Is a zip entry name free of absolute paths and `..` parts? (directories end in `/`)"""
+    if not name or name.startswith("/") or "\\" in name or "\x00" in name:
+        return False
+    return all(part not in ("..",) for part in name.rstrip("/").split("/"))
+
+
+def _stage_member(
+    spec: ModelSpec,
+    bundle: zipfile.ZipFile,
+    info: zipfile.ZipInfo,
+    member: ArchiveMember,
+    folder: Path,
+) -> Path:
+    """Write one member to a temporary file (size-capped, hashed); return the temp path."""
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp-", dir=folder)
+    tmp = Path(tmp_name)
+    try:
+        digest = hashlib.sha256()
+        total = 0
+        with os.fdopen(fd, "wb") as out, bundle.open(info) as source:
+            while chunk := source.read(1 << 20):
+                total += len(chunk)
+                if total > member.size:
+                    raise ModelError(
+                        f"model {spec.name!r}: member {member.path!r} is larger than "
+                        f"its declared size ({member.size})"
+                    )
+                digest.update(chunk)
+                out.write(chunk)
+            if digest.hexdigest() != member.sha256:
+                raise ModelError(
+                    f"model {spec.name!r}: member {member.path!r}: checksum mismatch "
+                    f"(expected {member.sha256}, got {digest.hexdigest()}); the file was discarded"
+                )
+            out.flush()
+            os.fchmod(out.fileno(), umask_mode())
+            os.fsync(out.fileno())
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    return tmp
 
 
 def _download(spec: ModelSpec, path: Path, fetch: Fetch, timeout: float, deadline: float) -> None:

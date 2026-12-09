@@ -94,7 +94,9 @@ def kept(verdicts: dict[str, Any]) -> list[str]:
 
 
 def test_same_burst_id_groups_despite_large_gaps(tmp_path: Path, fake: dict[str, Path]) -> None:
-    shots = burst_shots(tmp_path, [0, 8, 8, 8])  # 8 s apart: far beyond the 2 s gap and 10 s span
+    shots = burst_shots(
+        tmp_path, [0, 8, 8, 8]
+    )  # 8 s apart: far beyond the 3 s moment and 10 s span
     sources = [s.source_files[0] for s in shots]
     answer(fake, [{"SourceFile": str(p), "BurstUUID": "U1"} for p in sources])
     verdicts = judge(shots)
@@ -139,7 +141,7 @@ def test_a_burst_does_not_merge_different_scenes(tmp_path: Path, fake: dict[str,
     a = shot(write(tmp_path / "X0.jpg", scene("A"), taken="2026:01:02 03:04:00"))
     b = shot(write(tmp_path / "X1.jpg", scene("C"), taken="2026:01:02 03:04:20"))
     answer(fake, [{"SourceFile": str(s.source_files[0]), "BurstUUID": "U"} for s in (a, b)])
-    assert kept(judge([a, b])) == ["X0", "X1"]
+    assert kept(judge([a, b], split_hash_distance=12)) == ["X0", "X1"]
 
 
 def test_use_exiftool_no_never_runs_it(tmp_path: Path, fake: dict[str, Path]) -> None:

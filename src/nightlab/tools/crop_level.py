@@ -7,7 +7,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from nightlab.tools.base import ToolContext, check_unknown_options
+from nightlab.tools.base import ToolContext, check_unknown_options, is_nan
 from nightlab.tools.editio import save_array, save_unchanged
 from nightlab.tools.imageio import Image3, read_icc_profile, read_image
 
@@ -158,6 +158,6 @@ def _between(value: Any, low: float, high: float) -> bool:
     return (
         not isinstance(value, bool)
         and isinstance(value, int | float)
-        and not math.isnan(value)
+        and not is_nan(value)
         and low < value <= high
     )

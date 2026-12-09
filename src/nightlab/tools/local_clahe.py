@@ -1,6 +1,5 @@
 """`clahe` tool: contrast-limited adaptive histogram equalisation on the Lab L channel."""
 
-import math
 from pathlib import Path
 from typing import Any
 
@@ -8,7 +7,7 @@ import cv2
 import numpy as np
 
 from nightlab.kinds import kind_of
-from nightlab.tools.base import ToolContext, check_unknown_options
+from nightlab.tools.base import ToolContext, check_unknown_options, is_nan
 from nightlab.tools.imageio import (
     F32,
     Image3,
@@ -53,7 +52,7 @@ class ClaheTool:
             if (
                 isinstance(value, bool)
                 or not isinstance(value, int | float)
-                or math.isnan(value)
+                or is_nan(value)
                 or not 0 <= value <= 1
             ):
                 errors.append("amount must be a number between 0 and 1")

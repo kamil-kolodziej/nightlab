@@ -1,0 +1,143 @@
+"""The TIFF header check must see the same dimensions as the decoder does."""
+
+import struct
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from nightlab.tools import imageio
+from nightlab.tools.base import PhotoError
+from nightlab.tools.imageio import read_image, tiff_dimensions, use_tiff_compression, write_tiff16
+
+SHORT, LONG = 3, 4
+
+
+def tiff(entries: list[tuple[int, int, int]]) -> bytes:
+    """A classic little-endian TIFF with the given (tag, type, value) entries, in that order.
+    There is no image data: only the header is meant to be read."""
+    ifd = struct.pack("<H", len(entries))
+    for tag, kind, value in entries:
+        packed = struct.pack("<H", value) + b"\0\0" if kind == SHORT else struct.pack("<I", value)
+        ifd += struct.pack("<HHI", tag, kind, 1) + packed
+    return b"II*\0" + struct.pack("<I", 8) + ifd + struct.pack("<I", 0)
+
+
+def write(tmp_path: Path, entries: list[tuple[int, int, int]]) -> Path:
+    path = tmp_path / "A.tif"
+    path.write_bytes(tiff(entries))
+    return path
+
+
+BASE = [(256, LONG, 100), (257, LONG, 50), (258, SHORT, 16), (277, SHORT, 3)]
+
+
+def test_a_plain_header_is_read(tmp_path: Path) -> None:
+    assert tiff_dimensions(write(tmp_path, BASE)) == (100, 50)
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        [(256, LONG, 10), (256, LONG, 30000), (257, LONG, 50)],  # last wins here, first in libtiff
+        [(256, LONG, 30000), (256, LONG, 10), (257, LONG, 50)],
+        [(256, LONG, 100), (257, LONG, 50), (257, LONG, 40000), (258, SHORT, 16)],
+        [(256, LONG, 100), (257, LONG, 50), (258, SHORT, 16), (258, SHORT, 8)],  # any tag twice
+    ],
+)
+def test_duplicate_tags_are_refused_before_any_decoding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, entries: list[tuple[int, int, int]]
+) -> None:
+    monkeypatch.setattr("cv2.imdecode", lambda *a, **k: pytest.fail("decoded"))
+    with pytest.raises(PhotoError, match=r"duplicate|order"):
+        read_image(write(tmp_path, entries))
+
+
+def test_tags_out_of_order_are_refused(tmp_path: Path) -> None:
+    entries = [(257, LONG, 50), (256, LONG, 100), (258, SHORT, 16)]
+    with pytest.raises(PhotoError, match="order"):
+        tiff_dimensions(write(tmp_path, entries))
+
+
+@pytest.mark.parametrize("samples", [1, 3, 4])
+def test_one_three_or_four_samples_per_pixel_are_fine(tmp_path: Path, samples: int) -> None:
+    entries = [*BASE[:3], (277, SHORT, samples)]
+    assert tiff_dimensions(write(tmp_path, entries)) == (100, 50)
+
+
+@pytest.mark.parametrize("samples", [0, 2, 5, 65535])
+def test_other_sample_counts_are_refused(tmp_path: Path, samples: int) -> None:
+    entries = [*BASE[:3], (277, SHORT, samples)]
+    with pytest.raises(PhotoError, match="samples per pixel"):
+        tiff_dimensions(write(tmp_path, entries))
+
+
+def test_a_missing_sample_count_means_one(tmp_path: Path) -> None:
+    assert tiff_dimensions(write(tmp_path, BASE[:3])) == (100, 50)
+
+
+def test_dimensions_that_pillow_reads_differently_are_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Opened:
+        size = (7, 7)
+
+        def __enter__(self) -> "Opened":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    monkeypatch.setattr(imageio.Image, "open", lambda path: Opened())
+    with pytest.raises(PhotoError, match="disagree"):
+        tiff_dimensions(write(tmp_path, BASE))
+
+
+def test_a_header_that_pillow_cannot_open_is_not_a_problem(tmp_path: Path) -> None:
+    assert tiff_dimensions(write(tmp_path, BASE)) == (100, 50)  # no image data: Pillow fails
+
+
+@pytest.mark.parametrize("mode", ["deflate", "lzw", "none"])
+def test_real_tiffs_still_load(tmp_path: Path, mode: str) -> None:
+    image = (np.arange(30 * 40 * 3).reshape(30, 40, 3) * 7 % 65535).astype(np.uint16)
+    path = tmp_path / "A.tif"
+    with use_tiff_compression(mode):
+        write_tiff16(path, image, b"")
+    assert tiff_dimensions(path) == (40, 30)
+    assert np.array_equal(read_image(path), image)
+
+
+def test_an_eight_bit_tiff_and_a_grey_one_still_load(tmp_path: Path) -> None:
+    import cv2
+
+    for name, array in (
+        ("rgb", np.full((20, 30, 3), 90, np.uint8)),
+        ("grey", np.full((20, 30), 90, np.uint8)),
+    ):
+        path = tmp_path / f"{name}.tif"
+        cv2.imwrite(str(path), array)
+        assert read_image(path).shape[:2] == (20, 30)
+
+
+def test_the_decoder_pixel_cap_is_set_before_opencv_is_imported() -> None:
+    code = (
+        "import nightlab.tools.imageio as m, os, sys\n"
+        "print(os.environ['OPENCV_IO_MAX_IMAGE_PIXELS'], m.MAX_PIXELS, 'cv2' in sys.modules)\n"
+    )
+    out = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True)
+    cap, limit, _ = out.stdout.split()
+    assert cap == limit == "120000000", out.stderr
+    first = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import nightlab, os; print('cv2' in __import__('sys').modules,"
+            " os.environ['OPENCV_IO_MAX_IMAGE_PIXELS'])",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert first.stdout.split() == ["False", "120000000"], first.stderr

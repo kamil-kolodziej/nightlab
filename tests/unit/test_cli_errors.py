@@ -63,3 +63,20 @@ def test_cli_sigterm_cleans_up_and_exits_143(
     assert main(["run", "-i", str(inp), "-o", str(out), "-c", str(cfg)]) == 143
     assert signal.getsignal(signal.SIGTERM) == previous  # handler restored
     assert hidden_files(out / ".nightlab") == []
+
+
+def test_cli_full_disk_exits_1_with_the_message_and_a_partial_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _use_fakes(monkeypatch)
+    monkeypatch.setattr("nightlab.storage.free_bytes", lambda path: 2 * 10**9)
+    inp = make_input(tmp_path / "in", ["A.jpg", "B.jpg"])
+    cfg = write_config(tmp_path / "c.toml", local="fake_a")
+    out = tmp_path / "out"
+    code = main(["run", "-i", str(inp), "-o", str(out), "-c", str(cfg)])
+    assert code == 1
+    err = capsys.readouterr().err
+    assert "error: not enough disk space: 2.0 GB free, need about 5.0 GB" in err
+    last = json.loads((out / ".nightlab" / "report.json").read_text())["last_run"]
+    assert last["interrupted"] is True and last["stopped"].startswith("not enough disk space")
+    assert last["errors"] == []

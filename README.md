@@ -14,6 +14,10 @@ run is resumable and idempotent and safe to start from a nightly timer.
   (see [Rejection](#rejection)).
 - Optional AI tools run locally on the CPU: face-aware sharpness, eye state, sky
   adjustments, face lighting and aesthetic scores (see [Models](#models)).
+- Optional heavy path: a local vision-language model judges the photos and suggests the
+  corrections, with AI raw denoise and precise masks (see
+  [Local vision-language model](#local-vision-language-model)). The default stays light and
+  works without a GPU.
 - Originals are never modified or deleted.
 - Extensible through Python entry points.
 - Your photos stay on your machine and there is no telemetry. The only network access is
@@ -99,15 +103,22 @@ The columns on the right say what a tool needs beyond the base install (details 
 | `exposure` | cull | judge: rejects extreme over- or underexposure, hints at moderate clipping | - |
 | `eyes` | cull | judge: rejects photos whose main face has both eyes closed | extra `ai`, 3 models |
 | `duplicates` | cull | group judge: near-identical frames regardless of time, keeps the best | - |
-| `series` (default) | cull | group judge: keeps the best shot(s) of a burst and rejects the alternatives | exiftool (optional) |
+| `series` (default) | cull | group judge: keeps the best shot(s) of a moment (frames seconds apart, or a camera burst) and rejects the alternatives | exiftool (optional) |
 | `aesthetic` | cull | judge: reports an aesthetic score (never rejects unless asked) | extra `ai`, 1 model |
-| `basic` (default) | develop | RAW to 16-bit TIFF: lens correction, camera white balance, auto exposure (`target_key`), filmic curve, sRGB, ISO-dependent denoise | `lensfunpy` |
+| `basic` (default) | develop | RAW to 16-bit TIFF: lens correction, camera white balance, auto exposure (`target_key`), filmic curve, sRGB, denoise (`denoise`: built-in `nlm` by ISO, AI `nind` or `okeinla` on the raw data, or `none`) | `lensfunpy`; extra `ai` + 1 model for the AI denoise |
 | `darktable` | develop | RAW to 16-bit TIFF with `darktable-cli` (optionally a style and the RAW's sidecar) | `darktable-cli` |
 | `clahe` (default) | local, style | CLAHE on lightness, blended by `amount` (0-1) | - |
 | `face_light` | local | lifts dark faces gently with a soft mask | 1 model |
 | `sky` | local | darkens the sky and adds contrast there only | extra `ai`, 1 model |
 | `lut` | style | applies a 3D LUT from a `.cube` file | - |
 | `level` | crop | straightens a tilted horizon and crops the borders | - |
+| `adjust` | develop, local, style, retouch | deterministic global adjustments: `exposure_ev`, `temperature`, `tint`, `contrast`, `highlights`, `shadows`, `whites`, `blacks`, `saturation`, `vibrance` (all 0 by default) | - |
+| `nafnet` | develop | RGB denoise with NAFNet (tiled), for JPEGs or as an extra pass | extra `ai`, 1 model |
+| `vlm_judge` | cull | judge: the vision-language model scores technical and aesthetic quality and rejects closed eyes | `llama-server`, 2 models |
+| `vlm_series` | cull | group judge: the model picks the best shot of every moment and keeps genuinely different scenes | `llama-server`, 2 models |
+| `vlm_edit` | develop | the model suggests global corrections (the `adjust` parameters) in a short loop; a skin guard keeps skin natural | `llama-server`, 3 models |
+| `vlm_local` | local | the model proposes region edits (sky, subject, faces, background); masks by SAM 2.1 or soft boxes; skin guard | `llama-server`, 3 models, extra `ai` + 1 model for SAM |
+| `vlm_crop` | crop | the model proposes a crop and confirms or vetoes the level correction | `llama-server`, 2 models |
 | `jpeg` (default) | export | optional resize (`max_side`), unsharp mask (`sharpen`), JPEG at `quality`, EXIF copied from the source files (including GPS unless `gps = "strip"`) | exiftool (optional) |
 | `webp`, `avif` | export | the same options as `jpeg`, written as WebP / AVIF | exiftool (optional) |
 | `copy` (default) | deliver | copy the finished file into the output folder (never overwrites) | - |
@@ -206,23 +217,29 @@ are rejected as `duplicate of <best photo>`. It reports `duplicate_group` and `d
 
 #### `series`
 
-Photos taken at most `gap_seconds` apart (default 2.0, from the EXIF capture time with
-sub-seconds; an invalid offset counts as no offset) whose perceptual hash differs by at most
-`hash_distance` (default 12) from the *first* photo of the series form a series, and a series
-never lasts longer than `max_span_seconds` (default 10) after its first photo, so a slowly
-changing scene does not chain into one endless series. Photos without a (readable) capture
-time are never grouped. In each series the best `keep`
+Photos form one **moment** if each is at most `moment_seconds` (default 3.0, from the EXIF
+capture time with sub-seconds; an invalid offset counts as no offset) after the one before,
+or if the camera recorded them as one burst. A moment lasts at most `max_span_seconds`
+(default 10) after its first photo, unless all its photos are one camera burst, so a slowly
+changing scene does not chain into one endless series. How the frames look is *not* compared
+with the first frame: a subject that moves (a sledge going down a slope, a running child)
+changes a lot over a moment. Only a photo that is clearly a different scene than the one
+before it (perceptual-hash distance above `split_hash_distance`, default 28 of 64) starts a
+new moment. A photo whose hash cannot be computed is not split off (the hash only ever
+splits). Photos without a (readable) capture time are never grouped. In each moment the best `keep`
 photos (default 1) stay; the others are rejected with the reason
 `series: alternative to <best photo>`. The ranking is lexicographic over `rank_by`
 (default `["eyes_open", "sharpness"]`) using the scores of earlier tools; a score missing
-for any photo of the series is not used, and if nothing is left `series` measures the
+for any photo of the moment is not used, and if nothing is left `series` measures the
 sharpness itself. It reports `series_id` and `series_size` for photos in a series.
 
 If `exiftool` is installed, burst information of the camera is used as well
 (`use_exiftool = "auto"`, the default; `"no"` never runs it): shots with the same burst
-identifier, or consecutive sequence numbers in a continuous drive mode, stay in one series
-even if they are further apart than `gap_seconds`. They must still look alike
-(`hash_distance`). Without exiftool only the capture times count.
+identifier, or consecutive sequence numbers in a continuous drive mode, stay in one moment
+even if they are further apart than `moment_seconds`. Without exiftool only the capture times
+count. (Earlier versions called these options `gap_seconds` and `hash_distance` and compared
+every frame with the first one of the series; the old names are an error that names the new
+one.)
 
 #### `aesthetic`
 
@@ -259,6 +276,48 @@ library are never touched. Options:
   (`<name>.ARW.xmp` or `<name>.xmp`) found next to the original RAW;
 - `timeout = <seconds>` (default 300).
 
+`denoise` chooses how `basic` removes noise:
+
+- `"nlm"` (default): the built-in non-local-means denoise, strength by ISO;
+- `"nind"` or `"okeinla"`: an AI raw denoiser (RawNIND UtNet2, or Okeinla, a NAFNet that
+  denoises and demosaics) that works on the CFA of Bayer sensors before demosaicing, on the
+  CPU in 512 px tiles. It needs the extra `ai` and the model (`nightlab models download`).
+  `nind` also handles sensors without a Bayer filter (X-Trans, ...) after demosaicing;
+  `okeinla` is for Bayer sensors only and falls back to `nlm` (with a hint) for others;
+- `"none"`: no denoise.
+
+The models smooth what they take for noise, which on a noisy photo includes fine detail. The
+denoised image is therefore combined with the original where it shows structure: edges and
+textures regain their original detail, flat areas stay denoised. Sites that were clipped in
+the raw data keep their original value, so highlight handling still sees the clipping. A tile
+that is nearly black, or whose model output has no usable scale, is left undenoised instead of
+being scaled wildly, and a model that returns non-finite values falls back to `nlm` with a hint.
+
+`denoise_strength` blends the AI result with the untouched raw data (0 to 1). Without it the
+strength depends on the ISO (1.0 up to ISO 3200, then 0.9, 0.8 and 0.7 for the highest
+ISOs), because the models can smooth too much at very high ISO. Give a number, or a table
+of ISO limits: `denoise_strength = { "1600" = 1.0, "6400" = 0.7 }`. Expect about one to two
+minutes per 24 MP photo on an 8-core CPU for the AI denoise. The AI denoisers (and `nafnet`) hold
+about 40 bytes per pixel at peak (roughly 1 GB for 24 MP, 2.5 GB for 60 MP); images above 60 MP are not
+given to them: `basic` falls back to `nlm` with a hint, `nafnet` fails the photo with a clear message.
+
+#### `adjust` and `nafnet`
+
+`adjust` applies the same fixed adjustments to every photo (tiff or jpeg in, the same kind
+out; 16 bit and the ICC profile are kept). Exposure and white balance are gains in linear
+light; highlights, shadows, whites and blacks are smooth luminance-masked gains that keep the
+hue; contrast is an S-curve around mid grey; saturation and vibrance scale the chroma in
+OkLCh. Pixels that would leave the gamut are scaled back along their colour, so a strong warm
+`temperature` can lower the luminance of bright highlights a little. All values are
+0 (no change) unless set: `exposure_ev` from -2 to 2, every other control from -1 to 1. It is
+the light alternative to `vlm_edit` and its building block. `skin_guard = true` (default
+`false` here) turns on the [skin guard](#skin-tones) for the fixed values.
+
+`nafnet` denoises an RGB image with NAFNet (SIDD weights) in 768 px tiles. It follows
+darktable's contract: sRGB input, and for images with large near-black areas a square-root
+boost in linear light that is undone afterwards. `strength` (0 to 1, default 1) blends with
+the original. Use it for JPEG-only photos or as an extra pass.
+
 #### `face_light` and `sky`
 
 Both tools assume sRGB-encoded data; an embedded ICC profile is passed through unchanged.
@@ -266,13 +325,18 @@ Both tools assume sRGB-encoded data; an embedded ICC profile is passed through u
 `face_light` finds faces (YuNet) and lifts each one inside a soft elliptical mask, in linear
 light, by at most `amount` EV (default 0.3), only if the face is darker than the median of
 the image by more than `min_gap` EV (default 0.5). Highlights are never pushed into clipping.
-Without a face, or without a dark one, the file is passed on unchanged.
+Without a face, or without a dark one, the file is passed on unchanged. With
+`faces = "sam"` (instead of the default `"yunet"`) the mask of each face comes from SAM 2.1
+prompted with the face box, falling back to the ellipse (with a hint) if the mask looks wrong.
 
 `sky` segments the sky at 512 px (SegFormer-B0, ADE20K), sharpens the mask along the edges
 of the image (guided filter) to avoid halos, and inside the sky darkens by `darken` EV
 (default 0.3), adds local contrast (`contrast`, default 0.3, CLAHE) and a little colour
 (`saturation`, default 0.1). With less than `min_fraction` (default 0.05) sky the file is
-unchanged and the hint `no sky detected` is added.
+unchanged and the hint `no sky detected` is added. With `mask = "sam"` (instead of the
+default `"segformer"`) SAM 2.1, prompted with the box of the segmented sky, gives a more
+precise mask; if it does not agree with the segmentation the segmentation is used (with a
+hint).
 
 #### `lut` and `level`
 
@@ -303,6 +367,169 @@ flaw, CVE-2022-23935; nightlab checks `exiftool -ver` before the run). WebP and 
 output format: they are delivered like JPEGs but never imported from an input folder.
 WebP is limited to 16383 pixels per side; a larger image is reduced to that, with a hint. AVIF
 needs a Pillow build with AVIF support (the usual wheels have it).
+
+### Local vision-language model
+
+The tools `vlm_judge`, `vlm_series`, `vlm_edit`, `vlm_local` and `vlm_crop` ask a
+vision-language model (VLM) that runs on your machine: the model judges and decides, the
+deterministic tools change the pixels. The model never generates or paints pixels. The light
+tools remain: every model-driven tool has a CPU alternative (`blur`/`exposure`/`eyes` for
+`vlm_judge`, `series` for `vlm_series`, `basic` and `adjust` for `vlm_edit`, `face_light`,
+`sky` and `clahe` for `vlm_local`, `level` for `vlm_crop`), and the built-in default pipeline
+uses only those. [`examples/pipeline-vlm.toml`](https://github.com/kamil-kolodziej/nightlab/blob/main/examples/pipeline-vlm.toml)
+shows the heavy path. It lives in the source repository and is not part of the installed
+package: download the file or use a checkout.
+
+**Setup**
+
+1. Install llama.cpp's `llama-server` (a build with the Vulkan or CUDA backend for GPU use;
+   for example the `llama.cpp` package of your distribution) and the extra:
+   `uv sync --extra ai`.
+2. Download the models once, while online:
+   `nightlab models download --config pipeline-vlm.toml` (Qwen3-VL-8B Q4_K_M and its
+   projector, about 6.2 GB; SAM 2.1, about 0.2 GB; the raw denoiser, about 0.1 GB).
+3. `nightlab run --input photos --output out --config pipeline-vlm.toml`.
+
+nightlab starts one `llama-server` per run on `127.0.0.1` and a free port, only when a
+question has to be asked (answers found in the cache need no server), waits for it to be
+ready, uses it for all photos and stops it at the end, also on errors and interrupts.
+`[vlm]` configures it:
+
+```toml
+[vlm]
+model = "qwen3-vl-8b-q4km"     # catalogue name (the model and its projector)
+gpu_layers = 99                # layers on the GPU; 0 = CPU only
+context = 8192
+threads = 8
+timeout = 300                  # seconds per request
+preview_side = 1280            # long side of the images sent to the model
+# endpoint = "http://127.0.0.1:8080"   # use a server that is already running
+# api_key_env = "MY_VLM_KEY"            # environment variable with that server's API key
+```
+
+An `endpoint` must be a loopback address (`127.0.0.1`, `::1`, `localhost`); anything else is a
+configuration error, and nightlab then neither starts nor stops a server. A server that cannot
+be started or reached stops the run with a clear message.
+
+**Privacy.** Photos are sent only to that local server, as small JPEG previews of the step's
+working file. The server binds to the loopback interface; no photo, preview or answer leaves
+the machine, and models are downloaded before a run, never during one.
+
+**Answers.** The model answers in JSON that is constrained by a schema and checked again by
+nightlab (types, ranges). Requests use temperature 0 and a fixed seed. An answer that is
+invalid, out of range, truncated or late is asked again up to two times, then the tool falls
+back to its non-model behaviour (keeps the photo, ranks by scores, leaves the image alone, ...).
+**Every retry and every fallback is shown**: the console always prints a list `vlm problems`
+(it is not hidden by `--no-hints`), the summary table gets a `vlm` column with the number of
+fallbacks per step, and `report.json` lists them in `last_run.vlm.problems` (photo, tool, step,
+attempt, kind - `invalid_json`, `out_of_range`, `timeout`, `server_error`, `clamped`,
+`bad_mask` -, detail and what was done). `last_run.vlm` also has the model, the server's start
+and stop times, the number of requests and the cache hits, and `last_run.applied` lists, per
+photo, step and tool, the parameters that were actually applied (adjustments, regions,
+crop, denoise) with the model's reasons, so a result can be explained.
+
+**Server security.** Each run gives its `llama-server` a random API key through the environment
+(`LLAMA_API_KEY`, never the command line) and sends it with every request; a server on the port that
+answers without it is refused as foreign. For an external `endpoint` set `api_key_env` to the name of
+an environment variable that holds its key. The server's log (`OUT/.nightlab/vlm-server.log`, the
+previous one is kept as `.log.1`) and pidfile are created without following symlinks (mode 0600);
+cache entries, notes and the pidfile are read without following symlinks and without blocking on
+special files, and at most 1 MiB. A stale server found through the pidfile is only signalled if its
+pid, start time and command name match, and its process group only if it leads one that is not
+nightlab's own. Model notes shown to later prompts are reduced to one line of plain text.
+`nightlab clean` also removes the pidfile and the logs.
+
+**Server problems.** nightlab checks before every request that the server process is alive; a
+dead server, or a server that does not answer three questions in a row, stops the run with the
+tail of the server's log (`OUT/.nightlab/vlm-server.log`, trimmed to a few MB). A request that
+times out restarts the server, so a generation that never ends cannot block it. A server that
+nightlab started must report the expected model before it is used. The server also dies with
+nightlab if nightlab is killed (`SIGKILL`, out-of-memory): on Linux the kernel is asked to
+terminate it (`PR_SET_PDEATHSIG`), and a pidfile (`OUT/.nightlab/vlm-server.pid`, pid plus start
+time) lets the next run stop a leftover `llama-server` before it starts. With `gpu_layers = 0`
+the projector also stays on the CPU (`--no-mmproj-offload`).
+
+**Cache.** Valid answers are cached in `OUT/.nightlab/vlm-cache/`, keyed by the preview's
+content, the prompt id and version, the model and the schema, so a re-run never asks again.
+`nightlab clean` removes the cache.
+
+**Prompts** are English package resources (`src/nightlab/vlm/prompt_files/`), each with a
+version that is part of the cache key: `vlm_judge` (1), `vlm_series` (2), `vlm_edit` (2),
+`vlm_local` (2), `vlm_crop` (2). Changes in version 2: `vlm_local` asks for boxes on the model's
+own 0-1000 grid and never warms people; `vlm_edit` asks for natural skin tones and does not warm
+scenes lit by warm lamps; `vlm_series` asks for `same_scene` and `also_keep`. (Raising a version
+makes the cache ask again.)
+
+**The tools**
+
+- `vlm_judge` (cull): scores `vlm_technical` and `vlm_aesthetic` (1-10) and `vlm_eyes_closed`
+  (0-1, confidence times closed). By default it rejects only a photo whose main face has closed
+  eyes with confidence of at least 0.8 (`reject_eyes = true`, `eyes_confidence = 0.8`); rejecting
+  by a low technical score is off unless `reject_technical_below` (1-10) is set. Reasons start
+  with `vlm:`. Put it before `vlm_series`, or use `rank_by = ["vlm_aesthetic"]` with `series`.
+- `vlm_series` (cull): the options of `series` (the same moments) plus `group_size` (default
+  4). Moments with more photos than `keep` are decided by the model; larger ones as a tournament
+  of groups of `group_size`. For every group the model gives the `best` photo, `same_scene`
+  (are all of them one scene?) and, if not, `also_keep`: the photos that show a genuinely
+  different scene. Those are kept as well; the others are rejected with
+  `vlm series: alternative to X - <reason>`. If the model says the scenes differ but names no
+  photo, the whole group is kept. The shots found to be other scenes are then sorted among
+  themselves in the same way (the same `keep`, up to two levels), so two shots of one other
+  scene that happened to be in different groups are not both kept. If the model fails, the
+  moment is ranked by scores like `series` does.
+- `vlm_edit` (develop, after `basic`): up to `iterations` (default 2) rounds; each round the
+  model sees the photo with the corrections so far (and the ISO, shutter time, aperture and focal
+  length, and the scene description from `vlm_judge`) and suggests more `adjust` parameters,
+  or says it is done. The prompt asks for natural, neutral skin and says not to warm scenes
+  that are already lit by warm artificial light. The sums over the rounds are limited by
+  `max_exposure` (1.0 EV), `max_temperature` (0.15), `max_tint` (0.15) and `max_other` (0.6)
+  and applied once to the original, after the [skin guard](#skin-tones) (`skin_guard = true`).
+  `max_temperature = 0` or `max_tint = 0` means "never touch".
+- `vlm_local` (local): up to `max_regions` (default 3) edits of `sky`, `main_subject`, `faces`
+  or `background` with `exposure_ev`, `contrast`, `saturation` and `temperature`, clamped by
+  `max_exposure` (0.7) and `max_other` (0.4). The model gives each box as integers on its own
+  0-1000 grid (boxes already given as 0-1 fractions are accepted, with a hint); a box that
+  lies outside the picture is not turned into a SAM prompt. The temperature of `faces` and
+  `main_subject` is never changed (clamped to 0 and recorded), and the [skin
+  guard](#skin-tones) (`skin_guard = true`) checks the result. Masks come from SAM 2.1 prompted with the box
+  (`mask = "sam"`), refined at the edges with a guided filter, or soft boxes (`mask = "box"`,
+  no SAM model); an unusable SAM mask falls back to the box and is reported.
+- `vlm_crop` (crop, off by default): proposes a crop (at most `max_crop` = 15 % per side, keeping
+  the aspect ratio unless `free_aspect = true`) and confirms or vetoes the level correction that
+  `level` would apply (the answer `none` while a tilt was found counts as a veto, that is no
+  rotation). If the model fails only the level correction is applied.
+
+**Expected times** on an 8-core CPU with an 8 GB GPU: model start about 10 s per run, each
+question about 5-15 s (the first image of a run is slower), the AI raw denoise one to two minutes
+per 24 MP photo, SAM a few seconds per image: plan for a few minutes per photo, for a dozen
+photos every few days.
+
+### Skin tones
+
+White balance changes on a whole photo easily turn skin orange, so `vlm_edit` and `vlm_local`
+(and, if asked, `adjust`) are held back by a **skin guard** that needs no further question to
+the model. After the edit has been decided, faces are detected (YuNet, on a copy reduced to
+1024 px) and the skin colour in the middle of every face is measured before and after the edit
+(the median of the OkLab a and b of skin-like pixels, as a hue angle and chroma in OkLCh).
+Only the colour edits are judged: the result is compared with a baseline that has the same
+exposure, contrast and tone edits but no temperature, saturation or vibrance, not with the
+original (brightening a dark face changes its chroma, which is not a colour problem). If the
+result is not acceptable, temperature, saturation and vibrance of the edit are scaled to
+75 %, 50 %, 25 % and finally 0 until it is; a face that can be measured in the baseline but
+not after the edit fails that strength. Acceptable means:
+
+- the skin stays inside a natural range: hue 20-80 degrees and chroma up to 0.13 (typical
+  skin is at hue 30-76, chroma 0.05-0.115);
+- the edit raises the chroma by at most 0.015 and pulls the hue towards orange (57 degrees) by at
+  most 4 degrees, unless the skin started above 57 degrees and stays in the natural range
+  (correcting a yellow cast, 75 to 60 degrees, is allowed);
+- skin that already lay outside the range (lit by warm lamps) may not get worse, and anything
+  that moves it away from orange is fine.
+
+Photos without faces are not touched by the guard. The outcome is stored in
+`last_run.applied` as `skin_guard` (faces, `before` and `after` as hue and chroma per face,
+`baseline`, `scaled_temperature_from` and `to`) and a hint says when an edit was reduced. The face
+model `yunet` is a requirement of these tools unless `skin_guard = false`.
 
 ### Rejection
 
@@ -336,9 +563,13 @@ OUT/.nightlab/02_cull/
 
 Every run rewrites `OUT/.nightlab/report.json` (atomically):
 
-- `last_run`: start and finish time, `dry_run`, `interrupted`, the table of steps
+- `last_run`: start and finish time, `dry_run`, `interrupted` (and `stopped`, the reason, when
+  the whole run was stopped because the disk is full), the table of steps
   (including `rejected` per step), errors, warnings, hints and the scores of every
-  evaluated photo;
+  evaluated photo; `applied` (the parameters that tools applied, per photo, step and tool,
+  when a tool reports any) and `vlm` (model, server times, requests, cache hits and every
+  retry and fallback, when a model-driven tool ran; see
+  [Local vision-language model](#local-vision-language-model));
 - `rejected`: the current set of rejected photos with step, tool, reason, scores and time.
   It follows the folders: photos you restore or delete from `_rejected/` disappear on the
   next run. If the report was lost, rejected photos are listed with the reason
@@ -366,10 +597,22 @@ run on the CPU:
 
 | Model | Used by | Size | Licence |
 |---|---|---|---|
-| `yunet` (face detection) | `blur` (optional), `eyes`, `face_light` | 0.2 MB | MIT |
+| `yunet` (face detection) | `blur` (optional), `eyes`, `face_light`, the skin guard of `vlm_edit`, `vlm_local` and `adjust` | 0.2 MB | MIT |
 | `face-landmarks`, `face-blendshapes` (MediaPipe Face Landmarker, ONNX) | `eyes` | 4.9 + 1.9 MB | Apache-2.0 |
 | `segformer-b0-ade` (SegFormer-B0, ADE20K) | `sky` | 15 MB | NVIDIA Source Code License (non-commercial) |
 | `nima-mobilenet` (NIMA aesthetic score) | `aesthetic` | 12.9 MB | Apache-2.0 (weights by idealo; unofficial ONNX conversion) |
+| `qwen3-vl-8b-q4km` + `qwen3-vl-8b-mmproj-f16` (Qwen3-VL-8B-Instruct, GGUF) | `vlm_*` tools | 5.0 + 1.2 GB | Apache-2.0 |
+| `rawdenoise-nind` (RawNIND UtNet2, Bayer and linear) | `basic` with `denoise = "nind"` | 58 MB | GPL-3.0 |
+| `rawdenoise-okeinla` (Okeinla, NAFNet for Bayer raw) | `basic` with `denoise = "okeinla"` | 109 MB | GPL-3.0-only (NAFNet part MIT) |
+| `denoise-nafnet` (NAFNet, SIDD) | `nafnet` | 108 MB | MIT |
+| `sam21-small` (SAM 2.1 Hiera small, ONNX) | `vlm_local`, `sky` and `face_light` with SAM | 170 MB | Apache-2.0 (weights; the SA-1B training data is research-only) |
+
+The model files are data that nightlab downloads on request; they are not part of this
+repository or its wheel. The ONNX packages come from the
+[darktable-ai](https://github.com/darktable-org/darktable-ai) releases. Archive entries
+(`.dtmodel`, a zip) are verified against their SHA-256, the needed members are extracted into
+the cache and each member is verified against its own SHA-256; archive entries with unsafe
+paths are refused.
 
 The default pipeline needs none; tools that do declare it, and nightlab handles it before
 the run starts:
@@ -398,6 +641,63 @@ Tools can also declare Python packages (an optional extra, for example
 `uv sync --extra ai` or `pip install "nightlab[ai]"`) and external programs they need.
 These requirements are checked before the run; a missing one is a configuration error that
 names what to install.
+
+### Storage
+
+A processing step writes a new full-size file for every photo (a 16-bit TIFF, about 115-145 MB
+for 24 MP), so keeping every step's result would take several hundred MB per photo. By default
+nightlab keeps only the latest one:
+
+```toml
+[storage]
+keep_intermediates = false   # true: keep the files of every step
+clean_delivered = true       # remove a photo's intermediate files once it is delivered
+tiff_compression = "deflate" # lossless; "lzw" or "none"
+min_free_gb = 5              # stop the run when less is free (0: no minimum)
+```
+
+- When a step has published a photo's new file, the older files of that photo that *nightlab
+  itself wrote* into the step folders before it are deleted. Nightlab records what it writes
+  (`OUT/.nightlab/published.json`: inode, size and modification time), and only a file that
+  still matches its record is deleted. A file you placed, restored or saved over is never
+  deleted, nor is anything in `01_import`, in `02_cull`, in a step set to `"manual"` or `"none"`,
+  in `_rejected/`, any symlink (never followed), or an original. The highest folder that holds
+  the photo still tells where it is. Files of jobs from older versions have no record and stay.
+- Links of `none` steps (and of steps that passed a file on) that pointed to a file nightlab has
+  just deleted are removed too (only those: a link you made by hand stays); so a photo whose latest file you delete is
+  processed again from the earliest source that is left.
+- When a photo is delivered, its remaining intermediate files that nightlab wrote in those step
+  folders are deleted as well.
+- `keep_intermediates = true` also turns the cleanup on delivery off, unless you set
+  `clean_delivered = true` explicitly.
+- TIFFs written by nightlab are compressed losslessly (Deflate with a horizontal predictor).
+  Noisy photographic data compresses only by about 15-20 %, so most of the savings come from the two
+  rules above. Compression costs a few seconds per 24 MP file.
+- Before every step and before every output the free space of the job's disk is checked (and
+  that of the output folder when it is on another disk). Room for the estimated size of the next
+  output must be left on top of `min_free_gb`; otherwise the run stops with `not enough disk space: N GB free, need about M GB` and a partial report
+  (`last_run.stopped`). A write that fails with "no space left on device" stops the run the same
+  way instead of failing every remaining photo; if the partial report cannot be written either,
+  that is only a warning and the disk-space message still comes first. Run again after freeing
+  space. `import = "copy"` checks the room for the copies before it starts.
+
+**Restore and redo.** To get a photo's earlier result back, put a file with the same name stem
+into the step folder you want to continue from (any folder; the photo continues after the
+highest folder that holds it) and run again. Files you place are never deleted by the cleanup.
+To redo a photo from scratch, delete its file in the output folder (and any file you restored):
+as long as nothing of it is left in a step folder it is processed again from the import.
+
+Expected disk use per 24 MP photo (compressed TIFF about 125 MB):
+
+| Setting | While a photo is in progress | After delivery |
+|---|---|---|
+| default | one TIFF (about 125 MB), two or three during a step | the JPEG only (5-10 MB) |
+| `clean_delivered = false` | one TIFF | one TIFF + JPEG |
+| `keep_intermediates = true` | one TIFF per step that writes one (develop, local, style, ...) | the same, plus the JPEG |
+
+`import = "link"` (the default) stores no copy of the originals; `import = "copy"` adds the size
+of the RAW (about 25 MB). Steps set to `"none"` pass the file on as a symlink and use no space.
+JPEG-only photos are written as JPEG (about 10 MB) between steps.
 
 ### Speed and memory
 
@@ -437,11 +737,19 @@ Run `nightlab run --output OUT` again after you have placed files.
 - Ctrl+C or SIGTERM stops cleanly (exit 130 / 143), removes temporary files and writes a
   partial `report.json` with `"interrupted": true` (the list of rejected photos is kept). Leftovers of killed runs are swept
   at the start of the next run.
+- Deleting an original while a tool is working on it is reported for that photo as
+  `source file disappeared during processing`; only a changed size or time of an existing file
+  counts as "modified its input".
+- A full disk stops the run (see [Storage](#storage)).
+- TIFF headers are checked before decoding: a header with a repeated tag, tags out of order, or
+  other than 1, 3 or 4 samples per pixel is refused, the size is cross-checked with Pillow, and
+  the decoder's own pixel limit (OpenCV) is set to the same 120 MP cap.
 
 ### Clean
 
-`nightlab clean --output OUT` empties all step folders (keeps the folders,
-`pipeline.toml`, `report.json`, `run.log` and the delivered photos). It never follows
+`nightlab clean --output OUT` empties all step folders and removes the model answer cache
+`vlm-cache/` (keeps the folders, `pipeline.toml`, `report.json`, `run.log` and the delivered
+photos). It never follows
 symlinks and never touches anything outside `OUT/.nightlab/0X_*`. It asks for
 confirmation (or requires `--yes` without a terminal) when photos are waiting at a gate,
 `01_import` contains real files rather than links, or any step folder (including
@@ -543,6 +851,10 @@ can use CC0 sample RAW files from <https://raw.pixls.us/>.
   downloading model files from their pinned HTTPS URLs (checksum verified), which happens
   only when a configured tool needs a model that is not cached, and never in offline mode.
   Your photos, file names and metadata never leave your machine.
+- The local vision-language model runs in a `llama-server` that nightlab starts on `127.0.0.1`
+  only (an external `endpoint` must be a loopback address); previews of your photos go to
+  that server and nowhere else. External programs are started with argument lists, with
+  timeouts, and never through a shell; the server's process group is killed at the end.
 - Plugins are ordinary Python packages and run with your permissions. Install only plugins
   you trust.
 - Images with more than 120 megapixels (`nightlab.tools.imageio.MAX_PIXELS`) are refused
@@ -573,7 +885,8 @@ The base install needs only Python packages. Optional parts are marked.
 | `exifread` | reading EXIF | BSD-3-Clause |
 | `imagehash` (with `scipy`, `PyWavelets`) | perceptual hash for `series` and `duplicates` | BSD-2-Clause (BSD-3-Clause, MIT) |
 | `lensfunpy` (bundles lensfun) | lens correction in `basic` | MIT; lensfun is LGPL-3.0, its lens database CC-BY-SA-3.0 |
-| `onnxruntime` (extra `ai`) | running the ONNX models of `eyes`, `sky` and `aesthetic` | MIT |
+| `onnxruntime` (extra `ai`) | running the ONNX models of `eyes`, `sky`, `aesthetic`, `nafnet`, SAM 2.1 and the AI raw denoise | MIT |
+| `llama-server` (llama.cpp) | optional program for the `vlm_*` tools | MIT |
 | `darktable-cli` (darktable) | optional program for `darktable` | GPL-3.0 |
 | `exiftool` (12.38 or newer) | optional program for `metadata = "exiftool"` and burst information; older versions are refused (CVE-2022-23935) | Perl Artistic License / GPL |
 | model files | see [Models](#models) | per model, shown by `nightlab models list` |
@@ -590,6 +903,13 @@ The base install needs only Python packages. Optional parts are marked.
 | `eyes` | `onnxruntime` | `ai` | - | `yunet`, `face-landmarks`, `face-blendshapes` | MIT, Apache-2.0 |
 | `sky` | `onnxruntime` | `ai` | - | `segformer-b0-ade` | NVIDIA Source Code License (non-commercial) |
 | `aesthetic` | `onnxruntime` | `ai` | - | `nima-mobilenet` | Apache-2.0 (weights by idealo) |
+| `adjust` | base install | - | - | `yunet` with `skin_guard = true` | MIT |
+| `basic` with `denoise = "nind"` / `"okeinla"` | `onnxruntime` | `ai` | - | `rawdenoise-nind` / `rawdenoise-okeinla` | GPL-3.0 / GPL-3.0-only |
+| `nafnet` | `onnxruntime` | `ai` | - | `denoise-nafnet` | MIT |
+| `vlm_judge`, `vlm_series`, `vlm_crop` | base install | - | `llama-server` (not needed with an `endpoint`) | `qwen3-vl-8b-q4km`, `qwen3-vl-8b-mmproj-f16` | Apache-2.0 |
+| `vlm_edit` | base install | - | `llama-server` (not needed with an `endpoint`) | the two above, `yunet` unless `skin_guard = false` | Apache-2.0, MIT |
+| `vlm_local` | base install, `onnxruntime` with `mask = "sam"` | `ai` | `llama-server` | the two above, `sam21-small` with `mask = "sam"`, `yunet` unless `skin_guard = false` | Apache-2.0, MIT |
+| `sky` with `mask = "sam"`, `face_light` with `faces = "sam"` | `onnxruntime` | `ai` | - | `sam21-small` | Apache-2.0 |
 
 Install the extra with `uv sync --extra ai` or `pip install "nightlab[ai]"`. The
 `mediapipe` package is deliberately not used: it would pull in a second OpenCV build that

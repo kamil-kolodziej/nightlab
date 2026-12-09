@@ -4,15 +4,19 @@ import logging
 import os
 import shutil
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from nightlab import storage
 from nightlab.batch import BatchRunner, plan_tools
 from nightlab.config import PipelineConfig, StepSpec
 from nightlab.fileops import link_no_overwrite, replace_with_copy, symlink_to_real
-from nightlab.job import Job
+from nightlab.job import PUBLISHED_FILE, Job
 from nightlab.kinds import KIND_PRIORITY
 from nightlab.photos import Photo, scan_folder
+from nightlab.published import PublishedLog
 from nightlab.registry import Registry
 from nightlab.rejection import (
     REJECTED_DIR,
@@ -20,6 +24,7 @@ from nightlab.rejection import (
     unknown_rejection,
 )
 from nightlab.report import PhotoProblem, RejectedEntry, RunReport, StepStats
+from nightlab.requirements import used_tools
 from nightlab.steps import (
     PROCESSING_STEPS,
     README_NAME,
@@ -28,7 +33,10 @@ from nightlab.steps import (
     STEPS,
     previous_step,
 )
+from nightlab.storage import DiskSpaceError, is_out_of_space
 from nightlab.tools.base import PhotoError
+from nightlab.tools.imageio import use_tiff_compression
+from nightlab.vlm import VlmError, VlmReport, VlmRuntime, VlmStartError, use_runtime
 
 log = logging.getLogger(__name__)
 
@@ -52,19 +60,51 @@ def run(
     logger = logging.getLogger("nightlab")
     logger.addHandler(collector)
     try:
-        report = engine.execute()
-    except (KeyboardInterrupt, SystemExit):
+        with (
+            use_tiff_compression(config.storage.tiff_compression),
+            _vlm_session(engine, job, config, registry),
+        ):
+            report = engine.execute()
+    except (KeyboardInterrupt, SystemExit, VlmError, DiskSpaceError) as exc:
         # never leave a stale report that looks current: write a partial one, marked
         engine.report.interrupted = True
+        if isinstance(exc, DiskSpaceError):
+            engine.report.stopped = str(exc)
         engine.sync_rejected(best_effort=True)
         if not dry_run:
-            engine.report.write_json(job.report_path)
+            try:
+                engine.report.write_json(job.report_path)
+            except OSError as write_error:  # never let this hide why the run stopped
+                log.warning("could not write the partial report: %s", write_error)
         raise
     finally:
         logger.removeHandler(collector)
+        engine.owned.save()  # whatever was recorded before a stop
     if not dry_run:
         report.write_json(job.report_path)
     return report
+
+
+@contextmanager
+def _vlm_session(
+    engine: "_Engine", job: Job, config: PipelineConfig, registry: Registry
+) -> Iterator[None]:
+    """Open the model session if a configured tool uses the model; the server is started on
+    the first question and stopped when the run ends, however it ends."""
+    if engine.dry_run or not any(
+        getattr(tool, "uses_vlm", False) for tool in used_tools(config, registry)
+    ):
+        yield
+        return
+    engine.report.vlm = VlmReport()
+    runtime = VlmRuntime(
+        config.vlm_settings(),
+        cache_dir=job.vlm_cache_path,
+        report=engine.report.vlm,
+        state_dir=job.root,
+    )
+    with use_runtime(runtime):
+        yield
 
 
 class _WarningCollector(logging.Handler):
@@ -93,6 +133,7 @@ class _Engine:
     rejected_scans: dict[str, dict[str, Photo]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        self.owned = PublishedLog(self.job.root / PUBLISHED_FILE)
         self.runner = BatchRunner(
             config=self.config,
             registry=self.registry,
@@ -101,6 +142,9 @@ class _Engine:
             input_file=self._input_file,
             fail=self._fail,
             advance=self._advance,
+            guard_space=self._guard_space,
+            superseded=self._superseded,
+            published=self._published,
         )
 
     # ------------------------------------------------------------------ driver
@@ -246,6 +290,8 @@ class _Engine:
         if spec.kind == "manual":
             self._process_gate(step, spec, stats, candidates, positions)
             return
+        if spec.kind == "tools" and candidates and not self.dry_run:
+            self._guard_space(None)
         if step == "deliver" and spec.kind != "tools":
             raise PhotoError("deliver must be a tool")  # prevented by config validation
 
@@ -277,11 +323,75 @@ class _Engine:
             self.virtual_in_folder.setdefault(step, set()).add(stem)
 
     def _fail(self, stats: StepStats, step: str, stem: str, exc: Exception) -> None:
+        if isinstance(exc, VlmStartError | DiskSpaceError):
+            raise exc  # the model cannot be used at all, or the disk is full: the whole run
+        if is_out_of_space(exc):
+            raise DiskSpaceError(self._full_message(step, stem)) from exc
         message = str(exc) or exc.__class__.__name__
         log.error("step %s, photo %s: %s", step, stem, message)
         log.debug("traceback for %s/%s", step, stem, exc_info=exc)
         stats.errors += 1
         self.report.problems.append(PhotoProblem(step, stem, message))
+
+    # ------------------------------------------------------------------- storage
+    def _guard_space(self, source: Path | None, output: bool = False) -> None:
+        """Stop the run if the disk has too little room for the next write (the estimate is
+        based on the file the write is made from). With `output` the output folder is checked
+        as well when it is on another filesystem than the job's folders."""
+        need = storage.estimate_write_bytes(source) if source is not None else 0
+        minimum = self.config.storage.min_free_gb
+        storage.check_free_space(self.job.root, minimum, need)
+        if output and not storage.same_filesystem(self.job.root, self.job.output):
+            storage.check_free_space(self.job.output, minimum, need)
+
+    def _full_message(self, step: str, stem: str) -> str:
+        try:
+            free = f"{storage.free_bytes(self.job.root) / storage.GIGABYTE:.1f} GB free"
+        except OSError:
+            free = "no space left"
+        return f"not enough disk space: {free} while writing {stem} in step {step}"
+
+    def _earlier_folders(self, step: str, kinds: tuple[str, ...]) -> list[Path]:
+        """The folders before `step` of steps of one of `kinds` (never the import, a selection
+        step or a manual step: their files may be the user's)."""
+        return [
+            self.job.step_dir(earlier)
+            for earlier in STEPS[: STEPS.index(step)]
+            if earlier != "import"
+            and earlier not in SELECTION_STEPS
+            and self.config.steps[earlier].kind in kinds
+        ]
+
+    def _published(self, target: Path) -> None:
+        """Remember that nightlab wrote `target`, if it may be cleaned up later."""
+        storage_settings = self.config.storage
+        if not self.dry_run and (
+            not storage_settings.keep_intermediates or storage_settings.clean_delivered
+        ):
+            self.owned.record(target)
+
+    def _superseded(self, step: str, stem: str) -> None:
+        """`step` has published a new file of `stem`: drop the older real files."""
+        if not self.dry_run and not self.config.storage.keep_intermediates:
+            self._drop_intermediates(step, stem)
+        self.owned.save()  # once per photo and step
+
+    def _drop_intermediates(self, step: str, stem: str) -> None:
+        try:
+            deleted: list[Path] = []
+            count = storage.remove_intermediates(
+                self._earlier_folders(step, ("tools",)), stem, self.job.root, self.owned, deleted
+            )
+            # links of pass-through and `none` steps to what was just deleted would leave the
+            # photo with a dangling link as its latest file
+            storage.remove_dangling_links(
+                self._earlier_folders(step, ("tools", "none")), stem, self.job.root, deleted
+            )
+        except OSError as exc:  # a failed cleanup costs disk space, never the photo
+            log.warning("%s: could not remove intermediate files: %s", stem, exc)
+            return
+        if count:
+            log.debug("%s: removed %d intermediate file(s) before %s", stem, count, step)
 
     # -------------------------------------------------------------- manual gate
     def _process_gate(
@@ -461,6 +571,7 @@ class _Engine:
 
     def _deliver(self, spec: StepSpec, stem: str, working: Path) -> bool:
         output = self.job.output
+        self._guard_space(working, output=True)
         with tempfile.TemporaryDirectory(dir=self.job.root, prefix=".tmp-deliver-") as tmp_name:
             tmp = Path(tmp_name)
             tools = plan_tools(self.registry, "deliver", spec.tools)
@@ -474,4 +585,7 @@ class _Engine:
                     "%s: %s already exists in the output; not overwritten", stem, target.name
                 )
                 return False
+        if self.config.storage.clean_delivered:
+            self._drop_intermediates("deliver", stem)
+        self.owned.save()
         return True
