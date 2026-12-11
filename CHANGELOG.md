@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`nightlab compare`:** a new command that writes a before/after comparison of a job into
+  a folder (`nightlab compare --job OUT -o DIR`): an `index.html` and a small JPEG of every
+  photo (the original, the result and the two of them side by side). The page shows what the
+  tools applied (read from `report.json`: the exposure gain, the lens correction and its
+  profile, the parameters of the model, the skin guard and its measurements), the scores,
+  the hints, the metadata of the original and the photos that were rejected with their
+  reason. The page is a static file: no network, no scripts, nothing is uploaded.
+
 - **`nightlab run`:** the console shows how far the run is: the step, the number of the
   photos of that step, the time since the start and the estimate of the time to the end
   (`develop 12/47  04:31  eta 12:10`). The line is erased before a warning is written and

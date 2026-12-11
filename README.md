@@ -42,6 +42,7 @@ work is done.
 ```
 nightlab run   --output OUT [--input IN] [--config FILE] [--dry-run] [--no-hints]
                [--no-progress] [-v]
+nightlab compare --job OUT -o DIR [--side 800]
 nightlab clean --output OUT [--yes]
 nightlab tools                                   # installed tools, including plugins
 nightlab models list
@@ -185,6 +186,27 @@ OUT/.nightlab/02_cull/
 - **Evaluate again:** delete its files from `_rejected/`, for example after changing a
   `strictness`.
 - Reason, scores and time of every rejection are in `.nightlab/report.json`.
+
+## Comparison
+
+`nightlab compare` writes a before/after comparison of a job into a folder you choose:
+
+```bash
+nightlab compare --job OUT -o ~/photos/comparison
+```
+
+The folder holds an `index.html` and a small JPEG of every photo (the original, the result
+and the two of them side by side). The page shows, per photo:
+
+- the original (from `01_import`) and the result (the delivered file, or the file the photo
+  was rejected with);
+- what the tools applied, read from `report.json` (the exposure gain, the lens correction and
+  its profile, the parameters of the model, the skin guard and its measurements);
+- the scores, the hints and the metadata (camera, lens, exposure settings) of the original;
+- the photos that were rejected, with the reason.
+
+The page is a static file: no network, no scripts, nothing is uploaded. `--side` sets the
+long side of one half of the comparison picture (800 by default).
 
 ## Manual gates
 

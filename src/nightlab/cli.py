@@ -11,6 +11,7 @@ from types import FrameType
 from typing import Any, TextIO
 
 from nightlab import __version__, skin_check
+from nightlab.compare import DEFAULT_SIDE, compare
 from nightlab.config import (
     ConfigError,
     PipelineConfig,
@@ -91,6 +92,24 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("tools", help="list installed tools")
 
+    compare_p = sub.add_parser(
+        "compare", help="write a before/after comparison of the photos of a job"
+    )
+    compare_p.add_argument("--job", "-j", type=_absolute, required=True, help="the nightlab job")
+    compare_p.add_argument(
+        "--output",
+        "-o",
+        type=_absolute,
+        required=True,
+        help="folder for the comparison (index.html and the pictures)",
+    )
+    compare_p.add_argument(
+        "--side",
+        type=int,
+        default=DEFAULT_SIDE,
+        help="the long side of one half of the comparison picture (default: %(default)s)",
+    )
+
     skin_p = sub.add_parser("skin", help="show the colour of the skin of every face")
     skin_p.add_argument(
         "--job",
@@ -131,6 +150,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_models(args)
     if args.command == "skin":
         return _cmd_skin(args)
+    if args.command == "compare":
+        return _cmd_compare(args)
     progress = Progress(enabled=not getattr(args, "no_progress", False))
     handlers = _setup_logging(getattr(args, "verbose", False), progress)
     previous_handler = _install_sigterm()
@@ -404,6 +425,29 @@ def _cmd_tools() -> int:
         )
     for warning in registry.warnings:
         print(f"warning: {warning}", file=sys.stderr)
+    return 0
+
+
+# ------------------------------------------------------------------------- compare
+def _cmd_compare(args: argparse.Namespace) -> int:
+    """Write the before/after comparison of a job into a folder."""
+    if args.side < 100:
+        return _fail(f"--side must be at least 100 (got {args.side})")
+    try:
+        job = open_job(args.job)
+    except JobError as exc:
+        return _fail(str(exc))
+    try:
+        with job_lock(job):
+            items = compare(job, args.output, args.side)
+    except JobError as exc:
+        return _fail(str(exc))
+    rejected = sum(1 for item in items if item.rejected)
+    print(
+        f"comparison of {len(items)} photo(s) ({len(items) - rejected} kept, "
+        f"{rejected} rejected) written to {args.output}"
+    )
+    print(f"open {args.output / 'index.html'} in a browser")
     return 0
 
 
