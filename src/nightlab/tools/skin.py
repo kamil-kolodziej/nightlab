@@ -234,6 +234,39 @@ class GuardResult:
     target: list[Skin] = field(default_factory=list)
 
 
+#: Whether the missing face model was already reported (the warning is said once).
+_missing_model_warned = False
+
+
+def reset_warnings() -> None:
+    """Forget that the missing face model was already reported (used by the tests)."""
+    global _missing_model_warned
+    _missing_model_warned = False
+
+
+def guard_unavailable(ctx: ToolContext) -> None:
+    """Say that the skin guard cannot run because the face model is missing.
+
+    Without the model no face is found and the guard does nothing - the protection of the
+    skin would be gone without a word. The remark goes into the report of the photo, so the
+    owner sees that the skin was not protected.
+    """
+    global _missing_model_warned
+    if faces.available():
+        return  # the model is there: the photo simply has no face to protect
+    if not _missing_model_warned:
+        _missing_model_warned = True
+        ctx.logger.warning(
+            "the skin guard cannot run: the face model (%s) is missing; "
+            "download it with 'nightlab models download'",
+            faces.MODEL_NAME,
+        )
+    ctx.add_hint(
+        "skin guard: it could not run, the face model is missing ('nightlab models download')"
+    )
+    ctx.add_applied({"skin_guard": {"faces": 0, "unavailable": "the face model is missing"}})
+
+
 class SkinGuard:
     """The faces of one image and the skin colour they have before an edit."""
 
@@ -530,6 +563,7 @@ def guard_edit(
         return plain, adjust_image(image, plain)
     guard = SkinGuard.for_small(small, factor)
     if guard is None:
+        guard_unavailable(ctx)
         return params, adjust_image(image, params)
     result = guard.choose(lambda scale: adjust_image(guard.small, scaled(params, scale)), settings)
     final = scaled(params, result.scale) if result.scale < 1.0 else params

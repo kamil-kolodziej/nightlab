@@ -119,13 +119,14 @@ def _isolated_environment(
     monkeypatch.setenv("NIGHTLAB_MODELS_DIR", str(cache))
 
     from nightlab import faces, models, onnx_runtime, vlm
-    from nightlab.tools import external, lens
+    from nightlab.tools import external, lens, skin
 
     models._VERIFIED.clear()
     onnx_runtime.clear_sessions()
     faces.clear_cache()
     external._VERSIONS.clear()
     lens.clear_database()
+    skin.reset_warnings()
     vlm.reset()
     monkeypatch.setattr("nightlab.tools.judge_blur._auto_hint_given", False)
     # the free-space guard must not depend on the disk of the machine that runs the tests

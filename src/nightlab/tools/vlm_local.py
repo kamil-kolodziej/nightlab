@@ -20,7 +20,7 @@ from nightlab.tools.base import ToolContext, check_number, check_unknown_options
 from nightlab.tools.editio import load_edit, save_edit, save_unchanged
 from nightlab.tools.local_sky import ROI_MIN, WORK_SIDE, refined_mask
 from nightlab.tools.sam import SamSegmenter, sam_from_models
-from nightlab.tools.skin import GuardResult, SkinGuard, record, scaled_value
+from nightlab.tools.skin import GuardResult, SkinGuard, guard_unavailable, record, scaled_value
 from nightlab.tools.vlm_base import VlmToolBase
 from nightlab.vlm.images import file_preview
 
@@ -389,6 +389,7 @@ class VlmLocal(VlmToolBase):
             return edits, None, None
         guard = SkinGuard.for_image(work)
         if guard is None:
+            guard_unavailable(ctx)
             return edits, None, None
 
         def render(scale: float) -> NDArray[Any]:

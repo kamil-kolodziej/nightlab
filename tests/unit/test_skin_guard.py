@@ -172,6 +172,21 @@ def test_a_missing_model_means_no_guard() -> None:
     assert SkinGuard.for_image(scene()) is None  # the model is not installed in the tests
 
 
+def test_a_missing_model_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the face model the guard does nothing - the owner must know that."""
+    monkeypatch.setattr(faces, "require_model", _missing_model)
+    ctx = ToolContext(photo_id="P")
+    params = AdjustParams(temperature=1.0)
+    final, _ = guard_edit(scene(), params, ctx)
+    assert final == params  # the edit goes through unchanged
+    assert ctx.applied["skin_guard"]["unavailable"]
+    assert any("face model" in hint for hint in ctx.hints)
+
+
+def _missing_model(name: str) -> Path:
+    raise faces.ModelError(f"no model {name}")
+
+
 def test_tiny_faces_are_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
     install_detector(monkeypatch, lambda image: [yunet_row(10, 10, 3, 3)])
     assert SkinGuard.for_image(scene()) is None
