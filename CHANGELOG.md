@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Tests:** an acceptance test on the test set of the workstation
+  (`NIGHTLAB_TEST_SET=~/nightlab-testset pytest tests/integration/test_acceptance.py`).
+  `expect.toml` next to the photos says what nightlab should do with every photo (kept,
+  rejected, or not checked); the test runs the whole default pipeline and checks every
+  expectation. The expectations stay with the photos, so that no name of a photo ends up in
+  the repository. Tests with the real models (the face detector, the face landmark model
+  and the blendshape model) run when those models are downloaded.
+
 - **`nightlab compare`:** a new command that writes a before/after comparison of a job into
   a folder (`nightlab compare --job OUT -o DIR`): an `index.html` and a small JPEG of every
   photo (the original, the result and the two of them side by side). The page shows what the

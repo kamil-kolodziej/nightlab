@@ -453,6 +453,36 @@ NIGHTLAB_TEST_RAW_DIR=/path/to/raws uv run pytest tests/integration   # optional
 CC0 sample RAW files for the integration test: <https://raw.pixls.us/>. Changes:
 [CHANGELOG.md](CHANGELOG.md).
 
+### The acceptance test on the test set
+
+The whole default pipeline can be checked against the test set of the workstation:
+
+```bash
+NIGHTLAB_TEST_SET=~/nightlab-testset uv run pytest tests/integration/test_acceptance.py
+```
+
+`expect.toml` next to the photos says what nightlab should do with every photo. It stays
+with the photos, so that no name of a photo ends up in the repository:
+
+```toml
+[[cases]]
+photo = "family-01"
+expect = "keep"          # or "reject", or "any" (not checked)
+
+[[cases]]
+photo = "blurry-01"
+expect = "reject"
+reason = "blur"          # a part of the reason (optional)
+```
+
+The test runs the pipeline on the photos (they are only read), checks every expectation and
+prints what happened with every photo. A second file name (`NIGHTLAB_TEST_EXPECT`) can
+point at the expectations when they are not next to the photos, a third one
+(`NIGHTLAB_TEST_CONFIG`) names a pipeline file to use instead of the built-in one.
+
+The tests with the real models (`tests/integration/test_real_models.py`) run when the face
+models are downloaded (`nightlab models download yunet face-landmarks face-blendshapes`).
+
 ## Licence
 
 MIT, see [LICENSE](LICENSE).
