@@ -8,6 +8,7 @@ import pytest
 from nightlab.config import load_config
 from nightlab.engine import run
 from nightlab.job import create_job
+from nightlab.rejection import publish_rejected
 from nightlab.selection import KEEP, REJECT, Selection
 from tests.conftest import make_source_jpeg
 from tests.fakes import make_registry
@@ -98,3 +99,31 @@ def test_without_a_decision_the_judge_decides(tmp_path: Path) -> None:
     report = run(job, load_config(config_path), make_registry())
     assert "A1" in report.rejected
     assert report.rejected["A1"].tool == "reject_odd"
+
+
+def test_the_owner_can_keep_a_photo_that_is_rejected_twice(tmp_path: Path) -> None:
+    job, config_path = make_job(tmp_path)
+    run(job, load_config(config_path), make_registry())  # A1 is rejected by the judge
+    # the photo is rejected once more, in a later step
+    publish_rejected(job.step_dir("local"), "A1", [job.step_dir("import") / "A1.JPG"])
+    selection = Selection(job.root / "selection.json")
+    selection.set("A1", KEEP)
+    selection.save()
+    report = run(job, load_config(config_path), make_registry())
+    assert "A1" not in report.rejected
+    assert (job.output / "A1.JPG").is_file()
+
+
+def test_the_owner_can_reject_a_photo_that_is_almost_delivered(tmp_path: Path) -> None:
+    job, config_path = make_job(tmp_path)
+    run(job, load_config(config_path), make_registry())  # A2 was delivered
+    # A2 is not delivered any more: it waits in the step before the export
+    (job.output / "A2.JPG").unlink()
+    (job.step_dir("export") / "A2.JPG").unlink()
+    selection = Selection(job.root / "selection.json")
+    selection.set("A2", REJECT)
+    selection.save()
+    report = run(job, load_config(config_path), make_registry())
+    assert "A2" in report.rejected
+    assert report.rejected["A2"].tool == "owner"
+    assert not (job.output / "A2.JPG").exists()

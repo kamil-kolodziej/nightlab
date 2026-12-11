@@ -342,17 +342,18 @@ class _Engine:
                     PhotoProblem("review", stem, f"the decision of the owner: {exc}")
                 )
 
+    def _rejected_steps(self, stem: str) -> list[str]:
+        """The steps whose `_rejected/` folder holds the photo (empty when it is not rejected)."""
+        return [step for step in FOLDER_STEPS[1:] if stem in self.rejected_scans[step]]
+
     def _rejected_step(self, stem: str) -> str | None:
         """The step whose `_rejected/` folder holds the photo (None when it is not rejected)."""
-        for step in FOLDER_STEPS[1:]:
-            if stem in self.rejected_scans[step]:
-                return step
-        return None
+        steps = self._rejected_steps(stem)
+        return steps[0] if steps else None
 
     def _keep_by_owner(self, stem: str) -> None:
         """The owner keeps the photo: the rejection is taken back and the photo goes on."""
-        step = self._rejected_step(stem)
-        if step is not None:
+        for step in self._rejected_steps(stem):
             for path in self.rejected_scans[step][stem].files.values():
                 path.unlink(missing_ok=True)
             self.report.hints.append(
@@ -383,7 +384,7 @@ class _Engine:
         positions = self._positions()
         position = positions.get(stem, 1)
         index = position + 1
-        if index >= len(FOLDER_STEPS):
+        if index > len(FOLDER_STEPS):
             log.warning(
                 "%s: the photo has already been exported; it cannot be rejected any more",
                 stem,
