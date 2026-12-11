@@ -10,7 +10,7 @@ from pathlib import Path
 from types import FrameType
 from typing import Any
 
-from nightlab import __version__
+from nightlab import __version__, skin_check
 from nightlab.config import (
     ConfigError,
     PipelineConfig,
@@ -87,6 +87,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("tools", help="list installed tools")
 
+    skin_p = sub.add_parser("skin", help="show the colour of the skin of every face")
+    skin_p.add_argument(
+        "--job",
+        "-j",
+        type=_absolute,
+        help="a nightlab job folder (reads what the guard measured in report.json)",
+    )
+    skin_p.add_argument(
+        "--config",
+        "-c",
+        type=_absolute,
+        help="pipeline.toml whose [skin] thresholds are used (default: built-in)",
+    )
+    skin_p.add_argument("paths", nargs="*", type=_absolute, help="photos or folders to measure")
+
     models_p = sub.add_parser("models", help="list and download the models tools may need")
     models_sub = models_p.add_subparsers(dest="models_command", required=True)
     models_sub.add_parser("list", help="list known models and whether they are downloaded")
@@ -110,6 +125,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_tools()
     if args.command == "models":
         return _cmd_models(args)
+    if args.command == "skin":
+        return _cmd_skin(args)
     handlers = _setup_logging(getattr(args, "verbose", False))
     previous_handler = _install_sigterm()
     try:
@@ -362,6 +379,31 @@ def _cmd_tools() -> int:
         )
     for warning in registry.warnings:
         print(f"warning: {warning}", file=sys.stderr)
+    return 0
+
+
+# --------------------------------------------------------------------------- skin
+def _cmd_skin(args: argparse.Namespace) -> int:
+    """Show the colour of the skin of every face: what the guard measured and did in a job,
+    or the colour of the faces of the given photos."""
+    if args.job is None and not args.paths:
+        return _fail("give a job folder (--job) or the photos to measure")
+    if args.job is not None:
+        report = Job(args.job).report_path
+        rows = skin_check.rows_from_report(report)
+        if not rows:
+            return _fail(f"no skin measurements in {report}")
+    else:
+        config_path = resolve_config_path(args.config, None)
+        try:
+            config = load_config(config_path)
+        except ConfigError as exc:
+            return _fail(f"invalid configuration ({config_path}): {'; '.join(exc.problems)}")
+        try:
+            rows = skin_check.check_paths(list(args.paths), config.skin)
+        except ModelError as exc:
+            return _fail(str(exc))
+    print(skin_check.render(rows))
     return 0
 
 

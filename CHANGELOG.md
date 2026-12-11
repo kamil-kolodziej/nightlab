@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Skin:** the skin guard now corrects instead of only holding back. The skin of every face
+  is measured in OkLCh (hue and chroma) against a natural range that is lower near the orange
+  hue, the edit is scaled back when it would push the skin out of it, and skin that is still
+  outside it afterwards is pulled back gently (the hue is rotated and the chroma reduced, only
+  on the pixels that look like skin). The tint is guarded too, and a black and white photo
+  gets no colour at all.
+- **Skin:** every threshold is in the new `[skin]` table of the pipeline file
+  (`hue_min`, `hue_max`, `chroma_max`, `orange_hue`, `orange_span`, `orange_penalty`,
+  `max_chroma_gain`, `max_orange_shift`, `correct`, `max_correct_hue`, `max_correct_chroma`,
+  `monochrome_chroma`), with the defaults that were used before.
+- **`nightlab skin`:** a new command that shows the hue and the chroma of every face, before
+  and after the processing, and the thresholds that fired - from a job
+  (`nightlab skin --job OUT`) or from the photos themselves (`nightlab skin PHOTO...`).
+- The report keeps more of the skin measurements: `skin_guard` has the `baseline`, the
+  `target`, the `corrections` and the `thresholds` that fired.
+
 ## 0.4.1 (2026-12-09)
 
 Released together with 0.4.

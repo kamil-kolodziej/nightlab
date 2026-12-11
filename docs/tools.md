@@ -323,7 +323,7 @@ the model. After the edit has been decided, faces are detected (YuNet, on a copy
 Only the colour edits are judged: the result is compared with a baseline that has the same
 exposure, contrast and tone edits but no temperature, saturation or vibrance, not with the
 original (brightening a dark face changes its chroma, which is not a colour problem). If the
-result is not acceptable, temperature, saturation and vibrance of the edit are scaled to
+result is not acceptable, temperature, tint, saturation and vibrance of the edit are scaled to
 75 %, 50 %, 25 % and finally 0 until it is; a face that can be measured in the baseline but
 not after the edit fails that strength. Acceptable means:
 
@@ -335,7 +335,22 @@ not after the edit fails that strength. Acceptable means:
 - skin that already lay outside the range (lit by warm lamps) may not get worse, and anything
   that moves it away from orange is fine.
 
+When the edit is not acceptable but the skin can be pulled back into the natural range, the
+edit is kept and the **skin is corrected**: the hue is rotated and the chroma reduced, only
+on the pixels that look like skin (a soft mask around the face), by at most
+`max_correct_hue` degrees and `max_correct_chroma`. The correction never adds colour, so a
+black and white photo cannot get a cast; a photo whose mean chroma is below
+`monochrome_chroma` gets no colour edits at all.
+
+All the thresholds above live in the `[skin]` table of the pipeline file (see the README);
+they are written into the report with every measurement, so a run can be looked at afterwards.
+
 Photos without faces are not touched by the guard. The outcome is stored in
 `last_run.applied` as `skin_guard` (faces, `before` and `after` as hue and chroma per face,
-`baseline`, `scaled_temperature_from` and `to`) and a hint says when an edit was reduced. The face
+`baseline`, `target`, `scaled_temperature_from` and `to`, the `corrections` that were applied
+and the `thresholds` that fired) and a hint says when an edit was reduced. The face
 model `yunet` is a requirement of these tools unless `skin_guard = false`.
+
+`nightlab skin` shows the same numbers as a table: `nightlab skin --job OUT` reads them from
+the report of a run, `nightlab skin PHOTO...` measures the photos themselves. It is the way
+to calibrate the thresholds: compare the numbers with the photos and change `[skin]`.

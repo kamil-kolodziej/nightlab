@@ -238,6 +238,45 @@ preview_side = 1280            # long side of the previews sent to the model
 Details of each tool, the skin guard and the server handling:
 [docs/tools.md](docs/tools.md#local-vision-language-model).
 
+## Skin tones
+
+Faces are found (`yunet`) and the colour of the skin is measured in OkLCh (a hue angle and a
+chroma). An edit that would push the skin towards orange is scaled back, and skin that is
+still outside the natural range after the edit is pulled back into it gently: the hue is
+rotated and the chroma reduced, only on the pixels that look like skin. A black and white
+photo keeps none of it - it gets no colour at all.
+
+The thresholds have sensible defaults and can be changed in the `[skin]` table of the
+pipeline file:
+
+```toml
+[skin]
+hue_min = 20.0            # the lowest hue a natural skin tone may have
+hue_max = 80.0            # the highest one
+chroma_max = 0.13         # the highest chroma of a natural skin tone
+orange_hue = 57.0         # the hue that reads as "orange"
+orange_span = 20.0        # how wide the orange zone is (degrees)
+orange_penalty = 0.015    # how much chroma is taken away at the heart of it
+max_chroma_gain = 0.015   # how much the edit may raise the chroma of the skin
+max_orange_shift = 4.0    # how far the edit may pull the hue towards orange (degrees)
+correct = true            # false: never pull the skin back, only scale the edit down
+max_correct_hue = 12.0    # how far the correction may move the hue (degrees)
+max_correct_chroma = 0.03 # how much chroma the correction may take away
+monochrome_chroma = 0.005 # below this mean chroma a photo is black and white
+```
+
+To see what the guard measured and which thresholds it hit:
+
+```console
+$ nightlab skin --job out            # what the guard did in a run (from report.json)
+$ nightlab skin photos/family-01.tif # the colour of the faces of a photo
+```
+
+```
+photo     face  before (hue/chroma)  after (hue/chroma)  natural  thresholds
+family-01 1     65.2 / 0.115         58.0 / 0.138        no       chroma 0.138 above the ceiling 0.116
+```
+
 ## Report and hints
 
 Every run rewrites `OUT/.nightlab/report.json`: `last_run` (times, the step table, errors,
