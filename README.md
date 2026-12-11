@@ -322,6 +322,13 @@ still outside the natural range after the edit is pulled back into it gently: th
 rotated and the chroma reduced, only on the pixels that look like skin. A black and white
 photo keeps none of it - it gets no colour at all.
 
+The correction touches only the pixels whose hue is near the hue of the skin of that face,
+so hair and the background keep their colour even when they lie inside the face box.
+
+Without the `yunet` model no face is found and the guard does nothing; then every photo
+gets a hint that says so, and the log says it once. Download the model with
+`nightlab models download`.
+
 The thresholds have sensible defaults and can be changed in the `[skin]` table of the
 pipeline file:
 

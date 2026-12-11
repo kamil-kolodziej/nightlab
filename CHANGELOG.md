@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Skin:** when the face model is missing the guard cannot find a face and does nothing -
+  the skin was not protected and nobody knew. Every photo now gets a hint that says so, the
+  report says it too and the log says it once.
+
+- **The review page:** every photo of the job that is not delivered yet is shown, not only
+  the ones of the import folder, and the picture of a photo is the most advanced file of it
+  (the developed one), so the owner sees the photo as it looks now and not as the camera
+  saw it.
+
+- **The decisions of the owner:** a photo that is rejected in more than one step is taken
+  back completely when the owner keeps it, and a photo that waits in the step before the
+  export can be rejected too (before, both cases were refused).
+
+- **Tests:** the test of the external programs waited for the killed process to be gone;
+  the signal is asynchronous, so the check was sometimes too early and the test failed now
+  and then.
+
 - **Skin:** the correction of the skin touches only the pixels that look like the skin of
   the face: their hue has to be near the hue of the skin of that face. Hair, the background
   and the lips of another colour keep their colour, even when they lie inside the face box
