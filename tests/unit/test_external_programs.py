@@ -3,6 +3,7 @@
 import os
 import stat
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,18 @@ def alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     return True
+
+
+def gone(pid: int, timeout: float = 5.0) -> bool:
+    """Whether the process is gone within `timeout` seconds.
+
+    A killed process needs a moment to die and to be reaped, so the check waits for it
+    instead of looking right after the signal.
+    """
+    deadline = time.monotonic() + timeout
+    while alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return not alive(pid)
 
 
 def make_sleeper(tmp_path: Path) -> Path:
@@ -59,11 +72,11 @@ def test_interrupt_kills_the_whole_process_group_and_reraises(
         external.run_program([str(script), str(pidfile)], timeout=60)
     parent = int(pidfile.read_text())
     child = int((tmp_path / "pid.child").read_text())
-    assert not alive(parent) and not alive(child)
+    assert gone(parent) and gone(child)
 
 
 def test_timeout_still_raises_a_photo_error(tmp_path: Path) -> None:
     script = make_sleeper(tmp_path)
     with pytest.raises(PhotoError, match="timed out"):
         external.run_program([str(script), str(tmp_path / "p")], timeout=2.0)
-    assert not alive(int((tmp_path / "p.child").read_text()))
+    assert gone(int((tmp_path / "p.child").read_text()))
