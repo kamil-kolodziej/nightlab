@@ -36,6 +36,9 @@ context = 8192
 threads = 8
 timeout = 300               # seconds per request
 preview_side = 1280         # long side of the images sent to the model
+# ubatch = 64               # physical batch size of the server; a smaller value makes a
+#                           # GPU that hangs easier to survive (the default of llama-server
+#                           # is used when the line is not there)
 
 [models]
 offline = false

@@ -91,6 +91,11 @@ import json, os, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 args = sys.argv[1:]
+if "--help" in args or "-h" in args:
+    sys.stdout.write("usage: llama-server [options]\n  -m, --model F\n")
+    if not os.environ.get("FAKE_NO_UBATCH"):
+        sys.stdout.write("  -ub, --ubatch-size N   physical batch size\n")
+    sys.exit(0)
 with open(os.environ["FAKE_ARGS"], "w") as handle:
     handle.write("\n".join(args) + "\n")
 mode = os.environ.get("FAKE_MODE", "ok")

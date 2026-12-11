@@ -23,6 +23,13 @@ def test_valid_table_is_turned_into_settings() -> None:
     assert settings.gpu_layers == 0 and settings.threads == 4 and settings.timeout == 60
 
 
+def test_the_ubatch_is_a_setting_of_its_own() -> None:
+    table, errors = parse_vlm_table({"ubatch": 64})
+    assert errors == []
+    assert VlmSettings.from_table(table).ubatch == 64
+    assert VlmSettings().ubatch is None
+
+
 @pytest.mark.parametrize(
     "table, message",
     [
@@ -37,6 +44,9 @@ def test_valid_table_is_turned_into_settings() -> None:
         ({"preview_side": 5000}, "preview_side"),
         ({"model": "gpt-9"}, "unknown vlm model"),
         ({"model": 3}, "model"),
+        ({"ubatch": 0}, "ubatch"),
+        ({"ubatch": 100_000}, "ubatch"),
+        ({"ubatch": "64"}, "ubatch"),
     ],
 )
 def test_invalid_values_are_reported(table: dict[str, object], message: str) -> None:

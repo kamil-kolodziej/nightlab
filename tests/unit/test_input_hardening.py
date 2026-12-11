@@ -39,7 +39,9 @@ def test_check_number_rejects_huge_integers_cleanly() -> None:
     assert check_number({"x": 10**400}, "x", 0, 1, integer=True)
 
 
-@pytest.mark.parametrize("key", ["timeout", "context", "threads", "gpu_layers", "preview_side"])
+@pytest.mark.parametrize(
+    "key", ["timeout", "context", "threads", "gpu_layers", "preview_side", "ubatch"]
+)
 def test_vlm_settings_reject_huge_integers(key: str) -> None:
     from nightlab.vlm import parse_vlm_table
 

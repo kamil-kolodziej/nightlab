@@ -25,6 +25,7 @@ ALLOWED_KEYS = (
     "preview_side",
     "endpoint",
     "api_key_env",
+    "ubatch",
 )
 
 
@@ -43,6 +44,8 @@ class VlmSettings:
     endpoint: str | None = None
     #: name of an environment variable holding the API key of an external server
     api_key_env: str | None = None
+    #: physical batch size of the server (`ubatch`); None = the default of llama-server
+    ubatch: int | None = None
 
     @classmethod
     def from_table(cls, table: Mapping[str, Any]) -> "VlmSettings":
@@ -101,6 +104,7 @@ def parse_vlm_table(table: Any) -> tuple[dict[str, Any], list[str]]:
         ("context", 512, 1_048_576),
         ("threads", 1, 256),
         ("preview_side", 256, 4096),
+        ("ubatch", 1, 8192),
     ):
         if key in table and not _is_int(table[key], low, high):
             errors.append(f"[vlm] {key} must be a whole number from {low} to {high}")

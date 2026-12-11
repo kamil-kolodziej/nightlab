@@ -37,6 +37,8 @@ LOG_TAIL = 600
 #: The server's log is trimmed to its last `LOG_KEEP` bytes when it grows beyond `LOG_MAX`.
 LOG_MAX = 4 * 1024 * 1024
 LOG_KEEP = 512 * 1024
+#: How long the program may take to print its options (`--help`).
+HELP_TIMEOUT = 20.0
 
 
 class Transport(Protocol):
@@ -259,6 +261,8 @@ class LlamaServer:
         self.log_path = log_path
         self.pid_path = pid_path
         self.start_timeout = start_timeout
+        #: the physical batch size that is really passed to the server (None = its default)
+        self._ubatch = settings.ubatch
         self._process: subprocess.Popen[bytes] | None = None
         self._log: IO[bytes] | None = None
         self._transport: HttpTransport | None = None
@@ -286,7 +290,27 @@ class LlamaServer:
             "1",
             "--no-webui",
             *(["--no-mmproj-offload"] if s.gpu_layers == 0 else []),
+            *(["-ub", str(self._ubatch)] if self._ubatch is not None else []),
         ]
+
+    def _supports_ubatch(self, program: str) -> bool:
+        """Whether the installed `llama-server` knows the `ubatch` option.
+
+        The option is asked of the program itself (`--help`), so that an old build is not
+        started with an argument it does not understand (it would refuse to start).
+        """
+        try:
+            done = subprocess.run(
+                [program, "--help"],
+                capture_output=True,
+                timeout=HELP_TIMEOUT,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            log.warning("cannot ask %s for its options (%s)", PROGRAM, exc)
+            return False
+        text = (done.stdout or b"") + (done.stderr or b"")
+        return b"ubatch" in text.lower()
 
     def start(self) -> HttpTransport:
         program = shutil.which(PROGRAM)
@@ -296,6 +320,17 @@ class LlamaServer:
                 "(with the Vulkan or CUDA backend for GPU use) or set [vlm] endpoint"
             )
         port = free_port()
+        if (
+            self.settings.ubatch is not None
+            and self._ubatch is not None
+            and not self._supports_ubatch(program)
+        ):
+            log.warning(
+                "the installed %s does not know the option 'ubatch'; it is not passed "
+                "(the server uses its own default)",
+                PROGRAM,
+            )
+            self._ubatch = None
         self._log = self._open_log()
         self._token = secrets.token_urlsafe(32)
         try:

@@ -236,3 +236,39 @@ def test_default_server_factory_uses_the_endpoint_setting() -> None:
 def test_vlm_error_hierarchy() -> None:
     assert issubclass(VlmStartError, VlmError)
     assert issubclass(VlmTimeoutError, VlmTransportError)
+
+
+def test_the_ubatch_is_passed_to_the_server(fake_server: dict[str, Path], tmp_path: Path) -> None:
+    server = make_server(fake_server, tmp_path, ubatch=64)
+    try:
+        server.start()
+        args = fake_server["args"].read_text().split("\n")
+    finally:
+        server.stop()
+    assert args[args.index("-ub") + 1] == "64"
+
+
+def test_without_a_ubatch_the_option_is_not_passed(
+    fake_server: dict[str, Path], tmp_path: Path
+) -> None:
+    server = make_server(fake_server, tmp_path)
+    try:
+        server.start()
+        args = fake_server["args"].read_text().split("\n")
+    finally:
+        server.stop()
+    assert "-ub" not in args
+
+
+def test_an_old_server_without_the_ubatch_option_is_still_started(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A build that does not know the option must not refuse to start."""
+    monkeypatch.setenv("FAKE_NO_UBATCH", "1")
+    server = make_server(fake_server, tmp_path, ubatch=64)
+    try:
+        server.start()
+        args = fake_server["args"].read_text().split("\n")
+    finally:
+        server.stop()
+    assert "-ub" not in args

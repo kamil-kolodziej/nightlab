@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`[vlm] ubatch`:** the physical batch size of the model server can now be set (the
+  `ubatch` option of llama-server). A smaller batch makes a GPU that hangs easier to
+  survive. The installed server is asked about the option first, so a build that does not
+  know it is started without it (with a warning) instead of refusing to start.
+
 - **Tests:** an acceptance test on the test set of the workstation
   (`NIGHTLAB_TEST_SET=~/nightlab-testset pytest tests/integration/test_acceptance.py`).
   `expect.toml` next to the photos says what nightlab should do with every photo (kept,

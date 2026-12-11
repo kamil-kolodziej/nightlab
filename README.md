@@ -250,6 +250,9 @@ context = 8192
 threads = 8
 timeout = 300                  # seconds per request
 preview_side = 1280            # long side of the previews sent to the model
+# ubatch = 64                  # physical batch size of the server; a smaller value makes a
+#                              # GPU that hangs easier to survive (the default of llama-server
+#                              # is used when the line is not there)
 # endpoint = "http://127.0.0.1:8080"   # an already running server (loopback only)
 # api_key_env = "MY_VLM_KEY"            # environment variable with its API key
 ```
@@ -269,6 +272,11 @@ preview_side = 1280            # long side of the previews sent to the model
 - **Skin guard:** `vlm_edit`, `vlm_local` (and `adjust` with `skin_guard = true`) measure the
   skin colour of every face before and after the edit and scale the colour edits back if
   skin would turn orange or leave the natural range. It needs the `yunet` model.
+- **A GPU that hangs:** when a question does not come back within `timeout` seconds, the
+  server is started again and the question is asked once more (up to two times). The
+  `ubatch` setting makes the batch that the GPU gets smaller, which helps when the driver
+  hangs on a big batch; a build of llama-server that does not know the option is asked
+  about it first, so an old build is never started with an argument it refuses.
 - **Time** with an 8 GB GPU and an 8-core CPU: about 10 s to start the model, 5-15 s per
   question, one to two minutes of AI raw denoise per 24 MP RAW. Expect one to three minutes
   per RAW photo, a few hundred photos in a night.
