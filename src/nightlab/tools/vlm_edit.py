@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 
 from nightlab import vlm
-from nightlab.tools.adjust import PARAMETERS, AdjustParams, adjust_image
+from nightlab.tools.adjust import PARAMETERS, AdjustParams, adjust_image, measure_cast
 from nightlab.tools.base import ToolContext, check_number, check_unknown_options
 from nightlab.tools.editio import load_edit, save_edit, save_unchanged
 from nightlab.tools.exif import Metadata, read_metadata
@@ -83,6 +83,7 @@ class VlmEdit(VlmToolBase):
                     "max_temperature",
                     "max_tint",
                     "skin_guard",
+                    "white_balance_guard",
                 },
             ),
             *check_number(options, "iterations", 1, MAX_ITERATIONS, integer=True),
@@ -93,6 +94,11 @@ class VlmEdit(VlmToolBase):
             *(
                 ["skin_guard must be true or false"]
                 if not isinstance(options.get("skin_guard", True), bool)
+                else []
+            ),
+            *(
+                ["white_balance_guard must be true or false"]
+                if not isinstance(options.get("white_balance_guard", True), bool)
                 else []
             ),
         ]
@@ -114,6 +120,16 @@ class VlmEdit(VlmToolBase):
             preview = cv2.resize(edit.image, size, interpolation=cv2.INTER_AREA)
         info = exif_summary(read_metadata(ctx.source_files))
         subject = runtime.recall(ctx.photo_id, "subject")
+        # the white balance of the photo, measured outside the model: the model may neutralise
+        # this cast, but it may not create one (see the clamp below)
+        cast = measure_cast(edit.image)
+        if ctx.options.get("white_balance_guard", True) is True:
+            bounds = {
+                "temperature": self._balance_bounds(cast[0], limits["temperature"]),
+                "tint": self._balance_bounds(cast[1], limits["tint"]),
+            }
+        else:
+            bounds = {}
         total = dict.fromkeys(PARAMETERS, 0.0)
         log: list[dict[str, Any]] = []
         for iteration in range(1, iterations + 1):
@@ -124,7 +140,7 @@ class VlmEdit(VlmToolBase):
                     tool=self.name,
                     step=ctx.step,
                     prompt=vlm.load_prompt(PROMPT_NAME),
-                    user_text=self._question(info, subject, total, iteration, iterations),
+                    user_text=self._question(info, subject, total, iteration, iterations, cast),
                     images=[_preview_jpeg(shown)],
                     schema=SCHEMA,
                     schema_version=SCHEMA_VERSION,
@@ -137,7 +153,8 @@ class VlmEdit(VlmToolBase):
             clamped = []
             for name in PARAMETERS:
                 wanted = total[name] + float(answer[name])
-                kept = max(-limits[name], min(limits[name], wanted)) + 0.0  # no negative zero
+                low, high = bounds.get(name, (-limits[name], limits[name]))
+                kept = max(low, min(high, wanted)) + 0.0  # no negative zero
                 if kept != wanted:
                     clamped.append(f"{name} {wanted:g} -> {kept:g}")
                 total[name] = kept
@@ -166,10 +183,28 @@ class VlmEdit(VlmToolBase):
             final, result = guard_edit(edit.image, final, ctx, ctx.skin)
         else:
             result = adjust_image(edit.image, final)
-        ctx.add_applied({"iterations": log, "total": final.applied()})
+        ctx.add_applied(
+            {
+                "iterations": log,
+                "total": final.applied(),
+                "white_balance": {"measured_cast": {"temperature": cast[0], "tint": cast[1]}},
+            }
+        )
         if final.is_zero() and not ctx.applied.get("skin_guard", {}).get("corrections"):
             return save_unchanged(input_path, out_dir)
         return save_edit(input_path, out_dir, result, edit)
+
+    @staticmethod
+    def _balance_bounds(cast: float, limit: float) -> tuple[float, float]:
+        """How far the white balance may be moved: towards neutral, and no further.
+
+        A photo that is warm (a negative cast) may be cooled, but not past the point where it
+        is neutral; a photo that is cool may be warmed, but not past it; a photo whose white
+        balance is already neutral keeps it. The limits of the configuration still apply.
+        """
+        low = max(-limit, min(0.0, cast))
+        high = min(limit, max(0.0, cast))
+        return low, high
 
     @staticmethod
     def _limit(name: str, ctx: ToolContext) -> float:
@@ -185,12 +220,21 @@ class VlmEdit(VlmToolBase):
 
     @staticmethod
     def _question(
-        info: str, subject: str | None, total: dict[str, float], iteration: int, iterations: int
+        info: str,
+        subject: str | None,
+        total: dict[str, float],
+        iteration: int,
+        iterations: int,
+        cast: tuple[float, float],
     ) -> str:
         so_far = ", ".join(f"{k} {v:g}" for k, v in total.items() if v != 0) or "none yet"
         lines = [f"Photo information: {info}."]
         if subject:
             lines.append(f"Scene: {subject}.")
+        lines.append(
+            f"Measured white balance: temperature {cast[0]:+.2f}, tint {cast[1]:+.2f} "
+            "(0 leaves the photo as it is; a negative temperature cools it)."
+        )
         lines.append(f"Corrections applied so far: {so_far}.")
         lines.append(f"Round {iteration} of at most {iterations}. Suggest the next change.")
         return "\n".join(lines)

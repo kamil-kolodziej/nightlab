@@ -243,6 +243,12 @@ Setup, the `[vlm]` table and an overview are in the [README](../README.md#local-
   `max_exposure` (1.0 EV), `max_temperature` (0.15), `max_tint` (0.15) and `max_other` (0.6)
   and applied once to the original, after the [skin guard](#skin-guard) (`skin_guard = true`).
   `max_temperature = 0` or `max_tint = 0` means "never touch".
+  The white balance of the photo is measured outside the model (the brightest pixels, in linear
+  light) and given with every question as the neutral reference point. The model may move the
+  white balance only towards that point and never past it: a photo that is warm may be cooled,
+  a photo that is cold may be warmed, a photo that is already neutral keeps its white balance.
+  The measurement and the limits are in the report (`white_balance.measured_cast`);
+  `white_balance_guard = false` leaves the white balance to the model alone.
 - `vlm_local` (local): up to `max_regions` (default 3) edits of `sky`, `main_subject`, `faces`
   or `background` with `exposure_ev`, `contrast`, `saturation` and `temperature`, clamped by
   `max_exposure` (0.7) and `max_other` (0.4). The model gives each box as integers on its own

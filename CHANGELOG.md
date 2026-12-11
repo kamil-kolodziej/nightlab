@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`vlm_edit`:** the white balance of the photo is now measured outside the model (the
+  brightest pixels, in linear light) and given with every question as the neutral reference
+  point. The model may move the white balance only towards that point and never past it, so
+  a photo that is already neutral keeps its white balance instead of being cooled "to be
+  safe". The measurement is in the report (`white_balance.measured_cast`); the new option
+  `white_balance_guard = false` leaves the white balance to the model alone.
+
 - **Skin:** the skin guard now corrects instead of only holding back. The skin of every face
   is measured in OkLCh (hue and chroma) against a natural range that is lower near the orange
   hue, the edit is scaled back when it would push the skin out of it, and skin that is still

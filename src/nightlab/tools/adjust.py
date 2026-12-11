@@ -7,6 +7,7 @@ leave the gamut are scaled back along the pixel's own colour, never clipped per 
 Work is done in horizontal strips, so memory stays small for big images.
 """
 
+import math
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -198,6 +199,36 @@ def oklch_chroma(image: F32) -> float:
     """Mean OkLCh chroma of a BGR sRGB-encoded image (a measure of colourfulness)."""
     lab = _to_oklab(srgb_decode(image[..., ::-1]))
     return float(np.hypot(lab[..., 1], lab[..., 2]).mean())
+
+
+#: The share of the brightest pixels that is used to estimate the white balance.
+CAST_SHARE = 0.05
+#: Below this linear luminance a pixel does not count as a white patch.
+CAST_MIN_LIGHT = 0.15
+#: The largest cast that is measured, in the units of the controls.
+CAST_LIMIT = 0.6
+
+
+def measure_cast(image: F32) -> tuple[float, float]:
+    """The white balance of a photo: the temperature and the tint that would neutralise it.
+
+    The brightest pixels (the white patch) are averaged in linear light; when there are none
+    bright enough, the mean of the whole picture is used instead. The values are in the units
+    of the `temperature` and `tint` controls, so a negative temperature means that the photo is
+    too warm and that cooling it by that much would neutralise it.
+    """
+    linear = srgb_decode(image[..., ::-1])
+    luma = linear @ _LUMA_RGB
+    share = max(1, int(luma.size * CAST_SHARE))
+    threshold = float(np.partition(luma.ravel(), -share)[-share])
+    patch = linear[luma >= threshold] if threshold >= CAST_MIN_LIGHT else linear.reshape(-1, 3)
+    red, green, blue = (max(float(v), 1e-4) for v in patch.mean(axis=0))
+    temperature = math.log2(blue / red) / (2.0 * TEMPERATURE_STOPS)
+    tint = (2.0 * math.log2(green) - math.log2(red) - math.log2(blue)) / (2.0 * TINT_STOPS)
+    return (
+        max(-CAST_LIMIT, min(CAST_LIMIT, temperature)),
+        max(-CAST_LIMIT, min(CAST_LIMIT, tint)),
+    )
 
 
 def _is_number(value: Any, low: float, high: float) -> bool:

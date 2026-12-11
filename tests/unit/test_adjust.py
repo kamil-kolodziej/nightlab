@@ -11,6 +11,7 @@ from nightlab.tools.adjust import (
     AdjustParams,
     AdjustTool,
     adjust_image,
+    measure_cast,
     oklch_chroma,
 )
 from nightlab.tools.colour import srgb_decode
@@ -120,6 +121,29 @@ def test_tint_moves_green_against_magenta() -> None:
 def test_white_balance_keeps_the_brightness(params: dict[str, float]) -> None:
     out = adjust_image(gray(0.5), AdjustParams(**params))
     assert luma(out) == pytest.approx(0.5, abs=0.012)
+
+
+def test_the_measured_cast_neutralises_the_white_balance() -> None:
+    assert measure_cast(gray(0.5)) == pytest.approx((0.0, 0.0), abs=0.01)
+    warm = adjust_image(gray(0.5), AdjustParams(temperature=0.3))
+    temperature, tint = measure_cast(warm)
+    assert temperature == pytest.approx(-0.3, abs=0.01) and tint == pytest.approx(0.0, abs=0.01)
+    # the measured cast is what neutralises the photo
+    neutral = adjust_image(warm, AdjustParams(temperature=temperature))
+    assert measure_cast(neutral)[0] == pytest.approx(0.0, abs=0.01)
+
+
+def test_the_measured_cast_follows_the_tint() -> None:
+    magenta = adjust_image(gray(0.5), AdjustParams(tint=0.3))
+    temperature, tint = measure_cast(magenta)
+    assert tint == pytest.approx(-0.3, abs=0.01) and temperature == pytest.approx(0.0, abs=0.01)
+
+
+def test_a_dark_photo_without_a_white_patch_is_measured_too() -> None:
+    dark = np.full((20, 20, 3), 0.08, dtype=np.float32)
+    dark[0, 0] = (0.5, 0.1, 0.1)  # a red spot, too small to be a white patch
+    temperature, _ = measure_cast(dark)
+    assert -0.6 <= temperature <= 0.6
 
 
 # --------------------------------------------------------------------- tone ranges

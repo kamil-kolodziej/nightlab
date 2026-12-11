@@ -46,7 +46,9 @@ def test_temperature_and_tint_have_their_own_small_limits(tmp_path: Path) -> Non
         params(temperature=0.4, tint=0.3, saturation=0.3, exposure_ev=0.5),
         params(done=True, temperature=0.4, tint=0.1),
     ]
-    _, ctx, _, report = run_tool(photo, answers, {"skin_guard": False})
+    _, ctx, _, report = run_tool(
+        photo, answers, {"skin_guard": False, "white_balance_guard": False}
+    )
     total = ctx.applied["total"]
     assert total["temperature"] == pytest.approx(0.15)  # summed over the rounds, then limited
     assert total["tint"] == pytest.approx(0.15)
@@ -60,7 +62,13 @@ def test_the_limits_are_independent_from_max_other(tmp_path: Path) -> None:
     _, ctx, _, _ = run_tool(
         photo,
         answers,
-        {"max_other": 0.3, "max_temperature": 0.4, "max_tint": 0.05, "skin_guard": False},
+        {
+            "max_other": 0.3,
+            "max_temperature": 0.4,
+            "max_tint": 0.05,
+            "skin_guard": False,
+            "white_balance_guard": False,
+        },
     )
     total = ctx.applied["total"]
     assert total["temperature"] == pytest.approx(0.4)
@@ -85,7 +93,8 @@ def skin_photo(path: Path, rgb: tuple[int, int, int] = PALE) -> Path:
     return path
 
 
-WARM = {"max_temperature": 1.0, "max_other": 1.0}
+# the white balance of the photo is not measured in these tests: the skin guard is
+WARM = {"max_temperature": 1.0, "max_other": 1.0, "white_balance_guard": False}
 
 
 def test_vlm_edit_scales_a_warm_edit_that_would_turn_skin_orange(
@@ -120,7 +129,11 @@ def test_vlm_edit_keeps_small_edits_and_records_the_check(
 ) -> None:
     install_detector(monkeypatch, lambda image: [yunet_row(*FACE)])
     photo = skin_photo(tmp_path / "A.tif", MEDIUM)
-    _, ctx, _, _ = run_tool(photo, [params(done=True, temperature=0.1, exposure_ev=0.2)])
+    _, ctx, _, _ = run_tool(
+        photo,
+        [params(done=True, temperature=0.1, exposure_ev=0.2)],
+        {"white_balance_guard": False},
+    )
     assert ctx.applied["total"]["temperature"] == pytest.approx(0.1)
     assert ctx.applied["skin_guard"]["to"] == pytest.approx(0.1) and ctx.hints == []
 
@@ -130,7 +143,9 @@ def test_vlm_edit_without_faces_is_unchanged(
 ) -> None:
     install_detector(monkeypatch, lambda image: [])
     photo = make_photo(tmp_path / "A.tif")
-    _, ctx, _, _ = run_tool(photo, [params(done=True, temperature=0.14)])
+    _, ctx, _, _ = run_tool(
+        photo, [params(done=True, temperature=0.14)], {"white_balance_guard": False}
+    )
     assert ctx.applied["total"]["temperature"] == pytest.approx(0.14)
     assert "skin_guard" not in ctx.applied
 

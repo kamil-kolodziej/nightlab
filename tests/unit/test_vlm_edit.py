@@ -218,3 +218,72 @@ def test_the_answers_are_cached(photo: Path, tmp_path: Path) -> None:
     result, _, transport, report = run_tool(photo, ["unused"], cache_dir=cache)
     assert transport.payloads == [] and report.cache_hits == 2
     assert read_image(result).mean() > read_image(photo).mean()
+
+
+# --------------------------------------------------------------- the white balance
+def cast_photo(path: Path, temperature: float = 0.0, tint: float = 0.0) -> Path:
+    """A photo with a known white balance: a warm photo has a negative cast.
+
+    It has a white patch (the brightest pixels, which set the cast), a grey background and a
+    colour patch, so that the photo is not black and white.
+    """
+    image = np.full((60, 80, 3), 0.35, dtype=np.float32)
+    image[:20] = 0.85
+    image[40:50, 10:20] = np.array([0.2, 0.1, 0.4], dtype=np.float32)
+    adjusted = adjust_image(image, AdjustParams(temperature=temperature, tint=tint))
+    write_tiff16(path, (adjusted * 65535).astype(np.uint16), srgb_profile_bytes())
+    return path
+
+
+def test_the_white_balance_of_the_photo_is_measured_and_given_to_the_model(
+    tmp_path: Path,
+) -> None:
+    photo = cast_photo(tmp_path / "A.tif", temperature=0.3)
+    _, ctx, transport, _ = run_tool(photo, [params(done=True)])
+    assert "Measured white balance" in user_text(transport.payloads[0])
+    assert "-0.3" in user_text(transport.payloads[0])
+    cast = ctx.applied["white_balance"]["measured_cast"]
+    assert cast["temperature"] == pytest.approx(-0.3, abs=0.02)
+
+
+def test_a_warm_photo_is_not_warmed_further(tmp_path: Path) -> None:
+    photo = cast_photo(tmp_path / "A.tif", temperature=0.3)
+    _, ctx, _, report = run_tool(photo, [params(done=True, temperature=0.2)], {"skin_guard": False})
+    assert ctx.applied["total"] == {}  # the model may not make a warm photo warmer
+    assert any("temperature" in problem.detail for problem in report.problems)
+
+
+def test_a_warm_photo_may_be_cooled(tmp_path: Path) -> None:
+    photo = cast_photo(tmp_path / "A.tif", temperature=0.3)
+    _, ctx, _, _ = run_tool(photo, [params(done=True, temperature=-0.1)], {"skin_guard": False})
+    assert ctx.applied["total"]["temperature"] == pytest.approx(-0.1)
+
+
+def test_a_cold_photo_may_be_warmed_but_not_cooled(tmp_path: Path) -> None:
+    photo = cast_photo(tmp_path / "A.tif", temperature=-0.3)
+    _, ctx, _, _ = run_tool(photo, [params(done=True, temperature=0.1)], {"skin_guard": False})
+    assert ctx.applied["total"]["temperature"] == pytest.approx(0.1)
+    _, ctx, _, _ = run_tool(photo, [params(done=True, temperature=-0.1)], {"skin_guard": False})
+    assert ctx.applied["total"] == {}
+
+
+def test_a_neutral_photo_keeps_its_white_balance(tmp_path: Path) -> None:
+    photo = cast_photo(tmp_path / "A.tif")
+    _, ctx, _, _ = run_tool(photo, [params(done=True, temperature=0.1)], {"skin_guard": False})
+    assert ctx.applied["total"] == {}
+
+
+def test_the_white_balance_guard_can_be_switched_off(tmp_path: Path) -> None:
+    photo = cast_photo(tmp_path / "A.tif")
+    _, ctx, _, _ = run_tool(
+        photo,
+        [params(done=True, temperature=0.1)],
+        {"white_balance_guard": False, "skin_guard": False},
+    )
+    assert ctx.applied["total"]["temperature"] == pytest.approx(0.1)
+
+
+def test_the_cooling_never_goes_past_the_neutral_point(tmp_path: Path) -> None:
+    photo = cast_photo(tmp_path / "A.tif", temperature=0.05)
+    _, ctx, _, _ = run_tool(photo, [params(done=True, temperature=-0.15)], {"skin_guard": False})
+    assert ctx.applied["total"]["temperature"] == pytest.approx(-0.05, abs=0.001)
