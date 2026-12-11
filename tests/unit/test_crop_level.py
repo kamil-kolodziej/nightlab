@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 import pytest
 
-from nightlab.tools.crop_level import LevelTool, line_angle
+from nightlab.tools.crop_level import LevelTool, canny_thresholds, line_angle
 from nightlab.tools.imageio import read_image, write_jpeg, write_tiff16
 
 HEIGHT, WIDTH = 600, 900
@@ -29,6 +29,30 @@ def horizon_scene(tilt_deg: float, span: tuple[float, float] = (0.0, 1.0)) -> An
         ground &= ~outside
     image[ground] = 60
     image += rng.normal(0, 2.0, image.shape).astype(np.float32)
+    return (np.clip(image, 1, 254) * 257).astype(np.uint16)
+
+
+def soft_horizon(tilt_deg: float, contrast: float = 14.0, base: float = 120.0) -> Any:
+    """A horizon in the haze: a small step in brightness, not a clear edge.
+
+    The fixed Canny thresholds (50 and 150) find nothing here, the way they find nothing in
+    the owner's pictures.
+    """
+    rng = np.random.default_rng(7)
+    image = np.full((HEIGHT, WIDTH, 3), base, dtype=np.float32)
+    ys, xs = np.mgrid[0:HEIGHT, 0:WIDTH].astype(np.float32)
+    border = HEIGHT / 2 + (xs - WIDTH / 2) * math.tan(math.radians(tilt_deg))
+    image[ys > border] = base - contrast
+    image += rng.normal(0, 1.5, image.shape).astype(np.float32)
+    return (np.clip(image, 1, 254) * 257).astype(np.uint16)
+
+
+def ramp_scene() -> Any:
+    """A smooth ramp from dark to bright: no boundary anywhere."""
+    rng = np.random.default_rng(11)
+    ys = np.linspace(40.0, 210.0, HEIGHT, dtype=np.float32)
+    image = np.repeat(ys[:, None, None], WIDTH, axis=1)
+    image += rng.normal(0, 1.5, image.shape).astype(np.float32)
     return (np.clip(image, 1, 254) * 257).astype(np.uint16)
 
 
@@ -144,3 +168,36 @@ def test_line_angle_is_independent_of_endpoint_order() -> None:
     assert line_angle(0, 0, 100, 5) == pytest.approx(math.degrees(math.atan2(5, 100)))
     assert line_angle(100, 0, 0, -5) == pytest.approx(line_angle(0, -5, 100, 0))
     assert -90 < line_angle(10, 10, 10, 0) <= 90
+
+
+@pytest.mark.parametrize("tilt", [3.0, -2.5])
+def test_a_soft_horizon_is_levelled(tmp_path: Path, ctx_factory: Any, tilt: float) -> None:
+    """A horizon in the haze is a small step in brightness, not an edge (#1)."""
+    source = soft_horizon(tilt)
+    result, ctx = run(tmp_path, source, ctx_factory)
+    out = read_image(result)
+    assert ctx.hints and "levelled" in ctx.hints[0]
+    assert abs(border_angle(out)) < 0.5  # the horizon is level now
+    assert out.shape[0] < HEIGHT  # the picture was turned and cropped
+
+
+def test_a_dark_horizon_is_levelled(tmp_path: Path, ctx_factory: Any) -> None:
+    """In a dark picture the fixed Canny thresholds find nothing (#1)."""
+    source = soft_horizon(2.0, contrast=30.0, base=32.0)
+    result, ctx = run(tmp_path, source, ctx_factory)
+    assert ctx.hints and "levelled" in ctx.hints[0]
+    assert abs(border_angle(read_image(result))) < 0.5
+
+
+def test_a_picture_without_a_boundary_is_not_turned(tmp_path: Path, ctx_factory: Any) -> None:
+    result, ctx = run(tmp_path, ramp_scene(), ctx_factory)
+    assert ctx.hints == ["horizon not detected"]
+    assert result.read_bytes() == (tmp_path / "in" / "H1.tif").read_bytes()
+
+
+def test_the_canny_thresholds_follow_the_brightness() -> None:
+    assert canny_thresholds(np.full((10, 10), 128, np.uint8)) == (11, 32)
+    dark = canny_thresholds(np.full((10, 10), 20, np.uint8))
+    bright = canny_thresholds(np.full((10, 10), 240, np.uint8))
+    assert dark < bright
+    assert dark[0] >= 10 and dark[1] >= 2 * dark[0]

@@ -194,13 +194,19 @@ unknown keywords in the file are not supported. A missing or invalid file is a c
 error. The file is read line by line and limited to 16 MiB. Expect about 10 s per 24 MP photo
 (numpy, in strips).
 
-`level` detects the dominant near-horizontal line (Canny and a probabilistic Hough transform
-on a reduced copy), within `max_angle` degrees (default 5) of horizontal. If the lines agree
-well enough (`min_confidence`, default 0.5, relative to the image width) it rotates by the
-median angle and crops to the largest rectangle of the original aspect ratio that has no
-empty borders. The agreeing lines must form one dominant line: parallel stripes (floorboards,
-fences) are not mistaken for a horizon. Otherwise the file is unchanged with the hint
-`horizon not detected`.
+`level` detects the dominant near-horizontal line, within `max_angle` degrees (default 5)
+of horizontal. Two ways of finding it are used: lines with Canny and a probabilistic Hough
+transform on a reduced copy, and the strongest horizontal boundary by the vertical gradient
+(the sky/land border, which is a small step in brightness in the haze and therefore no edge
+at all). When the fixed Canny thresholds find nothing, the thresholds follow the brightness
+of the picture (the median), so that a dark picture is looked at with dark thresholds. Both
+ways say how much of the width the horizon covers; the better of the two is the confidence.
+If the lines agree well enough (`min_confidence`, default 0.5, relative to the image width)
+it rotates by the median angle and crops to the largest rectangle of the original aspect
+ratio that has no empty borders. The agreeing lines must form one dominant line: parallel
+stripes (floorboards, fences) are not mistaken for a horizon. When the two ways find
+different lines, the more confident one wins; if they are equally confident the picture is
+left alone. Otherwise the file is unchanged with the hint `horizon not detected`.
 
 ### `jpeg`, `webp`, `avif`
 

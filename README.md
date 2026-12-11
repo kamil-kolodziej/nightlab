@@ -145,8 +145,6 @@ and how each tool works: [docs/tools.md](docs/tools.md).
 
 Found on a mixed test set with 0.4.1, to be improved:
 
-- `level` misses soft horizons (sea, haze): such photos stay unrotated with the hint
-  `horizon not detected`.
 - `blur` can reject photos with little fine detail (fog, intentional bokeh, a small subject
   on a plain background). Set a lower `threshold`, or restore them (see below).
 - `duplicates` ranks by sharpness of the preview, so a recompressed, smaller copy can win over

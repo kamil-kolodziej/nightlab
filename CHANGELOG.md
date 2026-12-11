@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **`level`:** a horizon in the haze is found now. The tool looks for the strongest horizontal
+  boundary by the vertical gradient (the sky/land border) and not only for edges, so a soft
+  horizon - a small step in brightness, which the fixed Canny thresholds never saw - is
+  levelled too. When the fixed Canny thresholds find nothing, the thresholds follow the
+  brightness of the picture. A picture without a single dominant boundary (parallel stripes,
+  a smooth ramp) is still left alone.
 - **`vlm_local`:** a sky edit is only applied when it is really the sky: the photo must not
   have been taken indoors (the scene description of `vlm_judge` is used when it is there) and
   the mask must reach the top of the picture and cover enough of it. A window of a room is no
