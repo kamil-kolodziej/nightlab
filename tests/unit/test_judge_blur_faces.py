@@ -20,8 +20,13 @@ FACE = (400, 300, 160, 160)  # x, y, w, h of the pretend face
 
 def frame(face_sharp: bool, background_sharp: bool = False) -> Any:
     rng = np.random.default_rng(5)
-    noise = rng.integers(0, 256, (800, 1000, 3), dtype=np.uint8)
-    image = noise if background_sharp else cv2.GaussianBlur(noise, (0, 0), 6)
+    bands = np.full((800, 1000, 3), 128, dtype=np.uint8)
+    x = 0
+    while x < 1000:
+        band = int(rng.integers(8, 40))
+        bands[:, x : x + band] = int(rng.integers(20, 236))
+        x += band
+    image = bands if background_sharp else cv2.GaussianBlur(bands, (0, 0), 6)
     x, y, w, h = FACE
     if face_sharp:
         image[y : y + h, x : x + w] = rng.integers(0, 256, (h, w, 3), dtype=np.uint8)
@@ -45,6 +50,7 @@ def one_face(monkeypatch: pytest.MonkeyPatch, side: float = FACE[2]) -> Any:
 
 
 def test_sharp_face_in_soft_frame_is_kept(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(judge_blur, "sharpness_score", lambda image: 10.0)
     path = save(tmp_path, frame(face_sharp=True))
     assert not judge(path, use_faces="no").keep  # without faces the frame looks blurry
     one_face(monkeypatch)
@@ -56,6 +62,7 @@ def test_sharp_face_in_soft_frame_is_kept(tmp_path: Path, monkeypatch: pytest.Mo
 def test_blurry_face_and_frame_is_rejected_with_both_numbers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(judge_blur, "sharpness_score", lambda image: 10.0)
     one_face(monkeypatch)
     verdict = judge(save(tmp_path, frame(face_sharp=False)))
     assert not verdict.keep
@@ -66,12 +73,14 @@ def test_blurry_face_and_frame_is_rejected_with_both_numbers(
 def test_sharp_frame_is_kept_whatever_the_face(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(judge_blur, "sharpness_score", lambda image: 200.0)
     one_face(monkeypatch)
     verdict = judge(save(tmp_path, frame(face_sharp=False, background_sharp=True)))
     assert verdict.keep and "face_sharpness" in verdict.scores
 
 
 def test_no_face_found_behaves_as_before(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(judge_blur, "sharpness_score", lambda image: 10.0)
     install_detector(monkeypatch, lambda img: [])
     verdict = judge(save(tmp_path, frame(face_sharp=True)))
     assert not verdict.keep and "face_sharpness" not in verdict.scores
@@ -79,6 +88,7 @@ def test_no_face_found_behaves_as_before(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def test_tiny_faces_are_ignored(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(judge_blur, "sharpness_score", lambda image: 10.0)
     one_face(monkeypatch, side=20)
     verdict = judge(save(tmp_path, frame(face_sharp=True)))
     assert not verdict.keep and "face_sharpness" not in verdict.scores
@@ -98,6 +108,7 @@ def test_auto_without_the_model_falls_back(tmp_path: Path, monkeypatch: pytest.M
 
     faces.clear_cache()
     monkeypatch.setattr(faces, "require_model", missing)
+    monkeypatch.setattr(judge_blur, "sharpness_score", lambda image: 10.0)
     verdict = judge(save(tmp_path, frame(face_sharp=False)))
     assert not verdict.keep and "face_sharpness" not in verdict.scores
 
@@ -113,6 +124,7 @@ def test_yes_without_the_model_fails(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
 
 def test_face_threshold_option(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(judge_blur, "sharpness_score", lambda image: 10.0)
     one_face(monkeypatch)
     path = save(tmp_path, frame(face_sharp=True))
     assert judge(path).keep

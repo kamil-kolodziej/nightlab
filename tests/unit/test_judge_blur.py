@@ -19,6 +19,29 @@ def noise_image(width: int = 1000, height: int = 800, seed: int = 0) -> Any:
     return rng.integers(0, 256, (height, width, 3), dtype=np.uint8)
 
 
+def pattern_image(width: int = 1000, height: int = 800, seed: int = 0) -> Any:
+    """A picture with structure: bands of different widths and brightness."""
+    rng = np.random.default_rng(seed)
+    image = np.full((height, width, 3), 128, dtype=np.uint8)
+    x = 0
+    while x < width:
+        band = int(rng.integers(8, 40))
+        image[:, x : x + band] = int(rng.integers(20, 236))
+        x += band
+    image[::7, :, :] = np.clip(image[::7, :, :].astype(int) // 2 + 40, 0, 255)
+    return image
+
+
+def foggy_image(width: int = 1000, height: int = 800) -> Any:
+    """A picture with a low contrast: a soft horizon in the haze."""
+    image = np.full((height, width, 3), 128, dtype=np.uint8)
+    image[:, :, 0] = 140
+    image[:, :, 2] = 120
+    image[height // 2 + 50 :, :] -= 14
+    rng = np.random.default_rng(2)
+    return np.clip(image.astype(int) + rng.normal(0, 1.0, image.shape), 0, 255).astype(np.uint8)
+
+
 def save(path: Path, bgr: Any) -> Path:
     Image.fromarray(bgr[:, :, ::-1], "RGB").save(path, format="JPEG", quality=95)
     return path
@@ -39,22 +62,40 @@ def test_declaration() -> None:
 
 
 def test_sharp_pattern_is_kept(tmp_path: Path) -> None:
-    verdict = judge_file(save(tmp_path / "sharp.jpg", noise_image()))
+    verdict = judge_file(save(tmp_path / "sharp.jpg", pattern_image()))
     assert verdict.keep and verdict.reason == ""
     assert verdict.scores["sharpness"] > 500
 
 
 def test_blurred_version_is_rejected(tmp_path: Path) -> None:
-    blurred = cv2.GaussianBlur(noise_image(), (0, 0), 6)
+    blurred = cv2.GaussianBlur(pattern_image(), (0, 0), 6)
     verdict = judge_file(save(tmp_path / "blur.jpg", blurred))
     assert not verdict.keep
     assert verdict.reason.startswith("blurry (sharpness ") and verdict.reason.endswith("< 50)")
     assert verdict.scores["sharpness"] < 50
 
 
+def test_a_picture_with_little_contrast_is_not_blurry(tmp_path: Path) -> None:
+    """A soft horizon in the haze has a low contrast, but its edge is sharp (#3)."""
+    verdict = judge_file(save(tmp_path / "fog.jpg", foggy_image()))
+    assert verdict.keep
+    assert verdict.scores["sharpness"] > 50
+
+
+def test_a_blurry_picture_with_a_lot_of_contrast_is_rejected(tmp_path: Path) -> None:
+    """A lot of contrast is not sharpness: the edges are blurred (#3)."""
+    frame = np.full((800, 1000, 3), 210, dtype=np.uint8)
+    frame[420:, :] = 30
+    cv2.circle(frame, (400, 300), 150, 40, -1)
+    frame = cv2.GaussianBlur(frame, (0, 0), 8)
+    verdict = judge_file(save(tmp_path / "blur.jpg", frame))
+    assert not verdict.keep
+    assert verdict.scores["sharpness"] < 50
+
+
 def test_shallow_depth_of_field_is_kept(tmp_path: Path) -> None:
-    frame = cv2.GaussianBlur(noise_image(), (0, 0), 6)
-    patch = noise_image(400, 400, seed=3)
+    frame = cv2.GaussianBlur(pattern_image(), (0, 0), 6)
+    patch = pattern_image(400, 400, seed=3)
     frame[200:600, 300:700] = patch  # in focus: the subject; everything else is soft
     verdict = judge_file(save(tmp_path / "bokeh.jpg", frame))
     assert verdict.keep and verdict.scores["sharpness"] > 500
@@ -67,16 +108,16 @@ def test_flat_image_scores_zero_and_is_rejected(tmp_path: Path) -> None:
     assert sharpness_score(flat) == 0.0
 
 
-def test_score_uses_the_90th_percentile_of_tiles() -> None:
+def test_score_looks_at_the_sharpest_tile() -> None:
+    """The sharpest part of the picture decides, not the average of the tiles (#3)."""
     frame = np.full((800, 800, 3), 128, dtype=np.uint8)
     rng = np.random.default_rng(1)
-    # 8 of 64 tiles (12.5 %) carry texture: the 90th percentile sees it
-    frame[0:100, 0:800] = rng.integers(0, 256, (100, 800, 3), dtype=np.uint8)
-    assert sharpness_score(frame) > 500
-    # a single textured tile (1.6 %) is not enough
-    frame = np.full((800, 800, 3), 128, dtype=np.uint8)
+    # a single sharp tile (1.6 % of the picture) is enough
     frame[0:100, 0:100] = rng.integers(0, 256, (100, 100, 3), dtype=np.uint8)
-    assert sharpness_score(frame) < 1
+    assert sharpness_score(frame) > 50
+    # a picture without any edge has nothing to say
+    frame = np.full((800, 800, 3), 128, dtype=np.uint8)
+    assert sharpness_score(frame) == 0.0
 
 
 @pytest.mark.parametrize(

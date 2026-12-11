@@ -145,8 +145,9 @@ and how each tool works: [docs/tools.md](docs/tools.md).
 
 Found on a mixed test set with 0.4.1, to be improved:
 
-- `blur` can reject photos with little fine detail (fog, intentional bokeh, a small subject
-  on a plain background). Set a lower `threshold`, or restore them (see below).
+- `blur` can still reject photos with little fine detail (fog, a small subject on a plain
+  background). The score is the sharpness of the sharpest part of the picture; set a lower
+  `threshold`, or restore them (see below).
 - `duplicates` ranks by sharpness of the preview, so a recompressed, smaller copy can win over
   the original.
 - `vlm_edit` (Qwen3-VL-8B) tends to cool photos; the white balance is measured outside the

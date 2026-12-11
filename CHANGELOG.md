@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`blur`:** the judge no longer mistakes smooth content for blur. The score was the 90th
+  percentile of the Laplacian variance over the tiles, which says how much detail a picture
+  has and not how sharp it is: a picture in the haze, a photo with an intentional bokeh and a
+  small subject on a plain background were rejected, while a blurry picture with a lot of
+  contrast was kept. The score is now the sharpness of the sharpest part of the picture (the
+  Laplacian variance of the sharpest tile, divided by the square of the contrast of that
+  tile), the noise of the sensor is filtered out first and the tiles without a real edge are
+  skipped. The numbers stay in the same range, so the thresholds (50, 80, 120) keep their
+  meaning; it is worth a look at the real photos, because the new score is a different
+  measure.
 - **`level`:** a horizon in the haze is found now. The tool looks for the strongest horizontal
   boundary by the vertical gradient (the sky/land border) and not only for edges, so a soft
   horizon - a small step in brightness, which the fixed Canny thresholds never saw - is

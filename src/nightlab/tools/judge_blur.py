@@ -12,7 +12,6 @@ from nightlab.preview import load_preview
 from nightlab.tools.base import JudgeInput, ToolContext, Verdict, check_unknown_options
 
 GRID = 8
-PERCENTILE = 90
 THRESHOLDS = {"low": 50.0, "medium": 80.0, "high": 120.0}
 #: Thresholds for the sharpness of the largest face (same strictness names).
 FACE_THRESHOLDS = {"low": 25.0, "medium": 40.0, "high": 60.0}
@@ -20,26 +19,49 @@ FACE_CROP_SIDE = 256
 #: Faces narrower than this (pixels of the preview) are too small to judge.
 MIN_FACE_SIDE = 48
 USE_FACES = ("auto", "yes", "no")
+#: The contrast the sharpness is measured against, in grey levels. The score is scaled with
+#: it, so that a sharp picture gives about the same numbers as the old measure did.
+REFERENCE_CONTRAST = 50.0
+#: A tile with less contrast than this (grey levels) says nothing about the sharpness.
+MIN_CONTRAST = 2.0
 
 
 def sharpness_score(preview: NDArray[Any]) -> float:
-    """90th percentile of the Laplacian variance over an 8x8 grid of tiles.
+    """The sharpness of the sharpest part of the picture.
 
-    With a shallow depth of field only part of the frame is sharp; the percentile finds it
-    while an out-of-focus or motion-blurred frame is soft in every tile.
+    The Laplacian variance of a tile says how much detail there is, not how sharp it is: a
+    picture with a lot of contrast has a high variance even when every edge is blurred, and
+    a picture with little detail (fog, a small subject on a plain background) has a low one
+    even when it is in focus.
+
+    The measure is the variance of the Laplacian of the sharpest tile divided by the square
+    of the contrast of that tile: it says how much of the contrast of the tile is in the
+    sharpest detail, and it does not depend on how much contrast the picture has. The score
+    is scaled with the contrast of a typical picture, so that the numbers stay in the same
+    range as before.
+
+    A tile with no real edge says nothing about the sharpness and is skipped. The picture is
+    filtered with a median filter first, so that the noise of the sensor does not count as
+    detail.
     """
     gray = cv2.cvtColor(preview, cv2.COLOR_BGR2GRAY) if preview.ndim == 3 else preview
+    if gray.dtype == np.uint8:
+        gray = cv2.medianBlur(gray, 3)
     laplacian = cv2.Laplacian(gray, cv2.CV_64F)
     height, width = laplacian.shape
     rows = np.linspace(0, height, GRID + 1, dtype=int)
     cols = np.linspace(0, width, GRID + 1, dtype=int)
-    variances = [
-        float(laplacian[rows[i] : rows[i + 1], cols[j] : cols[j + 1]].var())
-        for i in range(GRID)
-        for j in range(GRID)
-        if rows[i + 1] > rows[i] and cols[j + 1] > cols[j]
-    ]
-    return float(np.percentile(variances, PERCENTILE))
+    best = 0.0
+    for i in range(GRID):
+        for j in range(GRID):
+            if rows[i + 1] <= rows[i] or cols[j + 1] <= cols[j]:
+                continue
+            tile = laplacian[rows[i] : rows[i + 1], cols[j] : cols[j + 1]]
+            contrast = float(gray[rows[i] : rows[i + 1], cols[j] : cols[j + 1]].std())
+            if contrast < MIN_CONTRAST:
+                continue
+            best = max(best, float(tile.var()) / (contrast * contrast))
+    return best * REFERENCE_CONTRAST * REFERENCE_CONTRAST
 
 
 def face_sharpness_score(preview: NDArray[Any], face: faces.Face) -> float | None:

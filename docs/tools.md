@@ -16,11 +16,18 @@ files would end up with the same name, the job is not created.
 
 ### `blur`
 
-Scores `sharpness` and rejects photos below a threshold. The score is the 90th percentile of
-the Laplacian variance over an 8x8 grid of tiles, so a sharp subject in front of a soft
-background should count as sharp. It is measured on a preview with a long side of 1500 px,
-taken from the first source that is large enough: camera JPEG, working file, embedded RAW
-thumbnail, half-size RAW decode. Options:
+Scores `sharpness` and rejects photos below a threshold. The score is the sharpness of the
+sharpest part of the picture: the variance of the Laplacian of the sharpest tile of an 8x8
+grid, divided by the square of the contrast of that tile and scaled to a contrast of 50
+grey levels, so that the numbers stay in the same range as before. The contrast is divided
+out because the amount of detail says nothing about how sharp it is: a picture with a lot
+of contrast is not sharp when all its edges are blurred, and a picture with little contrast
+(fog, a small subject on a plain background) is not blurry when its edges are sharp. A tile
+without a real edge says nothing about the sharpness and is skipped; the picture is filtered
+with a median filter first, so that the noise of the sensor does not count as detail. The
+score is measured on a preview with a long side of 1500 px, taken from the first source that
+is large enough: camera JPEG, working file, embedded RAW thumbnail, half-size RAW decode.
+Options:
 
 - `strictness = "low" | "medium" | "high"` (default `"low"`: only obvious cases) sets the
   threshold to 50, 80 or 120;
