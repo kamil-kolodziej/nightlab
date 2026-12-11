@@ -123,6 +123,33 @@ def test_the_review_shows_the_photos_that_are_not_delivered(tmp_path: Path) -> N
     assert items[0].reason == "odd number"
 
 
+def test_a_photo_in_the_pipeline_is_shown_with_its_developed_file(tmp_path: Path) -> None:
+    from nightlab.job import open_job
+
+    output = make_job(tmp_path)
+    job = open_job(output)
+    config = load_config(job.config_path)
+    run(job, config, make_registry())
+    # A2 was delivered: take it back into the pipeline, without the link of the import
+    (job.output / "A2.JPG").unlink()
+    for step in ("export", "crop", "retouch", "style", "local"):
+        (job.step_dir(step) / "A2.JPG").unlink()
+    items = collect(open_job(output), "cull")
+    assert [item.stem for item in items] == ["A1", "A2"]
+    # the picture of a photo is the most advanced file of it, not the original
+    assert items[1].file == job.step_dir("develop") / "A2.JPG"
+    assert items[1].state == "waiting"
+
+
+def test_the_camera_jpeg_is_read_for_the_picture_of_a_raw(tmp_path: Path) -> None:
+    from nightlab.job import open_job
+
+    job = open_job(make_job(tmp_path))
+    items = collect(job, "cull")
+    assert items[0].file is not None
+    assert items[0].sources  # the files the picture is read from
+
+
 def test_the_decisions_of_the_owner_are_shown(tmp_path: Path) -> None:
     from nightlab.job import open_job
 

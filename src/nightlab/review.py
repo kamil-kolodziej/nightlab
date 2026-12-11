@@ -26,9 +26,9 @@ from nightlab.job import Job, job_lock
 from nightlab.kinds import kind_of
 from nightlab.photos import Photo, scan_folder
 from nightlab.preview import load_preview
-from nightlab.rejection import read_rejected_section
+from nightlab.rejection import REJECTED_DIR, read_rejected_section
 from nightlab.selection import KEEP, REJECT, SELECTION_FILE, Selection
-from nightlab.steps import SELECTION_STEPS
+from nightlab.steps import SELECTION_STEPS, STEP_FOLDERS
 from nightlab.tools.base import JudgeInput
 
 log = logging.getLogger(__name__)
@@ -53,6 +53,8 @@ class ReviewItem:
     scores: dict[str, float] = field(default_factory=dict)
     decision: str = ""
     file: Path | None = None
+    #: the files the picture is read from (the camera JPEG of a RAW, the developed file)
+    sources: list[Path] = field(default_factory=list)
 
 
 def selection_step(job: Job) -> str:
@@ -66,12 +68,13 @@ def selection_step(job: Job) -> str:
 def collect(job: Job, step: str) -> list[ReviewItem]:
     """The photos the owner has to decide about.
 
-    They are the photos of the step before the selection (the imported ones) that are not
-    delivered yet, plus the photos the selection step has already rejected (the owner may
-    want to keep them after all).
+    They are the photos of the job that are not delivered yet: the ones that wait in the
+    pipeline and the ones a judge has rejected. The picture of a photo is the most
+    advanced file of it (the developed one), so that the owner sees the photo as it looks
+    now and not as the camera saw it.
     """
     delivered = set(scan_folder(job.output))
-    imported = scan_folder(job.step_dir("import"))
+    photos = _photos_of(job)
     rejected = read_rejected_section(job.report_path)
     try:
         scores = _scores(job)
@@ -79,11 +82,13 @@ def collect(job: Job, step: str) -> list[ReviewItem]:
         log.warning("the scores of the report cannot be read (%s)", exc)
         scores = {}
     selection = Selection.load(job.root / SELECTION_FILE)
+    files = _files_of(job, set(photos))
     items: list[ReviewItem] = []
-    for stem, photo in sorted(imported.items()):
+    for stem, photo in sorted(photos.items()):
         if stem in delivered:
             continue
         entry = rejected.get(stem)
+        file, sources = files.get(stem, (photo.working_file, list(photo.files.values())))
         item = ReviewItem(
             stem=stem,
             state=REJECTED if entry is not None else WAITING,
@@ -91,10 +96,44 @@ def collect(job: Job, step: str) -> list[ReviewItem]:
             tool=entry.tool if entry is not None else "",
             scores=dict(scores.get(stem, {})),
             decision=selection.get(stem),
-            file=photo.working_file,
+            file=file,
+            sources=sources,
         )
         items.append(item)
     return items
+
+
+def _photos_of(job: Job) -> dict[str, Photo]:
+    """Every photo of the job, by stem (the imported ones and the ones in the pipeline)."""
+    photos = dict(scan_folder(job.step_dir("import")))
+    for name in STEP_FOLDERS.values():
+        for stem, photo in scan_folder(job.root / name).items():
+            photos.setdefault(stem, photo)
+    return photos
+
+
+def _files_of(job: Job, stems: set[str]) -> dict[str, tuple[Path, list[Path]]]:
+    """The file to show and the files to read the picture from, for every photo.
+
+    The most advanced file of the photo wins (the developed one, not the original), so
+    that the owner sees the photo as it looks now. The camera JPEG of a RAW is read for
+    the picture when it is there: it is easier and much faster than the RAW itself.
+    """
+    found: dict[str, tuple[Path, list[Path]]] = {}
+    names = list(STEP_FOLDERS.values())
+    folders = [job.root / name for name in reversed(names)]
+    folders += [job.root / name / REJECTED_DIR for name in reversed(names)]
+    for folder in folders:
+        for stem, photo in scan_folder(folder).items():
+            if stem not in stems:
+                continue
+            if stem not in found:
+                found[stem] = (photo.working_file, [])
+            sources = found[stem][1]
+            for path in photo.files.values():
+                if path not in sources:
+                    sources.append(path)
+    return found
 
 
 def _scores(job: Job) -> dict[str, dict[str, float]]:
@@ -115,22 +154,25 @@ def _scores(job: Job) -> dict[str, dict[str, float]]:
     }
 
 
-def _preview(photo: Photo, stem: str) -> NDArray[Any] | None:
+def _preview(item: ReviewItem) -> NDArray[Any] | None:
     """A small upright picture of the photo (None when it cannot be read)."""
-    path = photo.working_file
+    path = item.file
+    if path is None:
+        return None
+    sources = item.sources or [path]
     try:
         return load_preview(
             JudgeInput(
-                stem=stem,
+                stem=item.stem,
                 working_file=path,
                 kind=kind_of(path) or "",
-                source_files=[path],
+                source_files=list(sources),
                 scores={},
             ),
             max_side=PREVIEW_SIDE,
         )
     except Exception as exc:
-        log.warning("%s: no picture (%s)", stem, exc)
+        log.warning("%s: no picture (%s)", item.stem, exc)
         return None
 
 
@@ -310,12 +352,8 @@ class _State:
         with self._lock:
             if stem in self._pictures:
                 return self._pictures[stem]
-        photo = None
-        for item in self._items:
-            if item.stem == stem and item.file is not None:
-                photo = Photo(stem=stem, files={kind_of(item.file) or "jpeg": item.file})
-                break
-        image = _preview(photo, stem) if photo is not None else None
+        item = next((i for i in self._items if i.stem == stem), None)
+        image = _preview(item) if item is not None else None
         data = _jpeg(image) if image is not None else None
         with self._lock:
             self._pictures[stem] = data
