@@ -70,8 +70,20 @@ Photos without a face are kept and get no score.
 
 Frames whose perceptual hash is within `hash_distance` (default 4) of the first frame of a
 group (names in alphabetical order), whatever their capture times, form a group. The best
-frame by `rank_by` (default `["eyes_open", "sharpness"]`, like `series`) stays; the others
-are rejected as `duplicate of <best photo>`. It reports `duplicate_group` and `duplicate_size`.
+frame stays; the others are rejected as `duplicate of <best photo>`. It reports
+`duplicate_group`, `duplicate_size` and the quality of the file (`source_kind`,
+`source_pixels`, `source_size`).
+
+The **source of the photo decides first**: a RAW before a TIFF before a JPEG, a bigger
+resolution before a smaller one and a bigger file before a smaller one (at the same
+resolution a bigger file is a better compressed one). A copy of a photo otherwise looks
+sharper than the original, because the artefacts of a JPEG raise the sharpness that is
+measured on a preview, so the scores of the preview cannot decide. Only between photos of
+the same quality the ranking is lexicographic over `rank_by` (default `["eyes_open",
+"sharpness"]`, like `series`), using the scores of earlier tools; a score missing for any
+photo of the group is not used, and if nothing is left `duplicates` measures the sharpness
+itself. With `prefer_source = false` the old order is used: only the scores of the preview
+decide.
 
 ### `series`
 
@@ -89,7 +101,11 @@ photos (default 1) stay; the others are rejected with the reason
 `series: alternative to <best photo>`. The ranking is lexicographic over `rank_by`
 (default `["eyes_open", "sharpness"]`) using the scores of earlier tools; a score missing
 for any photo of the moment is not used, and if nothing is left `series` measures the
-sharpness itself. It reports `series_id` and `series_size` for photos in a series.
+sharpness itself. The kind and the resolution of the file decide before the scores (a RAW
+before a JPEG, a bigger picture before a smaller one); the size of the file is not compared
+here, because the shots of a moment are different pictures and their size says more about
+the content than about the quality. With `prefer_source = false` only the scores decide. It
+reports `series_id` and `series_size` for photos in a series.
 
 If `exiftool` is installed, burst information of the camera is used as well
 (`use_exiftool = "auto"`, the default; `"no"` never runs it): shots with the same burst

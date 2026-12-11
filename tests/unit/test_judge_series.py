@@ -201,6 +201,19 @@ def test_rank_by_is_lexicographic(tmp_path: Path) -> None:
     assert kept(run(photos, {"rank_by": ["sharpness", "eyes_open"]})) == ["S0"]
 
 
+def test_the_source_of_the_photo_decides_before_the_scores(tmp_path: Path) -> None:
+    """The better file wins even when the scores of the preview say the opposite (#5)."""
+    base = scene("A")
+    photos = [
+        shot(
+            write(tmp_path / "T1.jpg", cv2.resize(base, (600, 450)), sub="00"),
+            {"eyes_open": 1.0},
+        ),
+        shot(write(tmp_path / "T2.jpg", base, sub="20"), {"eyes_open": 0.0}),
+    ]
+    assert kept(run(photos)) == ["T2"]
+
+
 def test_keys_missing_for_some_photos_are_ignored(tmp_path: Path) -> None:
     photos = [
         shot(
@@ -308,6 +321,7 @@ def test_empty_batch_and_single_photo(tmp_path: Path) -> None:
         ({"rank_by": []}, "rank_by"),
         ({"rank_by": "sharpness"}, "rank_by"),
         ({"rank_by": ["ok", 3]}, "rank_by"),
+        ({"prefer_source": "yes"}, "prefer_source"),
     ],
 )
 def test_option_validation(options: dict[str, Any], fragment: str) -> None:
@@ -319,6 +333,7 @@ def test_valid_options() -> None:
     options = {"moment_seconds": 1, "split_hash_distance": 0, "keep": 3, "rank_by": ["sharpness"]}
     assert SeriesJudge().validate_options(options) == []
     assert SeriesJudge().validate_options({}) == []
+    assert SeriesJudge().validate_options({"prefer_source": False}) == []
 
 
 class FakeHash:

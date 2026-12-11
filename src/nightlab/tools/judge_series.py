@@ -19,6 +19,7 @@ from nightlab.tools.base import (
 )
 from nightlab.tools.exif import BurstInfo, burst_info, read_burst_info, read_capture_timestamp
 from nightlab.tools.judge_blur import sharpness_score
+from nightlab.tools.source_quality import SourceQuality, rank_key, source_quality
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +34,9 @@ _RENAMED_OPTIONS = {
     "hash_distance": "split_hash_distance",
 }
 DEFAULT_RANK_BY = ("eyes_open", "sharpness")
+#: Compare the source of the photos before the scores of the preview: the artefacts of a
+#: JPEG make a copy look sharper than the original (#5).
+PREFER_SOURCE = True
 
 
 @dataclass
@@ -43,6 +47,7 @@ class SeriesShot:
     scores: dict[str, float] = field(default_factory=dict)
     hints: list[str] = field(default_factory=list)
     burst: BurstInfo | None = None
+    quality: SourceQuality = field(default_factory=SourceQuality)
 
 
 def _is_number(value: object) -> bool:
@@ -73,6 +78,7 @@ class SeriesJudge:
             "rank_by",
             "max_span_seconds",
             "use_exiftool",
+            "prefer_source",
         }
         errors = [
             f"option {old!r} was renamed to {new!r}"
@@ -103,6 +109,9 @@ class SeriesJudge:
             or not all(isinstance(key, str) and key for key in rank_by)
         ):
             errors.append(f"rank_by must be a non-empty list of score names (got {rank_by!r})")
+        prefer_source = options.get("prefer_source", PREFER_SOURCE)
+        if not isinstance(prefer_source, bool):
+            errors.append(f"prefer_source must be true or false (got {prefer_source!r})")
         return errors
 
     def judge_group(self, photos: Sequence[JudgeInput], ctx: ToolContext) -> Mapping[str, Verdict]:
@@ -134,7 +143,7 @@ class SeriesJudge:
     def _describe(photo: JudgeInput) -> SeriesShot:
         """Capture time and perceptual hash of a photo (photos without a time stay alone)."""
         sources = _sources(photo)
-        shot = SeriesShot(photo, None, scores=dict(photo.scores))
+        shot = SeriesShot(photo, None, scores=dict(photo.scores), quality=source_quality(photo))
         try:
             shot.time = read_capture_timestamp(sources)
         except Exception as exc:  # a broken file must not fail the whole group
@@ -167,13 +176,21 @@ class SeriesJudge:
             keys = ["sharpness"]
             for member in members:
                 member.scores["sharpness"] = _own_sharpness(member.photo)
+        prefer_source = bool(ctx.options.get("prefer_source", PREFER_SOURCE))
         ranked = sorted(
             members,
-            key=lambda m: (tuple(-m.scores[k] for k in keys), m.time or 0.0, m.photo.stem),
+            key=lambda m: (
+                # the shots of a moment are different pictures: the size of the file says
+                # more about the content than about the quality, so it is not compared
+                rank_key(m.quality, m.scores, keys, prefer_source, compare_size=False),
+                m.time or 0.0,
+                m.photo.stem,
+            ),
         )
         best = ranked[0].photo.stem
         for position, member in enumerate(ranked):
             scores = {"series_id": float(series_id), "series_size": float(len(members))}
+            scores.update(member.quality.scores())
             if computed:
                 scores["sharpness"] = member.scores["sharpness"]
             hints = tuple(member.hints)

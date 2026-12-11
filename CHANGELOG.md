@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`duplicates`:** the better copy of a photo is kept now. The copies were ranked only by
+  the scores measured on a preview (`eyes_open`, `sharpness`), and the artefacts of a JPEG
+  raise that sharpness, so a smaller copy (75 % of the size, JPEG q80) could beat the
+  original. The source of the photo decides first: a RAW before a TIFF before a JPEG, a
+  bigger resolution before a smaller one and a bigger file before a smaller one (at the same
+  resolution a bigger file is a better compressed one). The scores of the preview decide
+  between photos of the same quality. The new option `prefer_source = false` keeps the old
+  order (only the scores of the preview). The `series` judge compares the kind and the
+  resolution of the file the same way, but not the size: the shots of a moment are different
+  pictures.
 - **`blur`:** a photo that is too dark to judge is no longer rejected as blurry: it is
   underexposed, not out of focus, and the `exposure` judge gives the true reason. The limit
   is the new option `min_luma` (default 8, the same limit the `exposure` judge uses).
