@@ -233,7 +233,9 @@ def test_real_lensfun_database_with_common_gear(monkeypatch: pytest.MonkeyPatch)
     """Guards against API drift in lensfunpy: a Canon body and a Canon zoom of the bundled DB."""
     import fractions
 
-    import lensfunpy
+    # the test needs the real library; on a machine where it cannot be loaded (a missing
+    # system library, for example) the test is skipped instead of failing
+    lensfunpy = pytest.importorskip("lensfunpy", exc_type=ImportError)
 
     lens.clear_database()
     monkeypatch.setattr(lens, "_lensfun", lambda: lensfunpy)
