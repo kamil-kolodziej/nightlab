@@ -41,6 +41,9 @@ Options:
   `"auto"` mode without the model a single hint tells you how to download it;
 - `face_threshold = <number>`: the limit for `face_sharpness`; the default follows the
   strictness (25, 40 or 60).
+- `min_luma = <number>` (default 8): a photo with a lower mean brightness is too dark to
+  judge the sharpness - it is underexposed, not out of focus - and is not rejected as
+  blurry. The `exposure` judge gives the true reason for such a photo.
 
 ### `exposure`
 

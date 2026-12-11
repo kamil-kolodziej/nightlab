@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`blur`:** a photo that is too dark to judge is no longer rejected as blurry: it is
+  underexposed, not out of focus, and the `exposure` judge gives the true reason. The limit
+  is the new option `min_luma` (default 8, the same limit the `exposure` judge uses).
 - **`blur`:** the judge no longer mistakes smooth content for blur. The score was the 90th
   percentile of the Laplacian variance over the tiles, which says how much detail a picture
   has and not how sharp it is: a picture in the haze, a photo with an intentional bokeh and a

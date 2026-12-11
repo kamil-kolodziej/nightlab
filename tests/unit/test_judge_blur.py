@@ -108,6 +108,25 @@ def test_flat_image_scores_zero_and_is_rejected(tmp_path: Path) -> None:
     assert sharpness_score(flat) == 0.0
 
 
+def test_a_photo_too_dark_to_judge_is_not_called_blurry(tmp_path: Path) -> None:
+    """A dark photo is underexposed, not out of focus: the `exposure` judge says so (#4)."""
+    frame = np.full((800, 1000, 3), 4, dtype=np.uint8)
+    frame[::3, :, :] = 7
+    verdict = judge_file(save(tmp_path / "dark.jpg", frame))
+    assert verdict.keep
+    assert verdict.scores["sharpness"] < 50
+    assert any("too dark" in hint for hint in verdict.hints)
+
+
+def test_the_darkness_limit_is_an_option(tmp_path: Path) -> None:
+    frame = np.full((800, 1000, 3), 20, dtype=np.uint8)
+    frame[::3, :, :] = 26
+    path = save(tmp_path / "dark.jpg", frame)
+    assert not judge_file(path).keep  # dark, but bright enough to judge
+    verdict = judge_file(path, {"min_luma": 30})
+    assert verdict.keep and any("too dark" in hint for hint in verdict.hints)
+
+
 def test_score_looks_at_the_sharpest_tile() -> None:
     """The sharpest part of the picture decides, not the average of the tiles (#3)."""
     frame = np.full((800, 800, 3), 128, dtype=np.uint8)
@@ -170,6 +189,9 @@ def test_reason_format(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         ({"threshold": True}, "threshold"),
         ({"threshold": 0}, "threshold"),
         ({"threshold": -5.0}, "threshold"),
+        ({"min_luma": -1}, "min_luma"),
+        ({"min_luma": 300}, "min_luma"),
+        ({"min_luma": True}, "min_luma"),
     ],
 )
 def test_option_validation(options: dict[str, Any], fragment: str) -> None:
@@ -181,3 +203,4 @@ def test_valid_options() -> None:
     judge = BlurJudge()
     assert judge.validate_options({}) == []
     assert judge.validate_options({"strictness": "high", "threshold": 75}) == []
+    assert judge.validate_options({"min_luma": 12}) == []

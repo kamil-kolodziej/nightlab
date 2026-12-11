@@ -24,6 +24,15 @@ USE_FACES = ("auto", "yes", "no")
 REFERENCE_CONTRAST = 50.0
 #: A tile with less contrast than this (grey levels) says nothing about the sharpness.
 MIN_CONTRAST = 2.0
+#: A picture darker than this (mean luma) is too dark to judge the sharpness: it is
+#: underexposed, not out of focus. The `exposure` judge gives the true reason (#4).
+MIN_LUMA = 8.0
+
+
+def mean_luma(preview: NDArray[Any]) -> float:
+    """The mean brightness of the preview (0-255)."""
+    gray = cv2.cvtColor(preview, cv2.COLOR_BGR2GRAY) if preview.ndim == 3 else preview
+    return float(gray.mean())
 
 
 def sharpness_score(preview: NDArray[Any]) -> float:
@@ -98,6 +107,9 @@ class BlurJudge:
 
     If a face is found (`use_faces`), the photo is also kept when the largest face is sharp
     enough (`face_sharpness`): a portrait with a soft background is not blurry.
+
+    A photo that is too dark to judge (`min_luma`) is never rejected as blurry: it is
+    underexposed, not out of focus, and the `exposure` judge says so.
     """
 
     name = "blur"
@@ -107,7 +119,7 @@ class BlurJudge:
 
     def validate_options(self, options: dict[str, Any]) -> list[str]:
         errors = check_unknown_options(
-            options, {"strictness", "threshold", "use_faces", "face_threshold"}
+            options, {"strictness", "threshold", "use_faces", "face_threshold", "min_luma"}
         )
         strictness = options.get("strictness", "low")
         if strictness not in THRESHOLDS:
@@ -117,6 +129,14 @@ class BlurJudge:
                 value = options[key]
                 if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
                     errors.append(f"{key} must be a positive number (got {value!r})")
+        if "min_luma" in options:
+            value = options["min_luma"]
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int | float)
+                or not 0 <= value < 255
+            ):
+                errors.append(f"min_luma must be a number from 0 to 255 (got {value!r})")
         if options.get("use_faces", "auto") not in USE_FACES:
             errors.append(f"use_faces must be one of {', '.join(USE_FACES)}")
         return errors
@@ -128,6 +148,7 @@ class BlurJudge:
         strictness = ctx.options.get("strictness", "low")
         threshold = float(ctx.options.get("threshold", THRESHOLDS[strictness]))
         face_threshold = float(ctx.options.get("face_threshold", FACE_THRESHOLDS[strictness]))
+        min_luma = float(ctx.options.get("min_luma", MIN_LUMA))
         preview = load_preview(photo)
         sharpness = sharpness_score(preview)
         scores = {"sharpness": sharpness}
@@ -145,6 +166,13 @@ class BlurJudge:
             scores["face_sharpness"] = face_sharpness
         if sharpness >= threshold or (face_sharpness or 0.0) >= face_threshold:
             return Verdict(keep=True, scores=scores, hints=hints)
+        if mean_luma(preview) < min_luma:
+            # too dark to judge: the noise is stronger than the detail (#4)
+            return Verdict(
+                keep=True,
+                scores=scores,
+                hints=[*hints, "too dark to judge the sharpness"],
+            )
         reason = f"blurry (sharpness {sharpness:.0f} < {threshold:g}"
         if face_sharpness is not None:
             reason += f", face sharpness {face_sharpness:.0f} < {face_threshold:g}"
