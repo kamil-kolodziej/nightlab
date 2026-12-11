@@ -129,6 +129,27 @@ report says what really happened: `lens_correction` is `true` only when a profil
 (then `lens_profile` names it), otherwise it is `false` and `lens_correction_reason` says
 why nothing was corrected.
 
+When the lens of the photo is not in the database, nightlab looks for it in two more ways:
+
+- the profile of the same lens without the version at the end of its name (`E PZ 16-50mm
+  F3.5-5.6 OSS II` -> `E PZ 16-50mm F3.5-5.6 OSS`). The optics of the two versions are not
+  the same, so the correction is an approximation: the report then says
+  `lens_profile_approximate: true` and the hint names the close model that was used;
+- the profile named in the configuration (`lens_profiles`), a table of the lens name (as the
+  EXIF data writes it) and the profile to use for it:
+
+  ```toml
+  [options.basic]
+  lens_profiles = { "E PZ 16-50mm F3.5-5.6 OSS II" = "Sony E PZ 16-50mm F3.5-5.6 OSS" }
+  ```
+
+  This is the place for your own profile (a profile you added to the lensfun database).
+  The exact profile of the EXIF name wins over the configured one, and the configured one
+  wins over the close model.
+
+If none of the three finds a profile, the hint says what to do: a newer lensfun database
+may have the lens (`lensfun-update-data`), or a profile can be named in `lens_profiles`.
+
 `vignetting` (a number from 0 to 1, default `0.5`) sets the strength of the vignetting
 correction: each pixel is multiplied by `1 + vignetting * (gain - 1)`, where `gain` is the
 full lensfun correction. `0` leaves the vignetting alone and `1` applies the full

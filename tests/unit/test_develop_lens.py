@@ -35,6 +35,18 @@ def develop(raw: Path, source: Path, tmp_path: Path, ctx_factory: Any, **options
     return read_image(out).astype(np.float32) / 65535, ctx
 
 
+def with_lens(source: Path, lens: str) -> Path:
+    """A copy of the source JPEG whose EXIF names another lens."""
+    from PIL import ExifTags, Image
+
+    copy = source.with_name(f"{source.stem}-{lens.replace(' ', '_')}.jpg")
+    with Image.open(source) as img:
+        exif = img.getexif()
+        exif.get_ifd(ExifTags.IFD.Exif)[ExifTags.Base.LensModel] = lens
+        img.save(copy, exif=exif)
+    return copy
+
+
 def test_option_off_never_touches_lensfun(
     setup: tuple[Path, Path], tmp_path: Path, ctx_factory: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -100,6 +112,42 @@ def test_option_validation() -> None:
     assert tool.validate_options({"lens_correction": "yes"})
 
 
+def test_the_lens_profiles_option_is_a_table_of_names() -> None:
+    tool = BasicDevelop()
+    good = {"E PZ 16-50mm F3.5-5.6 OSS II": "Sony E PZ 16-50mm F3.5-5.6 OSS"}
+    assert tool.validate_options({"lens_profiles": good}) == []
+    for bad in ({}, {"lens": 1}, {"lens": ""}, {"": "profile"}, [], "profile", 5):
+        assert tool.validate_options({"lens_profiles": bad}), bad
+
+
+def test_the_profile_named_in_the_configuration_is_used(
+    setup: tuple[Path, Path], tmp_path: Path, ctx_factory: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = install_lensfun(monkeypatch, lenses=("Other Lens 35mm",))
+    database.cameras = ("TC-1",)
+    _, ctx = develop(
+        *setup,
+        tmp_path,
+        ctx_factory,
+        lens_profiles={"Test Lens 50mm": "Other Lens 35mm"},
+    )
+    assert ctx.applied["lens_profile"] == "Other Lens 35mm"
+    assert "lens_profile_approximate" not in ctx.applied
+
+
+def test_the_report_says_that_the_profile_of_a_close_model_was_used(
+    setup: tuple[Path, Path], tmp_path: Path, ctx_factory: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The II of a lens that is only in the database as I: the report has to say so (#2)."""
+    raw, source = setup
+    database = install_lensfun(monkeypatch, lenses=("Test Lens 50mm",))
+    database.cameras = ("TC-1",)
+    _, ctx = develop(raw, with_lens(source, "Test Lens 50mm II"), tmp_path, ctx_factory)
+    assert ctx.applied["lens_profile"] == "Test Lens 50mm"
+    assert ctx.applied["lens_profile_approximate"] is True
+    assert ctx.hints and "close model" in ctx.hints[0]
+
+
 def test_requirements_follow_the_option() -> None:
     tool = BasicDevelop()
     assert tool.requirements_for({}) == {"packages": ("lensfunpy",)}
@@ -120,9 +168,9 @@ def test_vignetting_option_reaches_the_correction(
     seen: list[float] = []
     original = develop_basic.apply_lens_correction
 
-    def spy(image: Any, meta: Any, vignetting: float = 1.0) -> Any:
+    def spy(image: Any, meta: Any, vignetting: float = 1.0, overrides: Any = None) -> Any:
         seen.append(vignetting)
-        return original(image, meta, vignetting=vignetting)
+        return original(image, meta, vignetting=vignetting, overrides=overrides)
 
     monkeypatch.setattr(develop_basic, "apply_lens_correction", spy)
     database = install_lensfun(monkeypatch, lenses=("Test Lens 50mm",))

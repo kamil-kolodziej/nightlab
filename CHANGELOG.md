@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`basic`:** a lens that is not in the lensfun database is now looked up in two more
+  ways. The profile of the same lens without the version at the end of its name (`... OSS
+  II` -> `... OSS`) is used as an approximation (the report says
+  `lens_profile_approximate: true`), and a profile can be named in the configuration
+  (`[options.basic] lens_profiles = { "<lens of the EXIF data>" = "<profile>" }`) - the
+  place for a profile of your own. When nothing is found, the hint says what to do: a
+  newer lensfun database (`lensfun-update-data`) or a named profile.
+
 - **Files:** every file nightlab writes is read back right after writing it. A file that
   cannot be decoded (a broken strip, a half written file) is written again, up to three
   times, and the tool that wrote it is run once more; a file that stays broken fails its

@@ -83,7 +83,9 @@ def test_unknown_lens_leaves_the_image_and_gives_a_hint(monkeypatch: pytest.Monk
     image = grid()
     result = lens.apply_lens_correction(image, sample_meta(lens_model="Mystery Prime 85mm"))
     assert result.image is image
-    assert result.hint == "lens not in lensfun database: Mystery Prime 85mm"
+    assert result.hint is not None
+    assert result.hint.startswith("lens not in lensfun database: Mystery Prime 85mm")
+    assert "lensfun-update-data" in result.hint and "lens_profiles" in result.hint
     assert result.profile is None
 
 
@@ -98,6 +100,82 @@ def test_unknown_camera_gives_a_hint(monkeypatch: pytest.MonkeyPatch) -> None:
     install_lensfun(monkeypatch)
     result = lens.apply_lens_correction(grid(), sample_meta(model="ZZ-9"))
     assert result.hint == "camera not in lensfun database: EXAMPLE ZZ-9"
+
+
+# ------------------------------------------------------- a lens that is not in the database
+def test_a_lens_of_a_newer_version_uses_the_profile_of_the_older_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The II of a lens that is only in the database as I is corrected with the profile of I."""
+    install_lensfun(monkeypatch, lenses=("E PZ 16-50mm F3.5-5.6 OSS",))
+    result = lens.apply_lens_correction(
+        grid(), sample_meta(lens_model="E PZ 16-50mm F3.5-5.6 OSS II")
+    )
+    assert result.profile == "E PZ 16-50mm F3.5-5.6 OSS"
+    assert result.approximate
+    assert result.hint is not None and "close model" in result.hint
+
+
+def test_the_profile_of_a_close_model_is_not_used_when_the_lens_is_known(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_lensfun(
+        monkeypatch, lenses=("E PZ 16-50mm F3.5-5.6 OSS", "E PZ 16-50mm F3.5-5.6 OSS II")
+    )
+    result = lens.apply_lens_correction(
+        grid(), sample_meta(lens_model="E PZ 16-50mm F3.5-5.6 OSS II")
+    )
+    assert result.profile == "E PZ 16-50mm F3.5-5.6 OSS II"
+    assert not result.approximate and result.hint is None
+
+
+def test_the_configuration_can_name_the_profile_of_a_lens(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_lensfun(monkeypatch, lenses=("Example Zoom 18-55mm",))
+    overrides = {"e pz 16-50mm f3.5-5.6 oss ii": "Example Zoom 18-55mm"}
+    result = lens.apply_lens_correction(
+        grid(),
+        sample_meta(lens_model="E PZ 16-50mm F3.5-5.6 OSS II"),
+        overrides=overrides,
+    )
+    assert result.profile == "Example Zoom 18-55mm"
+    assert not result.approximate
+    assert result.hint is not None and "named in the configuration" in result.hint
+
+
+def test_a_profile_of_the_configuration_that_is_not_in_the_database_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_lensfun(monkeypatch, lenses=("Example Zoom 18-55mm",))
+    overrides = {"E PZ 16-50mm F3.5-5.6 OSS II": "No Such Profile"}
+    result = lens.apply_lens_correction(
+        grid(),
+        sample_meta(lens_model="E PZ 16-50mm F3.5-5.6 OSS II"),
+        overrides=overrides,
+    )
+    assert result.profile is None
+    assert result.hint is not None and "No Such Profile" in result.hint
+
+
+def test_a_lens_without_a_version_is_not_looked_up_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    database = install_lensfun(monkeypatch)
+    lens.apply_lens_correction(grid(), sample_meta(lens_model="Mystery Prime 85mm"))
+    assert database.lens_queries == [("Mystery Prime 85mm", False)]
+
+
+def test_the_maker_in_front_of_the_name_is_used_as_the_maker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A profile named in the configuration may carry the maker in front of its name."""
+    install_lensfun(monkeypatch, lenses=("E PZ 16-50mm F3.5-5.6 OSS",))
+    overrides = {"E PZ 16-50mm F3.5-5.6 OSS II": "Sony E PZ 16-50mm F3.5-5.6 OSS"}
+    result = lens.apply_lens_correction(
+        grid(),
+        sample_meta(lens_model="E PZ 16-50mm F3.5-5.6 OSS II"),
+        overrides=overrides,
+    )
+    assert result.profile == "E PZ 16-50mm F3.5-5.6 OSS"
 
 
 def test_camera_model_with_a_suffix_finds_the_base_model(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -175,7 +253,8 @@ def test_real_lensfun_database_with_common_gear(monkeypatch: pytest.MonkeyPatch)
         image,
         sample_meta(make="Canon", model="Canon EOS 5D Mark III", lens_model="No Such Lens 1mm"),
     )
-    assert unknown.hint == "lens not in lensfun database: No Such Lens 1mm"
+    assert unknown.hint is not None
+    assert unknown.hint.startswith("lens not in lensfun database: No Such Lens 1mm")
     lens.clear_database()
 
 

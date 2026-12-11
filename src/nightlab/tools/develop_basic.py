@@ -243,10 +243,22 @@ class BasicDevelop:
     def validate_options(self, options: dict[str, Any]) -> list[str]:
         errors = check_unknown_options(
             options,
-            {"target_key", "lens_correction", "vignetting", "denoise", "denoise_strength"},
+            {
+                "target_key",
+                "lens_correction",
+                "lens_profiles",
+                "vignetting",
+                "denoise",
+                "denoise_strength",
+            },
         )
         if "lens_correction" in options and not isinstance(options["lens_correction"], bool):
             errors.append("lens_correction must be true or false")
+        if "lens_profiles" in options and not _lens_profiles_ok(options["lens_profiles"]):
+            errors.append(
+                "lens_profiles must be a table of lens names and profile names, "
+                'for example { "E PZ 16-50mm F3.5-5.6 OSS II" = "Sony E PZ 16-50mm OSS" }'
+            )
         if "vignetting" in options:
             amount = options["vignetting"]
             if (
@@ -321,7 +333,10 @@ class BasicDevelop:
         lens = bool(ctx.options.get("lens_correction", True))
         if lens:
             corrected = apply_lens_correction(
-                lin, meta, vignetting=float(ctx.options.get("vignetting", DEFAULT_VIGNETTING))
+                lin,
+                meta,
+                vignetting=float(ctx.options.get("vignetting", DEFAULT_VIGNETTING)),
+                overrides=ctx.options.get("lens_profiles") or {},
             )
             if corrected.hint:
                 ctx.add_hint(corrected.hint)
@@ -330,6 +345,8 @@ class BasicDevelop:
             applied["lens_correction"] = corrected.profile is not None
             if corrected.profile:
                 applied["lens_profile"] = corrected.profile
+                if corrected.approximate:
+                    applied["lens_profile_approximate"] = True
             else:
                 applied["lens_correction_reason"] = corrected.hint or "no lens profile was used"
         else:
@@ -391,3 +408,13 @@ def _strength_ok(value: Any) -> bool:
             for key, number in value.items()
         )
     return unit(value)
+
+
+def _lens_profiles_ok(value: Any) -> bool:
+    """Is `value` a table of lens names and profile names?"""
+    if not isinstance(value, dict) or not value:
+        return False
+    return all(
+        isinstance(name, str) and name.strip() and isinstance(profile, str) and profile.strip()
+        for name, profile in value.items()
+    )

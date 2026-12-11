@@ -6,6 +6,8 @@ memory use). The lens is looked up from the EXIF make, model and lens model.
 """
 
 import logging
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -25,6 +27,9 @@ MAX_SUFFIX = 2
 
 F32 = NDArray[Any]
 
+#: A version at the end of the name of a lens ("... F3.5-5.6 OSS II", "... GM Mk II").
+_VERSION_SUFFIX = re.compile(r"\s+(?:Mk\s+)?(?:II|III|IV|V|VI|VII|VIII|IX|X)$")
+
 _DATABASE: Any = None
 _DATABASE_ERROR: Exception | None = None
 
@@ -37,6 +42,8 @@ class LensResult:
     hint: str | None = None
     #: The name of the lens profile that was used; None when nothing was corrected.
     profile: str | None = None
+    #: True when the profile is not the one of the lens of the EXIF data (a close model).
+    approximate: bool = False
 
 
 def _lensfun() -> Any:
@@ -67,12 +74,23 @@ def _database() -> Any:
     return _DATABASE
 
 
-def apply_lens_correction(image: F32, meta: Metadata, vignetting: float = 1.0) -> LensResult:
+def apply_lens_correction(
+    image: F32,
+    meta: Metadata,
+    vignetting: float = 1.0,
+    overrides: Mapping[str, str] | None = None,
+) -> LensResult:
     """Correct `image` (linear float32 BGR) for the lens named in `meta`.
 
     The input array is never modified. Without a usable lens profile the same array is
     returned together with a hint. `vignetting` (0 to 1) scales the vignetting correction:
     the gain is blended linearly, `original * (1 + vignetting * (gain - 1))`.
+
+    `overrides` maps the name of a lens to the name of the profile to use for it, for the
+    lenses that are not in the database. When the lens of the EXIF data is not in the
+    database either, the profile of the same lens without the version at the end of its
+    name is used (`... OSS II` -> `... OSS`); that correction is an approximation, because
+    the optics of the two versions are not the same.
     """
     if not meta.lens_model:
         return LensResult(image, "lens correction skipped: the lens is not named in the EXIF data")
@@ -88,9 +106,46 @@ def apply_lens_correction(image: F32, meta: Metadata, vignetting: float = 1.0) -
     camera = _find_camera(database, meta.make or "", meta.model or "")
     if camera is None:
         return LensResult(image, f"camera not in lensfun database: {meta.make} {meta.model}")
-    profiles = database.find_lenses(camera, None, meta.lens_model)
+    profiles: list[Any] = database.find_lenses(camera, None, meta.lens_model)
+    approximate = False
+    notes: list[str] = []
     if not profiles:
-        return LensResult(image, f"lens not in lensfun database: {meta.lens_model}")
+        # the profile named in the configuration wins over a close model
+        wanted = _override(overrides, meta.lens_model)
+        if wanted:
+            profiles = _find_lenses(database, camera, wanted)
+            if profiles:
+                notes.append(
+                    f"the profile {wanted!r} named in the configuration was used "
+                    f"for the lens {meta.lens_model}"
+                )
+            else:
+                notes.append(
+                    f"the profile {wanted!r} named in the configuration for the lens "
+                    f"{meta.lens_model} is not in the lensfun database"
+                )
+    if not profiles:
+        # a lens of a newer version: the profile of the older one is close enough
+        base = _without_version(meta.lens_model)
+        if base and base != meta.lens_model:
+            found: list[Any] = database.find_lenses(camera, None, base)
+            profiles = found
+            approximate = bool(profiles)
+            if profiles:
+                notes.append(
+                    f"the lens {meta.lens_model} is not in the lensfun database; the profile "
+                    f"of the close model {base} was used (the optics may differ)"
+                )
+    if not profiles:
+        return LensResult(
+            image,
+            "; ".join(notes)
+            or (
+                f"lens not in lensfun database: {meta.lens_model} "
+                "(a newer lensfun database may have it: `lensfun-update-data`; a profile can "
+                "also be named in the configuration: [options.basic] lens_profiles)"
+            ),
+        )
 
     height, width = image.shape[:2]
     aperture = float(meta.f_number) if meta.f_number else DEFAULT_APERTURE
@@ -105,9 +160,48 @@ def apply_lens_correction(image: F32, meta: Metadata, vignetting: float = 1.0) -
     geometry = _remap(work, modifier, width, height)
     if geometry is None:
         if not vignetted:
-            return LensResult(image, f"no lens calibration data for {meta.lens_model}")
-        return LensResult(work, profile=profile)
-    return LensResult(geometry, profile=profile)
+            return LensResult(
+                image,
+                "; ".join(notes) or f"no lens calibration data for {meta.lens_model}",
+            )
+        return LensResult(
+            work, profile=profile, approximate=approximate, hint="; ".join(notes) or None
+        )
+    return LensResult(
+        geometry, profile=profile, approximate=approximate, hint="; ".join(notes) or None
+    )
+
+
+def _override(overrides: Mapping[str, str] | None, lens_model: str) -> str | None:
+    """The profile named in the configuration for this lens, if there is one."""
+    if not overrides:
+        return None
+    wanted = lens_model.strip().casefold()
+    for name, profile in overrides.items():
+        if str(name).strip().casefold() == wanted:
+            return str(profile)
+    return None
+
+
+def _without_version(lens_model: str) -> str:
+    """The name of the lens without the version at the end (`... OSS II` -> `... OSS`)."""
+    return _VERSION_SUFFIX.sub("", lens_model.strip())
+
+
+def _find_lenses(database: Any, camera: Any, name: str) -> list[Any]:
+    """The profiles of the database for a name given in the configuration.
+
+    The name may be the name of the lens with the maker in front ("Sony E PZ 16-50mm ..."):
+    then the maker is tried as well.
+    """
+    profiles: list[Any] = database.find_lenses(camera, None, name)
+    if profiles:
+        return profiles
+    maker, _, model = name.strip().partition(" ")
+    if maker and model:
+        found: list[Any] = database.find_lenses(camera, maker, model)
+        return found
+    return []
 
 
 def _profile_name(profile: Any) -> str:
