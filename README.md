@@ -225,9 +225,12 @@ preview_side = 1280            # long side of the previews sent to the model
   the `vlm problems` list on the console, the `vlm` column of the summary and
   `last_run.vlm` in the report. `last_run.applied` lists the parameters actually applied,
   with the model's reasons.
+- **Language:** every prompt asks for English. A model that slips into another language (a
+  Chinese word in a rationale) is cleaned up: the characters that are not English are
+  removed and the change is shown as a `foreign_text` problem in the report.
 - **Cache:** valid answers are stored in `OUT/.nightlab/vlm-cache/`, so a re-run never asks
-  again. Prompts are versioned and the version is part of the cache key: `vlm_judge` (1),
-  `vlm_series` (2), `vlm_edit` (4), `vlm_local` (3), `vlm_crop` (2).
+  again. Prompts are versioned and the version is part of the cache key: `vlm_judge` (2),
+  `vlm_series` (3), `vlm_edit` (5), `vlm_local` (4), `vlm_crop` (3).
 - **Skin guard:** `vlm_edit`, `vlm_local` (and `adjust` with `skin_guard = true`) measure the
   skin colour of every face before and after the edit and scale the colour edits back if
   skin would turn orange or leave the natural range. It needs the `yunet` model.

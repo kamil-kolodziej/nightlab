@@ -32,6 +32,7 @@ from nightlab.vlm.server import (
     external_server,
 )
 from nightlab.vlm.settings import VLM_MODELS, VlmSettings
+from nightlab.vlm.text import clean_answer, clean_text
 
 log = logging.getLogger(__name__)
 
@@ -174,7 +175,7 @@ class VlmRuntime:
         cached = self._cache_get(key, request)
         if cached is not None:
             self.report.cache_hits += 1
-            return cached
+            return self._cleaned(cached, request, attempt=1)
         transport = self._ensure_started()
         payload = self._payload(request)
         failures = 0
@@ -197,6 +198,7 @@ class VlmRuntime:
                 answer, kind, detail = self._interpret(reply, request)
             if answer is not None:
                 self._dead_questions = 0
+                answer = self._cleaned(answer, request, attempt)
                 self._cache_put(key, answer)
                 return answer
             last = attempt == MAX_ATTEMPTS
@@ -294,6 +296,26 @@ class VlmRuntime:
         if not isinstance(value, dict):
             return None, STRUCTURE, "the answer is not a JSON object"
         return value, "", ""
+
+    def _cleaned(self, answer: dict[str, Any], request: VlmRequest, attempt: int) -> dict[str, Any]:
+        """The answer without the characters that are not English.
+
+        The prompt asks for English; a model that writes a word in another
+        language (a Chinese token in a rationale) is cleaned up here and the
+        change is reported (#8).
+        """
+        cleaned, changed = clean_answer(answer)
+        if changed:
+            self.note_problem(
+                request.photo,
+                request.tool,
+                request.step,
+                "foreign_text",
+                "the answer has text that is not English: " + ", ".join(changed),
+                "the characters that are not English were removed",
+                attempt=attempt,
+            )
+        return cleaned
 
     # -------------------------------------------------------------------- cache
     def _cache_key(self, request: VlmRequest) -> str:
@@ -414,12 +436,13 @@ class VlmRuntime:
 
 def clean_note(text: str, limit: int = 200) -> str:
     """A note about a photo as one short line of plain text: control and format characters
-    (escape sequences, newlines, bidi overrides) are dropped, whitespace is collapsed. Notes
-    come from a model's answer and are used in later prompts."""
+    (escape sequences, newlines, bidi overrides) are dropped, the characters that are not
+    English are removed and whitespace is collapsed. Notes come from a model's answer and
+    are used in later prompts."""
     kept = "".join(
         c if not unicodedata.category(c).startswith("C") or c in "\t\n" else "" for c in text
     )
-    return " ".join(kept.split())[:limit]
+    return " ".join(clean_text(kept)[0].split())[:limit]
 
 
 # ------------------------------------------------------------------ active session

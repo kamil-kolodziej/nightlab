@@ -319,10 +319,19 @@ back to its non-model behaviour (keeps the photo, ranks by scores, leaves the im
 (it is not hidden by `--no-hints`), the summary table gets a `vlm` column with the number of
 fallbacks per step, and `report.json` lists them in `last_run.vlm.problems` (photo, tool, step,
 attempt, kind - `invalid_json`, `out_of_range`, `timeout`, `server_error`, `clamped`,
-`bad_mask` -, detail and what was done). `last_run.vlm` also has the model, the server's start
-and stop times, the number of requests and the cache hits, and `last_run.applied` lists, per
-photo, step and tool, the parameters that were actually applied (adjustments, regions,
+`bad_mask`, `foreign_text` -, detail and what was done). `last_run.vlm` also has the model, the
+server's start and stop times, the number of requests and the cache hits, and `last_run.applied`
+lists, per photo, step and tool, the parameters that were actually applied (adjustments, regions,
 crop, denoise) with the model's reasons, so a result can be explained.
+
+### The language of the answers
+
+Every prompt asks the model to write in English. A model that slips into another language (a
+Chinese word in a rationale, for example) is cleaned up: the characters that are not part of a
+Latin text are removed from the answer (the English text around them is kept) and the change is
+shown as a `foreign_text` problem in `last_run.vlm.problems`, with the names of the fields that
+were cleaned. The notes about a photo (`subject`) are cleaned the same way, so a word in another
+language cannot reach a later prompt.
 
 ### Server handling
 

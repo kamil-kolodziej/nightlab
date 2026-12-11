@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **VLM:** the answers are in English now. Every prompt asks for it, and a model that slips
+  into another language (a Chinese word in a rationale) is cleaned up: the characters that are
+  not part of a Latin text are removed and the change is shown as a `foreign_text` problem in
+  `last_run.vlm.problems` (with the names of the fields that were cleaned). The prompts were
+  versioned up, so the answers in the cache are asked again once.
+
 - **Report:** a run that continues an earlier one does not lose its data. The `applied` data,
   the `scores` and the `hints` of the earlier runs are taken over into the new `last_run`, so
   that the report of a resumed run still says what the tools did with every photo. The data

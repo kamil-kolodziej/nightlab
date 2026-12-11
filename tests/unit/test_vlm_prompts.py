@@ -24,6 +24,11 @@ def test_readme_documents_the_prompt_version(name: str) -> None:
     assert re.search(rf"`{name}` \({prompt.version}\)", README), name
 
 
+@pytest.mark.parametrize("name", NAMES)
+def test_every_prompt_asks_for_english(name: str) -> None:
+    assert "English" in load_prompt(name).text
+
+
 def test_unknown_prompt_is_an_error() -> None:
     with pytest.raises(FileNotFoundError):
         load_prompt("no_such_prompt")

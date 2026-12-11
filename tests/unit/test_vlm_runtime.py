@@ -179,6 +179,27 @@ def test_problem_text_is_kept_raw_in_the_report() -> None:
     assert report.problems[0].photo == "a\x1bb"
 
 
+# ------------------------------------------------------------- text that is not English
+def test_text_that_is_not_english_is_removed_and_reported() -> None:
+    runtime, _, _, report = make_runtime([{"score": 7, "kind": "a", "tags": ["visibility in昏"]}])
+    answer = runtime.ask(request())
+    assert answer == {"score": 7, "kind": "a", "tags": ["visibility in"]}
+    (problem,) = report.problems
+    assert (problem.photo, problem.tool, problem.step) == ("P1", "vlm_test", "cull")
+    assert problem.kind == "foreign_text" and not problem.fallback
+    assert "tags[0]" in problem.detail
+
+
+def test_a_cleaned_answer_is_the_one_that_is_cached(tmp_path: Path) -> None:
+    cache = tmp_path / "vlm-cache"
+    dirty = {"score": 7, "kind": "a", "tags": ["暗"]}
+    runtime, transport, _, _ = make_runtime([dirty], cache_dir=cache)
+    runtime.ask(request())
+    runtime, transport, _, report = make_runtime([{"score": 7, "kind": "a"}], cache_dir=cache)
+    assert runtime.ask(request()) == {"score": 7, "kind": "a", "tags": [""]}
+    assert transport.payloads == [] and report.cache_hits == 1
+
+
 # ------------------------------------------------------------------------- the cache
 def test_second_identical_request_is_answered_from_the_cache(tmp_path: Path) -> None:
     runtime, transport, _server, report = make_runtime([GOOD], cache_dir=tmp_path / "vlm-cache")
