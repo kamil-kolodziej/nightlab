@@ -43,6 +43,7 @@ work is done.
 nightlab run   --output OUT [--input IN] [--config FILE] [--dry-run] [--no-hints]
                [--no-progress] [-v]
 nightlab compare --job OUT -o DIR [--side 800]
+nightlab review --job OUT [--port 8765]
 nightlab clean --output OUT [--yes]
 nightlab tools                                   # installed tools, including plugins
 nightlab models list
@@ -207,6 +208,35 @@ and the two of them side by side). The page shows, per photo:
 
 The page is a static file: no network, no scripts, nothing is uploaded. `--side` sets the
 long side of one half of the comparison picture (800 by default).
+
+## Review: the owner decides
+
+`nightlab review` shows the photos of a job in the browser and lets you decide which ones
+stay:
+
+```bash
+nightlab review --job OUT [--port 8765]
+```
+
+The page shows every photo of the job that is not delivered yet: a small picture of it, what
+the judges said about it (the reason, the scores) and three buttons - **keep**, **reject**
+and **undo**. Every click is written into `OUT/.nightlab/selection.json` at once, so the
+choice is safe even when the server is stopped right away. The next run of nightlab follows
+the decisions:
+
+- **keep**: the photo goes on through the workflow. A photo that a judge had rejected is
+  restored (the rejection is taken back and the photo is put into the folder of the
+  selection step, so that it is not judged again), a photo that is still waiting is not
+  judged again either.
+- **reject**: the photo is rejected like a judge would do it, with the reason "the owner
+  rejected it in the review" in the report.
+- **undo**: the decision is forgotten; nightlab decides about the photo again.
+
+The server listens on `127.0.0.1` only and the page is plain HTML without a script: nothing
+leaves the machine. The lock of the job is held only while a decision is written, so a run
+may work while the page is open.
+
+This is the one place in the workflow where you decide; every other step is automatic.
 
 ## Manual gates
 

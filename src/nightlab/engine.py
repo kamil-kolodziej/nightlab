@@ -7,6 +7,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 from nightlab import storage
@@ -14,18 +15,27 @@ from nightlab.batch import BatchRunner, plan_tools
 from nightlab.config import PipelineConfig, StepSpec
 from nightlab.fileops import link_no_overwrite, replace_with_copy, symlink_to_real
 from nightlab.job import PUBLISHED_FILE, Job
-from nightlab.kinds import KIND_PRIORITY
+from nightlab.kinds import KIND_PRIORITY, kind_of
 from nightlab.photos import Photo, scan_folder
 from nightlab.progress import NullProgress, ProgressReporter
 from nightlab.published import PublishedLog
 from nightlab.registry import Registry
 from nightlab.rejection import (
     REJECTED_DIR,
+    publish_rejected,
     read_rejected_section,
     unknown_rejection,
 )
-from nightlab.report import PhotoProblem, RejectedEntry, RunReport, StepStats, read_last_run
+from nightlab.report import (
+    HintEntry,
+    PhotoProblem,
+    RejectedEntry,
+    RunReport,
+    StepStats,
+    read_last_run,
+)
 from nightlab.requirements import used_tools
+from nightlab.selection import KEEP, OWNER, REASON, REJECT, SELECTION_FILE, Selection
 from nightlab.steps import (
     PROCESSING_STEPS,
     README_NAME,
@@ -42,6 +52,10 @@ from nightlab.vlm import VlmError, VlmReport, VlmRuntime, VlmStartError, use_run
 log = logging.getLogger(__name__)
 
 FOLDER_STEPS = STEPS[:-1]  # steps that own a folder inside .nightlab/
+#: The step where the owner decides which photos stay.
+SELECTION_STEP = "cull"
+#: The (1-based) index of that step.
+SELECTION_INDEX = STEPS.index(SELECTION_STEP) + 1
 
 
 def run(
@@ -161,6 +175,8 @@ class _Engine:
         self.progress.set_steps(PROCESSING_STEPS)
         self.virtual_in_folder["import"] = set(self.virtual_positions)
         self._rescan()
+        if not self.dry_run:
+            self._apply_owner_decisions()
         import_stats = StepStats(
             "import",
             self._label(self.config.steps["import"]),
@@ -297,6 +313,102 @@ class _Engine:
                 if stem not in done and positions.get(stem, 0) < index:
                     result[stem] = index  # later steps overwrite earlier ones
         return result
+
+    # ------------------------------------------------------- the decisions of the owner
+    def _apply_owner_decisions(self) -> None:
+        """The decisions the owner made in the review page (`nightlab review`).
+
+        A photo the owner keeps goes on through the workflow, even when a judge has rejected
+        it (the rejection is taken back and the photo is put into the folder of the step, so
+        that it is not judged again). A photo the owner rejects is published in the
+        `_rejected/` folder of the step after the one it is in, so that the workflow stops
+        with it.
+        """
+        selection = Selection.load(self.job.root / SELECTION_FILE)
+        if not selection.decisions:
+            return
+        done = set(self.scans["deliver"])
+        for stem, choice in sorted(selection.decisions.items()):
+            if stem in done:
+                continue
+            try:
+                if choice == KEEP:
+                    self._keep_by_owner(stem)
+                elif choice == REJECT:
+                    self._reject_by_owner(stem)
+            except Exception as exc:
+                log.warning("%s: the decision of the owner cannot be applied (%s)", stem, exc)
+                self.report.problems.append(
+                    PhotoProblem("review", stem, f"the decision of the owner: {exc}")
+                )
+
+    def _rejected_step(self, stem: str) -> str | None:
+        """The step whose `_rejected/` folder holds the photo (None when it is not rejected)."""
+        for step in FOLDER_STEPS[1:]:
+            if stem in self.rejected_scans[step]:
+                return step
+        return None
+
+    def _keep_by_owner(self, stem: str) -> None:
+        """The owner keeps the photo: the rejection is taken back and the photo goes on."""
+        step = self._rejected_step(stem)
+        if step is not None:
+            for path in self.rejected_scans[step][stem].files.values():
+                path.unlink(missing_ok=True)
+            self.report.hints.append(
+                HintEntry(photo=stem, step=step, tool=OWNER, text="the owner kept this photo")
+            )
+            log.info("%s: kept by the owner", stem)
+        # a photo that is still waiting for the selection is put into the folder of the
+        # selection step: the judges of that step do not see it again and it goes on
+        if self._positions().get(stem, 1) < SELECTION_INDEX:
+            self._restore_into(SELECTION_STEP, stem)
+
+    def _restore_into(self, step: str, stem: str) -> None:
+        """Put a link to the source file of the photo into the folder of the step."""
+        imported = self.scans["import"].get(stem)
+        if imported is None:
+            raise PhotoError("the photo is not in 01_import any more")
+        source = imported.working_file
+        target = self.job.step_dir(step) / source.name
+        if os.path.lexists(target):
+            return
+        symlink_to_real(source, target)
+        log.info("%s: restored into %s", stem, STEP_FOLDERS[step])
+
+    def _reject_by_owner(self, stem: str) -> None:
+        """The owner rejects the photo: it is published in the `_rejected/` folder."""
+        if self._rejected_step(stem) is not None:
+            return  # it is rejected already
+        positions = self._positions()
+        position = positions.get(stem, 1)
+        index = position + 1
+        if index >= len(FOLDER_STEPS):
+            log.warning(
+                "%s: the photo has already been exported; it cannot be rejected any more",
+                stem,
+            )
+            return
+        step = FOLDER_STEPS[index - 1]
+        imported = self.scans["import"].get(stem)
+        if imported is None:
+            raise PhotoError("the photo is not in 01_import any more")
+        files = [imported.working_file]
+        if kind_of(imported.working_file) == "raw":
+            jpegs = [p for p in imported.files.values() if kind_of(p) == "jpeg"]
+            files.extend(jpegs[:1])
+        publish_rejected(self.job.step_dir(step), stem, files)
+        self.report.new_rejections.append(
+            RejectedEntry(
+                photo=stem,
+                step=step,
+                tool=OWNER,
+                reason=REASON,
+                scores=dict(self.report.scores.get(stem, {})),
+                since=datetime.now().astimezone().isoformat(timespec="seconds"),
+            )
+        )
+        log.info("%s: rejected by the owner", stem)
 
     # ------------------------------------------------------------------- steps
     def _process_step(self, step: str) -> None:

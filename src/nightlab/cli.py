@@ -45,6 +45,8 @@ from nightlab.progress import Progress
 from nightlab.registry import Registry
 from nightlab.report import RunReport, escape_control
 from nightlab.requirements import check_requirements, required_models
+from nightlab.review import DEFAULT_PORT as DEFAULT_REVIEW_PORT
+from nightlab.review import ReviewError, selection_step, serve
 from nightlab.storage import DiskSpaceError
 from nightlab.vlm import VlmError
 
@@ -110,6 +112,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="the long side of one half of the comparison picture (default: %(default)s)",
     )
 
+    review_p = sub.add_parser("review", help="show the photos of a job and decide which ones stay")
+    review_p.add_argument("--job", "-j", type=_absolute, required=True, help="the nightlab job")
+    review_p.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_REVIEW_PORT,
+        help="the port of the review page (default: %(default)s)",
+    )
+
     skin_p = sub.add_parser("skin", help="show the colour of the skin of every face")
     skin_p.add_argument(
         "--job",
@@ -152,6 +163,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_skin(args)
     if args.command == "compare":
         return _cmd_compare(args)
+    if args.command == "review":
+        return _cmd_review(args)
     progress = Progress(enabled=not getattr(args, "no_progress", False))
     handlers = _setup_logging(getattr(args, "verbose", False), progress)
     previous_handler = _install_sigterm()
@@ -448,6 +461,25 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         f"{rejected} rejected) written to {args.output}"
     )
     print(f"open {args.output / 'index.html'} in a browser")
+    return 0
+
+
+# ------------------------------------------------------------------------- review
+def _cmd_review(args: argparse.Namespace) -> int:
+    """Show the review page: the owner decides which photos stay."""
+    if not 1 <= args.port <= 65535:
+        return _fail(f"--port must be from 1 to 65535 (got {args.port})")
+    try:
+        job = open_job(args.job)
+    except JobError as exc:
+        return _fail(str(exc))
+    step = selection_step(job)
+    try:
+        serve(job, step, args.port)
+    except JobError as exc:
+        return _fail(str(exc))
+    except ReviewError as exc:
+        return _fail(str(exc))
     return 0
 
 

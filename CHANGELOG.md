@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **`nightlab review`:** a new command that shows the photos of a job in the browser
+  (`nightlab review --job OUT`) and lets the owner decide which ones stay: every photo has
+  a picture, what the judges said about it and the buttons *keep*, *reject* and *undo*.
+  Every click is written into `OUT/.nightlab/selection.json` at once, and the next run
+  follows the decisions: a photo that is kept is restored (even when a judge had rejected
+  it) and a photo that is rejected is rejected with the reason "the owner rejected it in
+  the review". The server listens on `127.0.0.1` only, the page is plain HTML without a
+  script and the lock of the job is held only while a decision is written.
+
 - **`[vlm] ubatch`:** the physical batch size of the model server can now be set (the
   `ubatch` option of llama-server). A smaller batch makes a GPU that hangs easier to
   survive. The installed server is asked about the option first, so a build that does not
