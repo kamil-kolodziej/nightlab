@@ -131,6 +131,35 @@ def test_scores_and_hints_from_judges_and_tools(tmp_path: Path) -> None:
     assert set(last["hints"][0]) == {"photo", "step", "tool", "text"}
 
 
+def test_a_resumed_run_keeps_the_data_of_the_earlier_runs(tmp_path: Path) -> None:
+    """A run that processes one photo again must not lose the data of the others (#11)."""
+    job, _, cfg = four(tmp_path, develop="scorer")
+    do_run(job, cfg)
+    first = read_report(job)["last_run"]
+    assert sorted(first["applied"]) == ["P1", "P2", "P3", "P4"]
+    # the user wants one photo again: the delivered copy is removed, so it is processed again
+    (job.output / "P2.JPG").unlink()
+    do_run(job, cfg)
+    last = read_report(job)["last_run"]
+    assert sorted(last["applied"]) == ["P1", "P2", "P3", "P4"]
+    assert last["applied"]["P3"]["develop"]["scorer"] == {"quality": 0.5}
+    assert last["scores"]["P3"] == {"quality": 0.5}
+    assert any(hint["photo"] == "P3" for hint in last["hints"])
+    # the photo that ran again has the fresh data
+    assert last["applied"]["P2"]["develop"]["scorer"] == {"quality": 0.5}
+    assert sum(1 for hint in last["hints"] if hint["photo"] == "P2") == 1
+
+
+def test_an_unreadable_previous_report_does_not_stop_the_run(tmp_path: Path) -> None:
+    """The data of the earlier runs is lost, but the run goes on (#11)."""
+    job, _, cfg = four(tmp_path, develop="scorer")
+    do_run(job, cfg)
+    job.report_path.write_text("{ this is not json")
+    report = do_run(job, cfg)
+    assert report.ok
+    assert any("report.json" in warning for warning in report.warnings)
+
+
 def test_hints_disabled_stores_no_hints_but_keeps_scores(tmp_path: Path) -> None:
     job, _, cfg = four(tmp_path, "[hints]\nenabled = false\n", cull="reject_odd", develop="scorer")
     report = do_run(job, cfg)

@@ -313,6 +313,7 @@ class Scorer(_Base):
     def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
         ctx.add_score("quality", 0.5)
         ctx.add_hint(f"scorer hint for {ctx.photo_id}")
+        ctx.add_applied({"quality": 0.5})
         out = self._out(input_path, out_dir)
         out.write_bytes(input_path.read_bytes() + b"+S")
         return out

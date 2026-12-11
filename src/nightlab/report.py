@@ -1,9 +1,11 @@
 """Run report: per-step statistics, JSON output and table rendering."""
 
 import json
+import math
 import os
 import tempfile
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -18,6 +20,25 @@ REPORT_VERSION = 2
 CONSOLE_LIST_LIMIT = 10
 
 COLUMNS = ("step", "tool", "done", "new", "rejected", "waiting", "errors")
+
+#: What the tools applied, by photo, step and tool.
+Applied = dict[str, dict[str, dict[str, dict[str, Any]]]]
+
+
+def read_last_run(report_path: Path) -> dict[str, Any]:
+    """The `last_run` section of a report file; {} if the file does not exist.
+
+    Raises OSError/ValueError/TypeError if the file exists but cannot be understood.
+    """
+    if not report_path.is_file():
+        return {}
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("unexpected structure")
+    section = data.get("last_run", {})
+    if not isinstance(section, dict):
+        raise ValueError("unexpected structure")
+    return section
 
 
 def escape_control(text: str, keep_newlines: bool = False) -> str:
@@ -93,12 +114,26 @@ class RunReport:
     hints: list[HintEntry] = field(default_factory=list)
     scores: dict[str, dict[str, float]] = field(default_factory=dict)
     #: what the tools applied, by photo, step and tool (`last_run.applied`)
-    applied: dict[str, dict[str, dict[str, dict[str, Any]]]] = field(default_factory=dict)
+    applied: Applied = field(default_factory=dict)
+    #: the hints of the earlier runs, kept when a run is resumed (they are in the report)
+    carried_hints: list[HintEntry] = field(default_factory=list)
     #: what the run did with the vision-language model; None if no tool needed it
     vlm: VlmReport | None = None
 
     def add_applied(self, photo: str, step: str, tool: str, data: dict[str, Any]) -> None:
         self.applied.setdefault(photo, {}).setdefault(step, {}).setdefault(tool, {}).update(data)
+
+    def carry_over(self, previous: Mapping[str, Any]) -> None:
+        """Take over the data of an earlier run, so that a resumed run does not lose it.
+
+        The `applied` data of the earlier run stays for the photos that were not processed
+        again (the data of a tool that ran again replaces the older one), the scores stay
+        per score name and the hints per photo and step (the hints of this run replace the
+        older ones of the same photo and step).
+        """
+        self.applied = _merge_applied(previous.get("applied"), self.applied)
+        self.scores = _merge_scores(previous.get("scores"), self.scores)
+        self.carried_hints = _merge_hints(previous.get("hints"), self.hints)
 
     @property
     def error_count(self) -> int:
@@ -129,7 +164,7 @@ class RunReport:
                 "steps": steps,
                 "errors": [asdict(p) for p in self.problems],
                 "warnings": self.warnings,
-                "hints": [asdict(h) for h in self.hints],
+                "hints": [asdict(h) for h in (*self.carried_hints, *self.hints)],
                 "scores": self.scores,
             },
             "rejected": {
@@ -265,3 +300,83 @@ def _render_list(title: str, rows: list[tuple[str, str, str]]) -> str:
     if len(rows) > len(shown):
         lines.append(f"  ... {len(rows) - len(shown)} more in report.json")
     return "\n".join(lines)
+
+
+def _merge_applied(previous: Any, current: Applied) -> Applied:
+    """The applied data of two runs, per photo, step and tool.
+
+    The data of a tool that ran again replaces the older data of that tool; the photos and
+    the steps of the earlier run stay.
+    """
+    merged: Applied = {}
+    for source in (previous, current):
+        if not isinstance(source, dict):
+            continue
+        for photo, steps in source.items():
+            if not isinstance(steps, dict):
+                continue
+            photo_entry = merged.setdefault(str(photo), {})
+            for step, tools in steps.items():
+                if not isinstance(tools, dict):
+                    continue
+                step_entry = photo_entry.setdefault(str(step), {})
+                for tool, data in tools.items():
+                    if isinstance(data, dict):
+                        step_entry[str(tool)] = dict(data)
+    return merged
+
+
+def _merge_scores(
+    previous: Any, current: dict[str, dict[str, float]]
+) -> dict[str, dict[str, float]]:
+    """The scores of two runs, per photo and score name (the newer value wins)."""
+    merged: dict[str, dict[str, float]] = {}
+    if isinstance(previous, dict):
+        for photo, scores in previous.items():
+            if not isinstance(scores, dict):
+                continue
+            kept = {
+                str(name): float(value)
+                for name, value in scores.items()
+                if isinstance(value, int | float)
+                and not isinstance(value, bool)
+                and math.isfinite(float(value))
+            }
+            if kept:
+                merged[str(photo)] = kept
+    for photo, scores in current.items():
+        merged.setdefault(photo, {}).update(scores)
+    return merged
+
+
+def _merge_hints(previous: Any, current: list[HintEntry]) -> list[HintEntry]:
+    """The hints of the earlier runs, without the ones this run replaces.
+
+    A hint of an earlier run is kept unless this run has hints for the same photo and
+    step: then the older ones are outdated.
+    """
+    merged: list[HintEntry] = []
+    fresh = {(hint.photo, hint.step) for hint in current}
+    if isinstance(previous, list):
+        for raw in previous:
+            hint = _hint_entry(raw)
+            if hint is None or (hint.photo, hint.step) in fresh:
+                continue
+            merged.append(hint)
+    merged.extend(current)
+    return merged
+
+
+def _hint_entry(raw: Any) -> HintEntry | None:
+    """A hint of a stored report, or None if it cannot be understood."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return HintEntry(
+            photo=str(raw["photo"]),
+            step=str(raw["step"]),
+            tool=str(raw["tool"]),
+            text=str(raw["text"]),
+        )
+    except (KeyError, TypeError):
+        return None

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Report:** a run that continues an earlier one does not lose its data. The `applied` data,
+  the `scores` and the `hints` of the earlier runs are taken over into the new `last_run`, so
+  that the report of a resumed run still says what the tools did with every photo. The data
+  of a tool that ran again replaces the older data of that tool; the hints of a photo and a
+  step are replaced too. A `report.json` that cannot be read is a warning, the run goes on.
+
 - **`vlm_local`:** the report says how much of the picture every mask covered (`coverage`),
   and how much a rejected SAM mask covered (`sam_coverage`). Without it the open problem of
   the masks that cover nothing could not be checked.

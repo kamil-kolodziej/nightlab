@@ -46,6 +46,12 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
   `source file disappeared during processing`; only a changed size or time of an existing file
   counts as "modified its input".
 - A full disk stops the run (see [Storage cleanup](#storage-cleanup)).
+- A run that continues an earlier one does not lose its data: the `applied`, the `scores` and
+  the `hints` of the earlier runs are taken over into the new `last_run`. The data of a tool
+  that ran again replaces the older data of that tool, and the hints of a photo and a step are
+  replaced too. The rejected photos were already carried over from the beginning. If
+  `report.json` cannot be read, the run goes on with a warning, but the data of the earlier
+  runs is then lost.
 - TIFF headers are checked before decoding: a header with a repeated tag, tags out of order, or
   other than 1, 3 or 4 samples per pixel is refused, the size is cross-checked with Pillow, and
   the decoder's own pixel limit (OpenCV) is set to the same 120 MP cap.

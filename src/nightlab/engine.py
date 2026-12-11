@@ -23,7 +23,7 @@ from nightlab.rejection import (
     read_rejected_section,
     unknown_rejection,
 )
-from nightlab.report import PhotoProblem, RejectedEntry, RunReport, StepStats
+from nightlab.report import PhotoProblem, RejectedEntry, RunReport, StepStats, read_last_run
 from nightlab.requirements import used_tools
 from nightlab.steps import (
     PROCESSING_STEPS,
@@ -150,6 +150,8 @@ class _Engine:
     # ------------------------------------------------------------------ driver
     def execute(self) -> RunReport:
         self.report.dry_run = self.dry_run
+        if not self.dry_run:
+            self._carry_over()
         self.virtual_in_folder["import"] = set(self.virtual_positions)
         self._rescan()
         import_stats = StepStats(
@@ -168,6 +170,23 @@ class _Engine:
             stats.done = self._count_in_folder(stats.step)
         self.sync_rejected()
         return self.report
+
+    def _carry_over(self) -> None:
+        """Take over the data of the previous run.
+
+        A run that is resumed (or that only processes some photos again) must not lose what
+        the earlier runs applied, measured and hinted (#11).
+        """
+        try:
+            previous = read_last_run(self.job.report_path)
+        except Exception as exc:  # incl. RecursionError and OverflowError of a hostile report
+            log.warning(
+                "the previous report.json could not be read (%s); "
+                "the data of the earlier runs is lost",
+                exc,
+            )
+            return
+        self.report.carry_over(previous)
 
     def sync_rejected(self, best_effort: bool = False) -> None:
         """Set `report.rejected` to the photos that are rejected according to the folders.
