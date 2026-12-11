@@ -40,12 +40,25 @@ land in `trip-out/`. Run the same command again (without `--input`) at any time:
 work is done.
 
 ```
-nightlab run   --output OUT [--input IN] [--config FILE] [--dry-run] [--no-hints] [-v]
+nightlab run   --output OUT [--input IN] [--config FILE] [--dry-run] [--no-hints]
+               [--no-progress] [-v]
 nightlab clean --output OUT [--yes]
 nightlab tools                                   # installed tools, including plugins
 nightlab models list
 nightlab models download [NAME ...] [--config FILE] [--all]
 ```
+
+While the run works, one line on the console says how far it is: the step, the number of
+the photos of that step, the time since the start and the estimate of the time to the end.
+
+```
+develop 12/47  04:31  eta 12:10
+```
+
+The line is erased before a warning is written and drawn again afterwards. When the output
+is not a terminal (a log file, a pipe) the line is written now and then instead, so that
+the log of the run shows how far it got. A run that is resumed starts at the photos that
+are left. `--no-progress` switches the line off.
 
 A run prints a summary table, the photos rejected in this run and any hints:
 

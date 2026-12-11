@@ -8,7 +8,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 from types import FrameType
-from typing import Any
+from typing import Any, TextIO
 
 from nightlab import __version__, skin_check
 from nightlab.config import (
@@ -40,6 +40,7 @@ from nightlab.models import (
     load_catalogue,
 )
 from nightlab.photos import supported_files
+from nightlab.progress import Progress
 from nightlab.registry import Registry
 from nightlab.report import RunReport, escape_control
 from nightlab.requirements import check_requirements, required_models
@@ -77,6 +78,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_p.add_argument(
         "--no-hints", action="store_true", help="do not print hints (they are still stored)"
+    )
+    run_p.add_argument(
+        "--no-progress", action="store_true", help="do not show the progress of the run"
     )
     run_p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
 
@@ -127,11 +131,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_models(args)
     if args.command == "skin":
         return _cmd_skin(args)
-    handlers = _setup_logging(getattr(args, "verbose", False))
+    progress = Progress(enabled=not getattr(args, "no_progress", False))
+    handlers = _setup_logging(getattr(args, "verbose", False), progress)
     previous_handler = _install_sigterm()
     try:
         if args.command == "run":
-            return _cmd_run(args, handlers)
+            return _cmd_run(args, handlers, progress)
         return _cmd_clean(args)
     except KeyboardInterrupt:
         print("error: interrupted", file=sys.stderr)
@@ -142,6 +147,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (OSError, VlmError, DiskSpaceError) as exc:
         return _fail(str(exc))
     finally:
+        progress.finish()
         _restore_sigterm(previous_handler)
         _teardown_logging(handlers)
 
@@ -173,8 +179,26 @@ class _SafeFormatter(logging.Formatter):
         return escape_control(super().format(record), keep_newlines=self._keep_newlines)
 
 
-def _setup_logging(verbose: bool) -> list[logging.Handler]:
-    console = logging.StreamHandler(sys.stderr)
+class _ConsoleHandler(logging.StreamHandler[TextIO]):
+    """Writes the log to the terminal and keeps the progress line intact."""
+
+    def __init__(self, progress: Progress | None = None) -> None:
+        super().__init__(sys.stderr)
+        self.progress = progress
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if self.progress is None:
+            super().emit(record)
+            return
+        self.progress.clear()
+        try:
+            super().emit(record)
+        finally:
+            self.progress.redraw()
+
+
+def _setup_logging(verbose: bool, progress: Progress | None = None) -> list[logging.Handler]:
+    console = _ConsoleHandler(progress)
     console.setLevel(logging.DEBUG if verbose else logging.WARNING)
     console.setFormatter(_SafeFormatter("%(levelname)s: %(message)s"))
     log.setLevel(logging.DEBUG)
@@ -218,7 +242,7 @@ def _load_and_validate(
     return config, warnings
 
 
-def _cmd_run(args: argparse.Namespace, handlers: list[logging.Handler]) -> int:
+def _cmd_run(args: argparse.Namespace, handlers: list[logging.Handler], progress: Progress) -> int:
     output: Path = args.output
     registry = Registry.from_entry_points()
     exists = job_exists(output)
@@ -242,11 +266,12 @@ def _cmd_run(args: argparse.Namespace, handlers: list[logging.Handler]) -> int:
                 sweep_stale(job)
                 _attach_log_file(job, handlers, args.verbose)
                 log.info("run started (output %s, config %s)", output, config_path)
-                report = run(job, config, registry)
+                report = run(job, config, registry, progress=progress)
                 log.info("run finished: %d error(s)", report.error_count)
     except JobError as exc:
         return _fail(str(exc))
 
+    progress.finish()
     _print_report(report, show_hints=not args.no_hints)
     return 0 if report.ok else 1
 

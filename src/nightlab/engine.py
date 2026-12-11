@@ -16,6 +16,7 @@ from nightlab.fileops import link_no_overwrite, replace_with_copy, symlink_to_re
 from nightlab.job import PUBLISHED_FILE, Job
 from nightlab.kinds import KIND_PRIORITY
 from nightlab.photos import Photo, scan_folder
+from nightlab.progress import NullProgress, ProgressReporter
 from nightlab.published import PublishedLog
 from nightlab.registry import Registry
 from nightlab.rejection import (
@@ -49,13 +50,16 @@ def run(
     registry: Registry,
     dry_run: bool = False,
     initial_positions: dict[str, int] | None = None,
+    progress: ProgressReporter | None = None,
 ) -> RunReport:
     """Reconcile steps 2-9 of a job. With `dry_run` nothing is written to disk.
 
     `initial_positions` (dry-run of a not yet created job) seeds virtual photos
-    that sit in the import folder.
+    that sit in the import folder. `progress` is told how far the run has come.
     """
-    engine = _Engine(job, config, registry, dry_run, initial_positions or {})
+    engine = _Engine(
+        job, config, registry, dry_run, initial_positions or {}, progress or NullProgress()
+    )
     collector = _WarningCollector(engine.report)
     logger = logging.getLogger("nightlab")
     logger.addHandler(collector)
@@ -126,6 +130,7 @@ class _Engine:
     registry: Registry
     dry_run: bool
     virtual_positions: dict[str, int]
+    progress: ProgressReporter = field(default_factory=NullProgress)
     report: RunReport = field(default_factory=RunReport)
     virtual_done: set[str] = field(default_factory=set)
     virtual_in_folder: dict[str, set[str]] = field(default_factory=dict)
@@ -145,6 +150,7 @@ class _Engine:
             guard_space=self._guard_space,
             superseded=self._superseded,
             published=self._published,
+            progress=self.progress,
         )
 
     # ------------------------------------------------------------------ driver
@@ -152,6 +158,7 @@ class _Engine:
         self.report.dry_run = self.dry_run
         if not self.dry_run:
             self._carry_over()
+        self.progress.set_steps(PROCESSING_STEPS)
         self.virtual_in_folder["import"] = set(self.virtual_positions)
         self._rescan()
         import_stats = StepStats(
@@ -305,6 +312,7 @@ class _Engine:
             stem for stem, pos in positions.items() if pos == index - 1 and stem not in rejected_at
         )
         log.debug("step %s (%s): %d candidate(s)", step, stats.tool, len(candidates))
+        self.progress.step_started(step, len(candidates))
 
         if spec.kind == "manual":
             self._process_gate(step, spec, stats, candidates, positions)
@@ -322,15 +330,21 @@ class _Engine:
                 return
             if any(t.judge for t in plan_tools(self.registry, step, spec.tools)):
                 stats.rejected = None  # judges are not executed in a dry run
+        total = len(candidates)
+        done = 0
         for stem in candidates:
             try:
                 made = self._process_photo(step, spec, stem, folder)
             except Exception as exc:
                 self._fail(stats, step, stem, exc)
+                self.progress.photo_done(step, done + 1, total)
+                done += 1
                 continue
             if made:
                 stats.new = (stats.new or 0) + 1
                 self._advance(step, stem, index)
+            self.progress.photo_done(step, done + 1, total)
+            done += 1
 
     def _advance(self, step: str, stem: str, index: int) -> None:
         if not self.dry_run:

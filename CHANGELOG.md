@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`nightlab run`:** the console shows how far the run is: the step, the number of the
+  photos of that step, the time since the start and the estimate of the time to the end
+  (`develop 12/47  04:31  eta 12:10`). The line is erased before a warning is written and
+  drawn again afterwards; when the output is not a terminal it is written now and then, so
+  that the log of the run shows the progress too. A resumed run starts at the photos that
+  are left. The new option `--no-progress` switches the line off.
+
 - **`vlm_judge`:** closed eyes no longer reject a photo when the person is laughing or when
   the photo shows a group (the owner's decision, #15). The model now says how many people
   are in the photo and whether the main person is laughing; such a photo is kept with a

@@ -21,6 +21,7 @@ from typing import Any
 from nightlab.config import PipelineConfig, StepSpec
 from nightlab.fileops import snapshot, symlink_to_real
 from nightlab.kinds import kind_of
+from nightlab.progress import NullProgress, ProgressReporter
 from nightlab.registry import Registry
 from nightlab.rejection import publish_rejected
 from nightlab.report import HintEntry, RejectedEntry, RunReport, StepStats
@@ -89,6 +90,11 @@ class BatchRunner:
     superseded: Callable[[str, str], None] = lambda step, stem: None
     #: called with the file a step has just published into its folder
     published: Callable[[Path], None] = lambda target: None
+    #: tells how far the run has come (the step, the photos that are done)
+    progress: ProgressReporter = field(default_factory=NullProgress)
+    #: The photos of the current step that have left it, and how many there are.
+    _done: int = 0
+    _total: int = 0
 
     # --------------------------------------------------------------- one step
     def process(
@@ -104,11 +110,14 @@ class BatchRunner:
         tools = plan_tools(self.registry, step, spec.tools)
         last_judge = max((t.position for t in tools if t.judge), default=-1)
         items: list[_Item] = []
+        self._done = 0
+        self._total = len(candidates)
         for stem in candidates:
             try:
                 working = self.input_file(step, stem)
             except Exception as exc:
                 self.fail(stats, step, stem, exc)
+                self._photo_left(step)
                 continue
             items.append(_Item(stem, working, working))
         with ExitStack() as stack:
@@ -119,17 +128,25 @@ class BatchRunner:
                     items = self._apply_judge(step, planned, items, folder, stats)
                 else:
                     items = self._apply_processor(step, planned, items, folder, stats, stack)
+            self.progress.judge_finished(step)
             trailing = [t for t in tools if t.position > last_judge]
             for item in items:
                 try:
                     self._finish(step, trailing, item, folder, stack)
                 except Exception as exc:
                     self.fail(stats, step, item.stem, exc)
+                    self._photo_left(step)
                     continue
                 finally:
                     self._drop(item)
                 stats.new = (stats.new or 0) + 1
                 self.advance(step, item.stem, index)
+                self._photo_left(step)
+
+    def _photo_left(self, step: str) -> None:
+        """A photo of the step has left it (published, rejected or failed)."""
+        self._done += 1
+        self.progress.photo_done(step, self._done, self._total)
 
     # -------------------------------------------------------------- processors
     def chain(
@@ -319,6 +336,7 @@ class BatchRunner:
         for item in items:
             if item.stem in failed:
                 self._drop(item)
+                self._photo_left(step)
                 continue
             verdict = verdicts.get(item.stem)
             if verdict is None:  # not evaluated (kind not accepted)
@@ -332,10 +350,12 @@ class BatchRunner:
                 self._reject(step, planned.name, item, verdict, folder)
             except Exception as exc:
                 self.fail(stats, step, item.stem, exc)
+                self._photo_left(step)
                 continue
             finally:
                 self._drop(item)
             stats.rejected = (stats.rejected or 0) + 1
+            self._photo_left(step)
         return survivors
 
     def _ask_judge(
@@ -346,7 +366,7 @@ class BatchRunner:
             return self._ask_group_judge(step, planned, items, stats)
         verdicts: dict[str, Verdict] = {}
         failed: set[str] = set()
-        for item in items:
+        for number, item in enumerate(items, start=1):
             try:
                 ctx = self._context(planned.name, item.stem, kind_of(item.current) or "", step)
                 verdict = self._guarded(
@@ -359,9 +379,11 @@ class BatchRunner:
             except Exception as exc:
                 self.fail(stats, step, item.stem, exc)
                 failed.add(item.stem)
+                self.progress.judge_progress(step, planned.name, number, len(items))
                 continue
             self._collect(step, planned.name, item.stem, ctx, item.scores)
             verdicts[item.stem] = verdict
+            self.progress.judge_progress(step, planned.name, number, len(items))
         return verdicts, failed
 
     def _ask_group_judge(
@@ -388,6 +410,7 @@ class BatchRunner:
                 self.fail(stats, step, item.stem, exc)
                 failed.add(item.stem)
             return verdicts, failed
+        self.progress.judge_progress(step, planned.name, len(items), len(items))
         for item in items:
             verdict = result.get(item.stem)
             if isinstance(verdict, Verdict):
