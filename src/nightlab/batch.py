@@ -26,6 +26,7 @@ from nightlab.rejection import publish_rejected
 from nightlab.report import HintEntry, RejectedEntry, RunReport, StepStats
 from nightlab.steps import SELECTION_STEPS
 from nightlab.tools.base import (
+    CorruptOutputError,
     JudgeInput,
     PhotoError,
     ToolContext,
@@ -35,6 +36,9 @@ from nightlab.tools.base import (
 )
 
 log = logging.getLogger(__name__)
+
+#: How often a tool is run again when the file it wrote cannot be read back.
+TOOL_ATTEMPTS = 2
 
 
 @dataclass(frozen=True)
@@ -172,11 +176,7 @@ class BatchRunner:
             return current
         ctx = self._context(planned.name, stem, kind, step)
         self.guard_space(current)
-        result: Path = self._guarded(
-            planned.name,
-            [current, *self.source_files(stem)],
-            lambda: planned.tool.run(current, out_dir, ctx),
-        )
+        result: Path = self._run_tool(planned, stem, current, out_dir, ctx)
         if not result.is_file() or result.resolve().parent != out_dir.resolve():
             raise PhotoError(
                 f"tool {planned.name!r} must return a regular file inside its out_dir "
@@ -186,6 +186,29 @@ class BatchRunner:
             raise PhotoError(f"tool {planned.name!r} produced unsupported file {result.name!r}")
         self._collect(step, planned.name, stem, ctx, scores)
         return result
+
+    def _run_tool(
+        self, planned: PlannedTool, stem: str, current: Path, out_dir: Path, ctx: ToolContext
+    ) -> Path:
+        """Run the tool; a file it wrote that cannot be read back is run again (#10).
+
+        A broken file is often a hiccup of the disk and not of the tool, so the tool
+        gets a second try before the photo fails.
+        """
+        for attempt in range(1, TOOL_ATTEMPTS + 1):
+            try:
+                result: Path = self._guarded(
+                    planned.name,
+                    [current, *self.source_files(stem)],
+                    lambda: planned.tool.run(current, out_dir, ctx),
+                )
+                return result
+            except CorruptOutputError as exc:
+                if attempt == TOOL_ATTEMPTS:
+                    raise
+                log.warning("%s: %s; running %s again", stem, exc, planned.name)
+                _empty_dir(out_dir)
+        raise PhotoError(f"tool {planned.name!r} could not be run")
 
     def _apply_processor(
         self,
@@ -448,3 +471,12 @@ class BatchRunner:
         steps = self.config.hint_steps
         if self.config.hints_enabled and (steps is None or step in steps):
             self.report.hints.append(HintEntry(stem, step, tool, text))
+
+
+def _empty_dir(folder: Path) -> None:
+    """Remove everything a tool wrote into its output folder (before a second try)."""
+    for path in folder.iterdir():
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)

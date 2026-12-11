@@ -55,6 +55,11 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
 - TIFF headers are checked before decoding: a header with a repeated tag, tags out of order, or
   other than 1, 3 or 4 samples per pixel is refused, the size is cross-checked with Pillow, and
   the decoder's own pixel limit (OpenCV) is set to the same 120 MP cap.
+- Every file nightlab writes is read back right after writing it: a file that cannot be
+  decoded (a broken strip, a half written file) is written again, up to three times, and the
+  tool that wrote it is run once more. A file that stays broken fails its photo with a clear
+  message; the run goes on with the other photos and the photo is processed again in the next
+  run.
 
 ## Clean
 

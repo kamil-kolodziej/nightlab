@@ -4,6 +4,7 @@ Arrays are BGR (OpenCV convention), dtype uint8 or uint16.
 """
 
 import io
+import logging
 import struct
 import warnings
 from collections.abc import Iterator
@@ -18,7 +19,12 @@ from PIL import Image, ImageOps
 
 from nightlab.kinds import kind_of
 from nightlab.limits import MAX_PIXELS
-from nightlab.tools.base import PhotoError
+from nightlab.tools.base import CorruptOutputError, PhotoError
+
+log = logging.getLogger(__name__)
+
+#: How often a file that cannot be read back is written again before the photo fails.
+WRITE_ATTEMPTS = 3
 
 # Aliases document intent; numpy's dtype typing is too strict to be useful here.
 U8 = NDArray[Any]
@@ -212,7 +218,13 @@ def use_tiff_compression(mode: str) -> Iterator[None]:
 
 def write_tiff16(path: Path, bgr16: U16, icc: bytes | None = None) -> None:
     """Write a 16-bit BGR array as a (by default Deflate-compressed) TIFF, optionally
-    embedding an ICC profile."""
+    embedding an ICC profile.
+
+    The file is read back right after writing it: a file that cannot be decoded (a
+    broken strip, a half written file) is written again, up to `WRITE_ATTEMPTS` times.
+    A file that stays broken is not published - the photo fails with a clear message
+    and the tool can be run again (#10).
+    """
     code = _TIFF_CODES[_tiff_compression]
     params = [cv2.IMWRITE_TIFF_COMPRESSION, code]
     if code != 1:
@@ -223,7 +235,55 @@ def write_tiff16(path: Path, bgr16: U16, icc: bytes | None = None) -> None:
     data = buf.tobytes()
     if icc:
         data = _embed_icc(data, icc)
-    path.write_bytes(data)
+    write_verified(path, data, bgr16.shape[:2], bgr16.dtype)
+
+
+def write_verified(path: Path, data: bytes, size: tuple[int, int], dtype: Any) -> None:
+    """Write the file and read it back; write it again if the file is broken.
+
+    `size` is the size of the picture (height, width) and `dtype` its sample type.
+    """
+    problem = ""
+    for attempt in range(1, WRITE_ATTEMPTS + 1):
+        path.write_bytes(data)
+        problem = read_back_problem(path, size, dtype)
+        if not problem:
+            return
+        log.warning(
+            "%s: %s; writing it again (attempt %d of %d)",
+            path.name,
+            problem,
+            attempt,
+            WRITE_ATTEMPTS,
+        )
+    raise CorruptOutputError(
+        f"the file {path.name} cannot be read back after writing it: {problem}"
+    )
+
+
+def read_back_problem(path: Path, size: tuple[int, int], dtype: Any) -> str:
+    """Empty if the file can be decoded and has the expected size; else what is wrong.
+
+    A picture with more pixels than the limit is not checked (OpenCV would refuse to
+    decode it; the next step refuses such a picture anyway).
+    """
+    height, width = size
+    if width * height > MAX_PIXELS:
+        return ""
+    try:
+        data = np.fromfile(path, dtype=np.uint8)
+    except OSError as exc:
+        return f"it cannot be read ({exc})"
+    if data.size == 0:
+        return "the file is empty"
+    decoded = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
+    if decoded is None:
+        return "it cannot be decoded"
+    if decoded.shape[:2] != (height, width):
+        return f"the decoded picture is {decoded.shape[1]}x{decoded.shape[0]}, not {width}x{height}"
+    if decoded.dtype != dtype:
+        return f"the decoded picture has the sample type {decoded.dtype}, not {dtype}"
+    return ""
 
 
 def _embed_icc(data: bytes, icc: bytes) -> bytes:
@@ -291,6 +351,7 @@ def write_jpeg(
     exif: Image.Exif | None = None,
     icc: bytes | None = None,
 ) -> None:
+    """Write a BGR array as a JPEG; the file is read back right after writing it."""
     rgb = np.ascontiguousarray(bgr8[:, :, ::-1])
     buffer = io.BytesIO()
     # No `optimize=True`: Pillow raises "broken data stream" for large noisy images with it.
@@ -302,4 +363,4 @@ def write_jpeg(
     if icc:
         kwargs["icc_profile"] = icc
     Image.fromarray(rgb, "RGB").save(buffer, format="JPEG", **kwargs)
-    path.write_bytes(buffer.getvalue())
+    write_verified(path, buffer.getvalue(), bgr8.shape[:2], np.uint8)

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Files:** every file nightlab writes is read back right after writing it. A file that
+  cannot be decoded (a broken strip, a half written file) is written again, up to three
+  times, and the tool that wrote it is run once more; a file that stays broken fails its
+  photo with a clear message and the run goes on with the other photos. Before, a broken
+  TIFF was published and only showed up much later.
+
 - **VLM:** the answers are in English now. Every prompt asks for it, and a model that slips
   into another language (a Chinese word in a rationale) is cleaned up: the characters that are
   not part of a Latin text are removed and the change is shown as a `foreign_text` problem in

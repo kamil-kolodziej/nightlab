@@ -21,6 +21,14 @@ class PhotoError(Exception):
     """
 
 
+class CorruptOutputError(PhotoError):
+    """The file a tool wrote cannot be read back.
+
+    The tool is run again once before the photo fails: a broken file (a half
+    written file, a broken strip) is often a hiccup of the disk, not of the tool.
+    """
+
+
 @dataclass
 class ToolContext:
     """Per-photo information handed to a tool."""

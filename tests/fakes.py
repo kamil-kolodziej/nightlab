@@ -5,7 +5,13 @@ from pathlib import Path
 from typing import Any
 
 from nightlab.registry import Registry
-from nightlab.tools.base import JudgeInput, ToolContext, Verdict, check_unknown_options
+from nightlab.tools.base import (
+    CorruptOutputError,
+    JudgeInput,
+    ToolContext,
+    Verdict,
+    check_unknown_options,
+)
 
 ALL_KINDS = frozenset({"raw", "tiff", "jpeg"})
 EDIT_STEPS = frozenset({"local", "style", "retouch", "crop"})
@@ -319,6 +325,24 @@ class Scorer(_Base):
         return out
 
 
+class BrokenWriter(_Base):
+    """Writes a file that cannot be read back; the first `fail_times` tries of a photo."""
+
+    name = "broken_writer"
+    steps = EDIT_STEPS | {"develop", "export"}
+    allowed_options = frozenset({"fail_times"})
+    calls: list[str] = []  # noqa: RUF012
+
+    def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
+        attempt = BrokenWriter.calls.count(ctx.photo_id) + 1
+        BrokenWriter.calls.append(ctx.photo_id)
+        out = self._out(input_path, out_dir)
+        out.write_bytes(input_path.read_bytes())
+        if attempt <= int(ctx.options.get("fail_times", 1)):
+            raise CorruptOutputError(f"the file {out.name} cannot be read back after writing it")
+        return out
+
+
 FAKE_TOOLS = [
     RejectOdd,
     GroupKeepFirst,
@@ -343,6 +367,7 @@ FAKE_TOOLS = [
     Boom,
     Recorder,
     Saboteur,
+    BrokenWriter,
 ]
 
 
@@ -420,3 +445,4 @@ def reset_fake_state() -> None:
     GroupKeepFirst.batches.clear()
     ScoreSpy.seen.clear()
     Recorder.calls.clear()
+    BrokenWriter.calls.clear()
