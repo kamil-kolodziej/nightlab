@@ -229,7 +229,7 @@ preview_side = 1280            # long side of the previews sent to the model
   Chinese word in a rationale) is cleaned up: the characters that are not English are
   removed and the change is shown as a `foreign_text` problem in the report.
 - **Cache:** valid answers are stored in `OUT/.nightlab/vlm-cache/`, so a re-run never asks
-  again. Prompts are versioned and the version is part of the cache key: `vlm_judge` (2),
+  again. Prompts are versioned and the version is part of the cache key: `vlm_judge` (3),
   `vlm_series` (3), `vlm_edit` (5), `vlm_local` (4), `vlm_crop` (3).
 - **Skin guard:** `vlm_edit`, `vlm_local` (and `adjust` with `skin_guard = true`) measure the
   skin colour of every face before and after the edit and scale the colour edits back if

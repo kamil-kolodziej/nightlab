@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`vlm_judge`:** closed eyes no longer reject a photo when the person is laughing or when
+  the photo shows a group (the owner's decision, #15). The model now says how many people
+  are in the photo and whether the main person is laughing; such a photo is kept with a
+  hint. The prompt was versioned up, so the answers in the cache are asked again once.
+
 - **`basic`:** a lens that is not in the lensfun database is now looked up in two more
   ways. The profile of the same lens without the version at the end of its name (`... OSS
   II` -> `... OSS`) is used as an approximation (the report says

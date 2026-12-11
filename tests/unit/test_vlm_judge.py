@@ -21,7 +21,13 @@ def answer(**changes: Any) -> dict[str, Any]:
         "technical": 8,
         "aesthetic": 6,
         "subject": "a child on a swing",
-        "main_face": {"present": True, "eyes_closed": False, "confidence": 0.9},
+        "main_face": {
+            "present": True,
+            "eyes_closed": False,
+            "laughing": False,
+            "confidence": 0.9,
+        },
+        "people": 1,
         "exposure_intent": "ok",
         "issues": ["slightly soft"],
         "keep_recommendation": True,
@@ -31,8 +37,16 @@ def answer(**changes: Any) -> dict[str, Any]:
     return value
 
 
-def closed(confidence: float, present: bool = True) -> dict[str, Any]:
-    return answer(main_face={"present": present, "eyes_closed": True, "confidence": confidence})
+def closed(confidence: float, present: bool = True, **face: Any) -> dict[str, Any]:
+    return answer(
+        main_face={
+            "present": present,
+            "eyes_closed": True,
+            "laughing": False,
+            "confidence": confidence,
+            **face,
+        }
+    )
 
 
 def photo(tmp_path: Path, size: tuple[int, int] = (800, 600), name: str = "P1") -> JudgeInput:
@@ -123,6 +137,40 @@ def test_reject_eyes_can_be_switched_off(tmp_path: Path) -> None:
 def test_eyes_closed_without_a_face_is_ignored(tmp_path: Path) -> None:
     verdict, _, _, _ = judge(photo(tmp_path), [closed(0.99, present=False)])
     assert verdict.keep and verdict.scores["vlm_eyes_closed"] == 0.0
+
+
+def test_closed_eyes_of_a_person_who_is_laughing_keep_the_photo(tmp_path: Path) -> None:
+    """The owner wants to keep such a photo (#15)."""
+    verdict, ctx, _, _ = judge(photo(tmp_path), [closed(0.95, laughing=True)])
+    assert verdict.keep
+    assert verdict.hints and "laughing" in verdict.hints[0]
+    assert ctx.applied["rejected"] is None
+
+
+def test_closed_eyes_in_a_photo_of_a_group_keep_the_photo(tmp_path: Path) -> None:
+    """One person with closed eyes does not spoil a photo of many people (#15)."""
+    verdict, ctx, _, _ = judge(
+        photo(tmp_path),
+        [
+            answer(
+                people=3,
+                main_face={
+                    "present": True,
+                    "eyes_closed": True,
+                    "laughing": False,
+                    "confidence": 0.95,
+                },
+            )
+        ],
+    )
+    assert verdict.keep
+    assert verdict.hints and "group" in verdict.hints[0]
+    assert ctx.applied["rejected"] is None
+
+
+def test_closed_eyes_of_one_person_alone_still_reject_the_photo(tmp_path: Path) -> None:
+    verdict, _, _, _ = judge(photo(tmp_path), [closed(0.95)])
+    assert not verdict.keep and "eyes closed" in verdict.reason
 
 
 def test_low_technical_score_does_not_reject_by_default(tmp_path: Path) -> None:

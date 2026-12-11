@@ -14,7 +14,7 @@ from nightlab.tools.vlm_base import VlmToolBase
 from nightlab.vlm.images import photo_preview
 
 PROMPT_NAME = "vlm_judge"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_EYES_CONFIDENCE = 0.8
 
 SCHEMA: dict[str, Any] = {
@@ -28,11 +28,13 @@ SCHEMA: dict[str, Any] = {
             "properties": {
                 "present": {"type": "boolean"},
                 "eyes_closed": {"type": "boolean"},
+                "laughing": {"type": "boolean"},
                 "confidence": {"type": "number", "minimum": 0, "maximum": 1},
             },
-            "required": ["present", "eyes_closed", "confidence"],
+            "required": ["present", "eyes_closed", "laughing", "confidence"],
             "additionalProperties": False,
         },
+        "people": {"type": "integer", "minimum": 0, "maximum": 100},
         "exposure_intent": {
             "type": "string",
             "enum": ["ok", "intentionally dark/bright", "underexposed", "overexposed"],
@@ -50,6 +52,7 @@ SCHEMA: dict[str, Any] = {
         "aesthetic",
         "subject",
         "main_face",
+        "people",
         "exposure_intent",
         "issues",
         "keep_recommendation",
@@ -63,7 +66,9 @@ class VlmJudge(VlmToolBase):
     """Scores `vlm_technical`, `vlm_aesthetic` and `vlm_eyes_closed` (0 to 1) for every photo.
 
     By default it rejects only photos whose main face has closed eyes with high confidence;
-    rejecting by technical score is available but off.
+    closed eyes of a person who is laughing and closed eyes in a photo of a group are kept
+    (the owner decides that such a photo is worth keeping, #15). Rejecting by technical
+    score is available but off.
     """
 
     name = "vlm_judge"
@@ -106,21 +111,36 @@ class VlmJudge(VlmToolBase):
             "vlm_aesthetic": float(answer["aesthetic"]),
             "vlm_eyes_closed": eyes,
         }
-        reason = self._rejection(answer, eyes, ctx.options)
+        reason, hints = self._decision(answer, eyes, ctx.options)
         ctx.add_applied({"answer": answer, "rejected": reason})
         if reason:
-            return Verdict(keep=False, reason=reason, scores=scores)
-        return Verdict(keep=True, scores=scores)
+            return Verdict(keep=False, reason=reason, scores=scores, hints=hints)
+        return Verdict(keep=True, scores=scores, hints=hints)
 
     @staticmethod
-    def _rejection(answer: dict[str, Any], eyes: float, options: dict[str, Any]) -> str | None:
-        """The reason to reject the photo (prefixed `vlm:`), or None."""
+    def _decision(
+        answer: dict[str, Any], eyes: float, options: dict[str, Any]
+    ) -> tuple[str | None, list[str]]:
+        """(the reason to reject the photo, the hints); the reason is None when it is kept.
+
+        Closed eyes are not a reason to reject a photo when the person is laughing or
+        when the photo shows a group: one person with closed eyes does not spoil a photo
+        of many people (#15).
+        """
         why = str(answer["reason"]).strip()
         suffix = f" - {why}" if why else ""
         threshold = float(options.get("eyes_confidence", DEFAULT_EYES_CONFIDENCE))
+        hints: list[str] = []
         if options.get("reject_eyes", True) and eyes and eyes >= threshold:
-            return f"vlm: eyes closed (confidence {eyes:.2f}){suffix}"
+            face = answer["main_face"]
+            if bool(face["laughing"]):
+                hints.append("the eyes are closed, but the person is laughing")
+                return None, hints
+            if int(answer["people"]) > 1:
+                hints.append("one person has closed eyes in a photo of a group")
+                return None, hints
+            return f"vlm: eyes closed (confidence {eyes:.2f}){suffix}", hints
         below = int(options.get("reject_technical_below", 0))
         if below and int(answer["technical"]) <= below:
-            return f"vlm: technical quality {answer['technical']}/10{suffix}"
-        return None
+            return f"vlm: technical quality {answer['technical']}/10{suffix}", hints
+        return None, hints
