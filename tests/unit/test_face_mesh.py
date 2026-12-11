@@ -33,13 +33,23 @@ def landmark_session(presence: float = 5.0, record: list[Any] | None = None) -> 
     return FakeSession(compute, "input_12", (1, SIZE, SIZE, 3))
 
 
-def blend_session(left: float, right: float, record: list[Any] | None = None) -> FakeSession:
+def blend_session(
+    left: float,
+    right: float,
+    record: list[Any] | None = None,
+    *,
+    jaw: float = 0.0,
+    smile: float = 0.0,
+) -> FakeSession:
     def compute(feeds: Any) -> list[Any]:
         if record is not None:
             record.append(next(iter(feeds.values())))
         shapes = np.zeros(52, dtype=np.float32)
         shapes[face_mesh.EYE_BLINK_LEFT] = left
         shapes[face_mesh.EYE_BLINK_RIGHT] = right
+        shapes[face_mesh.JAW_OPEN] = jaw
+        shapes[face_mesh.MOUTH_SMILE_LEFT] = smile
+        shapes[face_mesh.MOUTH_SMILE_RIGHT] = smile
         return [shapes]
 
     return FakeSession(compute, "points", (1, 146, 2))
@@ -100,6 +110,48 @@ def test_scores_are_clipped_to_unit_range(monkeypatch: pytest.MonkeyPatch) -> No
         {"face-landmarks": landmark_session(), "face-blendshapes": blend_session(1.4, -0.2)},
     )
     assert face_mesh.blink_scores(image(), face_at()) == (1.0, 0.0)
+
+
+def test_the_expression_has_the_blinks_and_the_laugh(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_sessions(
+        monkeypatch,
+        {
+            "face-landmarks": landmark_session(),
+            "face-blendshapes": blend_session(0.8, 0.9, jaw=0.7, smile=0.6),
+        },
+    )
+    assert face_mesh.face_expression(image(), face_at()) == pytest.approx((0.8, 0.9, 0.6))
+
+
+def test_a_laugh_needs_an_open_mouth_and_a_smile(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A talking mouth (open, no smile) and a smile without an open mouth are not a laugh."""
+    install_sessions(
+        monkeypatch,
+        {
+            "face-landmarks": landmark_session(),
+            "face-blendshapes": blend_session(0.8, 0.9, jaw=0.7, smile=0.05),
+        },
+    )
+    assert face_mesh.face_expression(image(), face_at())[2] == pytest.approx(0.05)
+    install_sessions(
+        monkeypatch,
+        {
+            "face-landmarks": landmark_session(),
+            "face-blendshapes": blend_session(0.8, 0.9, jaw=0.02, smile=0.7),
+        },
+    )
+    assert face_mesh.face_expression(image(), face_at())[2] == pytest.approx(0.02)
+
+
+def test_no_face_presence_gives_no_expression(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_sessions(
+        monkeypatch,
+        {
+            "face-landmarks": landmark_session(presence=-4.0),
+            "face-blendshapes": blend_session(1, 1),
+        },
+    )
+    assert face_mesh.face_expression(image(), face_at()) is None
 
 
 def test_crop_levels_a_tilted_face() -> None:

@@ -7,6 +7,13 @@
   are in the photo and whether the main person is laughing; such a photo is kept with a
   hint. The prompt was versioned up, so the answers in the cache are asked again once.
 
+- **`eyes`:** closed eyes no longer reject a photo when the person is laughing or when the
+  photo shows a group (the owner's decision, #15). The blendshapes of the face say how much
+  it looks like laughter (an open mouth and a smile at the same time; the new option
+  `laugh_threshold`, default 0.35). In a photo of a group one person with closed eyes only
+  adds a hint; a photo in which every face that could be read has closed eyes is rejected
+  as before.
+
 - **`basic`:** a lens that is not in the lensfun database is now looked up in two more
   ways. The profile of the same lens without the version at the end of its name (`... OSS
   II` -> `... OSS`) is used as an approximation (the report says

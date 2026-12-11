@@ -117,7 +117,7 @@ and how each tool works: [docs/tools.md](docs/tools.md).
 | `link`, `copy` | import | symlink / copy the photos; optional `rename = "date"` | - |
 | `blur` (default) | cull | rejects photos that are blurry everywhere; checks the largest face if `yunet` is available | `yunet` (optional) |
 | `exposure` | cull | rejects extreme over- or underexposure, hints at moderate clipping | - |
-| `eyes` | cull | rejects photos whose main face has both eyes closed | `ai`, 3 models |
+| `eyes` | cull | rejects photos whose main face has both eyes closed (not when the person laughs or in a group) | `ai`, 3 models |
 | `duplicates` | cull | near-identical frames regardless of time: keeps the best | - |
 | `series` (default) | cull | keeps the best shot of a moment (frames seconds apart or one camera burst) | exiftool (optional) |
 | `aesthetic` | cull | aesthetic score 1-10 for ranking; rejects only if asked | `ai`, 1 model |
@@ -130,7 +130,7 @@ and how each tool works: [docs/tools.md](docs/tools.md).
 | `sky` | local | darkens the sky and adds contrast there only | `ai`, 1 model |
 | `lut` | style | 3D LUT from a `.cube` file | - |
 | `level` | crop | straightens a tilted horizon and crops the borders | - |
-| `vlm_judge` | cull | the model scores quality and rejects closed eyes | `llama-server`, 2 models |
+| `vlm_judge` | cull | the model scores quality and rejects closed eyes (not when the person laughs or in a group) | `llama-server`, 2 models |
 | `vlm_series` | cull | the model picks the best shot of each moment, keeps different scenes | `llama-server`, 2 models |
 | `vlm_edit` | develop | the model suggests the `adjust` parameters | `llama-server`, 3 models |
 | `vlm_local` | local | the model proposes region edits, masked by SAM 2.1 or soft boxes | `llama-server`, 3-4 models, `ai` for SAM |

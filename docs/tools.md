@@ -66,6 +66,15 @@ default 0.6; `strictness = "medium"` or `"high"` lower it to 0.5 or 0.4). If tha
 usable landmarks the photo is kept with a hint. Closed eyes of a smaller face only add a hint.
 Photos without a face are kept and get no score.
 
+Two cases keep a photo with closed eyes (the owner's decision, #15):
+
+- the person is laughing: the blendshapes show an open mouth and a smile at the same time
+  (the laugh score is the smaller of the two); the score must be at least `laugh_threshold`
+  (default 0.35);
+- the photo shows a group of people: one person with closed eyes does not spoil a photo of
+  many people. A photo of a group in which every face that could be read has closed eyes is
+  rejected as before.
+
 ### `duplicates`
 
 Frames whose perceptual hash is within `hash_distance` (default 4) of the first frame of a

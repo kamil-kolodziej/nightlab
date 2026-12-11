@@ -60,6 +60,9 @@ strictness = "low"
 
 [options.eyes]
 strictness = "low"
+# Closed eyes do not reject a photo when the person is laughing (the laugh score is the
+# smaller of an open mouth and a smile) or when the photo shows a group of people.
+# laugh_threshold = 0.35
 
 [options.duplicates]
 hash_distance = 4

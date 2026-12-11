@@ -76,6 +76,80 @@ def test_smaller_face_with_closed_eyes_only_gives_a_hint(
     assert len(verdict.hints) == 1 and "closed" in verdict.hints[0]
 
 
+def test_closed_eyes_of_a_laughing_person_keep_the_photo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The owner wants to keep such a photo (#15)."""
+    setup(monkeypatch, [(0.9, 0.9, 0.8, 0.7)])
+    verdict = judge(tmp_path)
+    assert verdict.keep and verdict.scores["eyes_open"] == pytest.approx(0.1)
+    assert verdict.hints and "laughing" in verdict.hints[0]
+
+
+def test_closed_eyes_of_a_person_who_is_not_laughing_are_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup(monkeypatch, [(0.9, 0.9, 0.6, 0.05)])  # an open mouth, but no smile
+    verdict = judge(tmp_path)
+    assert not verdict.keep and verdict.reason.startswith("eyes closed")
+
+
+def test_the_laugh_threshold_is_configurable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup(monkeypatch, [(0.9, 0.9, 0.5, 0.5)])  # the laugh score is 0.5
+    assert judge(tmp_path, laugh_threshold=0.4).keep
+    setup(monkeypatch, [(0.9, 0.9, 0.5, 0.5)])
+    assert not judge(tmp_path, laugh_threshold=0.6).keep
+
+
+def test_closed_eyes_in_a_photo_of_a_group_keep_the_photo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One person with closed eyes does not spoil a photo of many people (#15)."""
+    setup(monkeypatch, [(0.9, 0.9), (0.05, 0.1)], boxes=(220, 120))
+    verdict = judge(tmp_path)
+    assert verdict.keep
+    assert any("group" in hint for hint in verdict.hints)
+
+
+def test_a_group_where_everyone_has_closed_eyes_is_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup(monkeypatch, [(0.9, 0.9), (0.95, 0.95)], boxes=(220, 120))
+    verdict = judge(tmp_path)
+    assert not verdict.keep and "group" in verdict.reason
+
+
+def test_a_group_with_one_face_that_cannot_be_read_keeps_the_photo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only one face could be read: the closed eyes of that face do not reject the photo."""
+    install_detector(
+        monkeypatch,
+        lambda img: [yunet_row(50, 50, 220, 220), yunet_row(400, 50, 120, 120)],
+    )
+    presence = iter([5.0, -5.0])  # the largest face is found, the smaller one is not
+    install_sessions(
+        monkeypatch,
+        {
+            "face-landmarks": FakeSession(
+                lambda feeds: [
+                    np.zeros((1, 1, 1, 478 * 3), dtype=np.float32),
+                    np.full((1, 1, 1, 1), next(presence), np.float32),
+                    np.zeros((1, 1)),
+                ],
+                "input_12",
+                (1, 256, 256, 3),
+            ),
+            "face-blendshapes": blend_for([(0.95, 0.95)]),
+        },
+    )
+    verdict = judge(tmp_path)
+    assert verdict.keep
+    assert any("group" in hint for hint in verdict.hints)
+
+
 def test_no_faces_keeps_without_a_score(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     install_detector(monkeypatch, lambda img: [])
     install_sessions(
@@ -127,7 +201,9 @@ def test_strictness_changes_the_default_threshold(
 def test_option_validation() -> None:
     check = EyesJudge().validate_options
     assert check({"max_faces": 3, "blink_threshold": 0.5, "strictness": "medium"}) == []
+    assert check({"laugh_threshold": 0.4}) == []
     assert check({"max_faces": 0}) and check({"blink_threshold": 1.5})
+    assert check({"laugh_threshold": 0}) and check({"laugh_threshold": 1.5})
     assert check({"strictness": "x"}) and check({"nope": 1}) and check({"max_faces": True})
 
 

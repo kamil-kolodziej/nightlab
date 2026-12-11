@@ -22,6 +22,10 @@ CROP_MARGIN = 1.5
 #: Index of eyeBlinkLeft / eyeBlinkRight in the 52 blendshapes.
 EYE_BLINK_LEFT = 9
 EYE_BLINK_RIGHT = 10
+#: Index of jawOpen / mouthSmileLeft / mouthSmileRight in the 52 blendshapes.
+JAW_OPEN = 25
+MOUTH_SMILE_LEFT = 44
+MOUTH_SMILE_RIGHT = 45
 #: Face-presence logit below which the crop is treated as "no face".
 PRESENCE_MIN = 0.0
 
@@ -54,8 +58,30 @@ def face_crop(image: NDArray[Any], face: Face) -> tuple[NDArray[Any], NDArray[An
     return crop, matrix
 
 
+def face_expression(image: NDArray[Any], face: Face) -> tuple[float, float, float] | None:
+    """(eyeBlinkLeft, eyeBlinkRight, laugh), each 0 to 1; None if no face is found.
+
+    `laugh` says how much the face looks like laughter: an open mouth and a smile at the
+    same time. A smile alone or an open mouth alone (a person who talks) is not a laugh.
+    """
+    values = _blendshapes(image, face)
+    if values is None:
+        return None
+    left = float(np.clip(values[EYE_BLINK_LEFT], 0.0, 1.0))
+    right = float(np.clip(values[EYE_BLINK_RIGHT], 0.0, 1.0))
+    jaw = float(np.clip(values[JAW_OPEN], 0.0, 1.0))
+    smile = max(float(values[MOUTH_SMILE_LEFT]), float(values[MOUTH_SMILE_RIGHT]))
+    return left, right, min(jaw, smile)
+
+
 def blink_scores(image: NDArray[Any], face: Face) -> tuple[float, float] | None:
     """(eyeBlinkLeft, eyeBlinkRight), each 0 (open) to 1 (closed); None if no face is found."""
+    expression = face_expression(image, face)
+    return None if expression is None else (expression[0], expression[1])
+
+
+def _blendshapes(image: NDArray[Any], face: Face) -> NDArray[Any] | None:
+    """The 52 blendshape scores of the face; None if no face is found in the crop."""
     crop, _ = face_crop(image, face)
     rgb = np.ascontiguousarray(crop[:, :, ::-1]).astype(np.float32) / np.float32(255.0)
 
@@ -67,7 +93,4 @@ def blink_scores(image: NDArray[Any], face: Face) -> tuple[float, float] | None:
 
     blend = get_session(BLENDSHAPES_MODEL)
     shapes = blend.run(None, {blend.get_inputs()[0].name: points[None].astype(np.float32)})
-    values = np.asarray(shapes[0], dtype=np.float32).reshape(-1)
-    left = float(np.clip(values[EYE_BLINK_LEFT], 0.0, 1.0))
-    right = float(np.clip(values[EYE_BLINK_RIGHT], 0.0, 1.0))
-    return left, right
+    return np.asarray(shapes[0], dtype=np.float32).reshape(-1)
