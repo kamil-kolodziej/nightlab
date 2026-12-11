@@ -133,6 +133,22 @@ def test_the_box_mask_needs_no_models(photo: Path) -> None:
     assert np.array_equal(read_image(result)[120:], read_image(photo)[120:])
 
 
+def test_the_report_says_how_much_of_the_picture_a_mask_covers(
+    photo: Path, sam: tuple[FakeEncoder, FakeDecoder]
+) -> None:
+    """The coverage of every mask is in the report (#9)."""
+    _, ctx, _, _ = run_tool(photo, [answer(edit(exposure_ev=-0.5))])
+    region = ctx.applied["regions"][0]
+    assert region["mask"] == "sam"
+    assert region["coverage"] == pytest.approx(0.5, abs=0.05)
+
+
+def test_the_coverage_of_a_box_mask_is_reported(photo: Path) -> None:
+    _, ctx, _, _ = run_tool(photo, [answer(edit(exposure_ev=-0.5))], {"mask": "box"})
+    region = ctx.applied["regions"][0]
+    assert 0.4 < region["coverage"] < 0.5  # the edges of the box fade out
+
+
 def test_two_edits_apply_one_after_the_other(photo: Path) -> None:
     edits = answer(
         edit("sky", (0, 0, 1, 0.5), exposure_ev=-0.3),
@@ -238,6 +254,9 @@ def test_a_useless_sam_mask_falls_back_to_the_box_and_says_so(
     assert ctx.applied["regions"][0]["mask"] == "box (sam mask unusable)"
     assert report.problems[0].kind == "bad_mask" and report.problems[0].fallback
     assert linear(result)[20, 100, 0] < linear(photo)[20, 100, 0]
+    # the coverage of the empty SAM mask is in the report (#9)
+    assert ctx.applied["regions"][0]["sam_coverage"] == 0.0
+    assert ctx.applied["regions"][0]["coverage"] > 0.4  # the box mask that was used instead
 
 
 def test_sam_is_prompted_with_the_box_in_image_pixels(

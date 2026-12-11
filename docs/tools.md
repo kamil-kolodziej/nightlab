@@ -301,6 +301,8 @@ Setup, the `[vlm]` table and an overview are in the [README](../README.md#local-
   indoors (the scene description of `vlm_judge` is used when it is there) and the mask must
   cover enough of the picture and reach the top of it. A window or a picture on the wall is
   not the sky, and a dropped sky edit is reported and hinted.
+  The report says how much of the picture every mask covered (`coverage`, a share of the
+  picture); when a SAM mask was rejected, `sam_coverage` says how much it covered.
 - `vlm_crop` (crop, off by default): proposes a crop (at most `max_crop` = 15 % per side, keeping
   the aspect ratio unless `free_aspect = true`) and confirms or vetoes the level correction that
   `level` would apply (the answer `none` while a tilt was found counts as a veto, that is no

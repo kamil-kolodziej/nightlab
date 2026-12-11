@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`vlm_local`:** the report says how much of the picture every mask covered (`coverage`),
+  and how much a rejected SAM mask covered (`sam_coverage`). Without it the open problem of
+  the masks that cover nothing could not be checked.
 - **`basic`:** the report says whether the lens was really corrected. `lens_correction` was
   the value of the option, so it said `true` even when no profile was found (no lensfun
   profile or no lens name in the EXIF data). It is now the result: `true` with the name of
