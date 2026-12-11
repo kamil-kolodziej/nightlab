@@ -12,7 +12,7 @@ Gałąź: `minimax/zgloszenia`. Nic nie zostało wypchnięte, dodano zdalnych re
 
 | Zgłoszenie | Stan | Commit |
 |---|---|---|
-| Kolor skóry (priorytet 1) | zrobione | `be900c9`, `ec218e9` |
+| Kolor skóry (priorytet 1) | zrobione | `be900c9`, `ec218e9`, `430bfab`, `ad8e7e0` |
 | #1 `level` nie wykrywa horyzontu | zrobione | `3b4322f` |
 | #2 brak profilu lensfun | **częściowo** | `4b2d0db` |
 | #3 `blur` myli gładką treść z nieostrością | zrobione | `a44fa85` |
@@ -32,9 +32,9 @@ Gałąź: `minimax/zgloszenia`. Nic nie zostało wypchnięte, dodano zdalnych re
 | #17 porównania przed/po | zrobione | `73c1d45` |
 | #18 testy na prawdziwych modelach i test akceptacyjny | zrobione | `e6409f5` |
 | #19 `ubatch` dla llama-server | zrobione | `385ae35` |
-| Krok z udziałem człowieka | zrobione | `bdd921d` |
+| Krok z udziałem człowieka | zrobione | `bdd921d`, `cfc0ad9`, `33667bf` |
 
-Testy: `pytest` — 1798 przechodzą, 2 pomijane (testy na realnych modelach i na zestawie
+Testy: `pytest` — 1804 przechodzą, 2 pomijane (testy na realnych modelach i na zestawie
 testowym), 1 nie przechodzi w tym kontenerze (`test_real_lensfun_database_with_common_gear`:
 brakuje `libglib-2.0.so.0` dla `lensfunpy` — środowisko, nie kod). `ruff check`,
 `ruff format --check` i `mypy src` (strict) przechodzą.
@@ -96,6 +96,21 @@ Przeanalizowałem całą ścieżkę zmiany koloru (`develop` → `local` → `st
 - **Miejsce pomiaru**: kolor skóry mierzony jest w centralnej części prostokąta twarzy,
   po odfiltrowaniu pikseli, które nie wyglądają na skórę (zbyt ciemne, zbyt jasne,
   bezbarwne, o innym odcieniu), a nie z całego kadru.
+- **Gdy strażnik nie może działać, mówi o tym** (`ad8e7e0`): bez modelu twarzy (`yunet`)
+  nie ma twarzy do ochrony i strażnik robiłby po cichu nic — skóra nie była chroniona, a
+  nikt o tym nie wiedział. Teraz każde zdjęcie dostaje podpowiedź („skin guard: it could
+  not run, the face model is missing”), raport ma wpis `skin_guard.unavailable`, a log mówi
+  o tym raz. Na stacjonarce model jest pobierany razem z resztą (`nightlab models
+  download`), więc ten komunikat nie powinien się pojawić.
+
+### Co sprawdziłem dodatkowo (pomiar własnych tonów skóry)
+
+Przeliczyłem własne funkcje nightlab (`tonemap` + `saturate` z kroku `basic`) na
+przykładowych odcieniach skóry w sRGB: krzywa filmowa przesuwa odcień w stronę żółtego
+(o +4° do +17°) i **obniża** chromę, więc krok `basic` nie przesuwa skóry w stronę
+pomarańczu — 8 % nasycenia z kroku `basic` nie wystarcza, żeby zrobić skórę bardziej
+pomarańczową niż była. To samo dotyczy kroku `develop` w całości: to on ustala „stan
+wyjściowy”, wobec którego strażniki w `vlm_edit` i `vlm_local` liczą swoje korekty.
 
 ### Jak sprawdziłem
 
@@ -378,6 +393,9 @@ zdjęcia).
   uruchomienie pełnego zestawu.
 - Jeden test (`test_interrupt_kills_the_whole_process_group_and_reraises`) bywa
   niestabilny pod obciążeniem — sprawdzony na czystym drzewie: to nie jest regresja.
+  **Naprawiony w tej rundzie** (`274c698`): sygnał jest asynchroniczny, a test sprawdzał
+  proces zaraz po nim, zanim zniknął. Teraz czeka na koniec (do 5 s); sam kod —
+  „cała grupa procesów dostaje SIGKILL” — był i jest poprawny.
 - `ruff check`, `ruff format --check`, `mypy src` (strict) — przechodzą.
 - Testy syntetyczne: skóra (pomarańczowa, naturalna, czarno-biała, maska na włosy),
   horyzont, ostrość, ciemne zdjęcie, duplikaty, balans bieli, korekta w iteracji, maski SAM,

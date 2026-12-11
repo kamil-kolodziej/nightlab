@@ -11,7 +11,7 @@ import pytest
 from nightlab.cli import main
 from nightlab.config import parse_config
 from nightlab.registry import Registry
-from nightlab.report import RejectedEntry, RunReport, StepStats
+from nightlab.report import HintEntry, RejectedEntry, RunReport, StepStats
 from tests.fakes import make_registry
 from tests.helpers import make_input, write_config
 from tests.unit.test_engine import do_run, folder, make_job
@@ -148,6 +148,66 @@ def test_a_resumed_run_keeps_the_data_of_the_earlier_runs(tmp_path: Path) -> Non
     # the photo that ran again has the fresh data
     assert last["applied"]["P2"]["develop"]["scorer"] == {"quality": 0.5}
     assert sum(1 for hint in last["hints"] if hint["photo"] == "P2") == 1
+
+
+def put_back(job: Any, stem: str) -> None:
+    """Put a photo back into the cull folder, so that the tools run again for it."""
+    moved = False
+    for step in ("develop", "local", "style", "retouch", "crop", "export"):
+        source = folder(job, step) / f"{stem}.JPG"
+        if source.exists():
+            if step == "develop":
+                os.replace(source, folder(job, "cull") / f"{stem}.JPG")
+                moved = True
+            else:
+                source.unlink()
+    assert moved, "the photo was not in the step folders"
+    (job.output / f"{stem}.JPG").unlink(missing_ok=True)
+
+
+def test_a_resumed_run_replaces_the_outdated_hints(tmp_path: Path) -> None:
+    """A tool that runs again replaces the older hints of the same photo and step."""
+    job, _, cfg = four(tmp_path, develop="scorer")
+    do_run(job, cfg)
+    put_back(job, "P2")
+    do_run(job, cfg)
+    last = read_report(job)["last_run"]
+    hints = [hint for hint in last["hints"] if hint["photo"] == "P2"]
+    assert len(hints) == 1, "the outdated hint of the earlier run is still in the report"
+    assert hints[0]["text"] == "scorer hint for P2"
+    # the photos this run did not touch keep their hints
+    assert sum(1 for hint in last["hints"] if hint["photo"] == "P3") == 1
+
+
+def test_a_resumed_run_replaces_the_outdated_applied_data(tmp_path: Path) -> None:
+    """The data of a tool that ran again replaces the older one (it is not merged with it)."""
+    report = RunReport()
+    report.carry_over(
+        {
+            "applied": {"P1": {"develop": {"tool": {"temperature": -0.2, "tint": 0.3}}}},
+            "scores": {"P1": {"sharpness": 10.0, "blur": 0.9}},
+            "hints": [{"photo": "P1", "step": "develop", "tool": "tool", "text": "old"}],
+        }
+    )
+    report.add_applied("P1", "develop", "tool", {"temperature": 0.1})
+    report.scores.setdefault("P1", {}).update({"sharpness": 20.0})
+    report.hints.append(HintEntry("P1", "develop", "tool", "new"))
+    last = report.to_dict()["last_run"]
+    assert last["applied"] == {"P1": {"develop": {"tool": {"temperature": 0.1}}}}
+    assert last["scores"] == {"P1": {"sharpness": 20.0, "blur": 0.9}}
+    assert [hint["text"] for hint in last["hints"]] == ["new"]
+
+
+def test_the_data_of_the_photos_that_did_not_run_is_kept(tmp_path: Path) -> None:
+    """The data of a photo this run did not touch stays in the report."""
+    job, _, cfg = four(tmp_path, develop="scorer")
+    do_run(job, cfg)
+    put_back(job, "P2")
+    do_run(job, cfg)
+    last = read_report(job)["last_run"]
+    assert last["applied"]["P3"] == {"develop": {"scorer": {"quality": 0.5}}}
+    assert last["scores"]["P3"] == {"quality": 0.5}
+    assert any(hint["photo"] == "P3" for hint in last["hints"])
 
 
 def test_an_unreadable_previous_report_does_not_stop_the_run(tmp_path: Path) -> None:

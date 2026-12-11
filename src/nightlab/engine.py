@@ -405,7 +405,7 @@ class _Engine:
                 step=step,
                 tool=OWNER,
                 reason=REASON,
-                scores=dict(self.report.scores.get(stem, {})),
+                scores=dict(self.report.merged_scores().get(stem, {})),
                 since=datetime.now().astimezone().isoformat(timespec="seconds"),
             )
         )

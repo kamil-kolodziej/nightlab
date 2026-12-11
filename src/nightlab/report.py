@@ -119,6 +119,11 @@ class RunReport:
     carried_hints: list[HintEntry] = field(default_factory=list)
     #: what the run did with the vision-language model; None if no tool needed it
     vlm: VlmReport | None = None
+    #: the data of the earlier runs; merged with the data of this run when the report is
+    #: written (the merge needs to know what this run has written, so it cannot be done
+    #: when the run begins)
+    previous_applied: Any = None
+    previous_scores: Any = None
 
     def add_applied(self, photo: str, step: str, tool: str, data: dict[str, Any]) -> None:
         self.applied.setdefault(photo, {}).setdefault(step, {}).setdefault(tool, {}).update(data)
@@ -126,14 +131,35 @@ class RunReport:
     def carry_over(self, previous: Mapping[str, Any]) -> None:
         """Take over the data of an earlier run, so that a resumed run does not lose it.
 
-        The `applied` data of the earlier run stays for the photos that were not processed
-        again (the data of a tool that ran again replaces the older one), the scores stay
-        per score name and the hints per photo and step (the hints of this run replace the
-        older ones of the same photo and step).
+        The data is merged when the report is written (see `merged_applied`,
+        `merged_scores` and `merged_hints`): the `applied` data of the earlier run stays
+        for the photos that were not processed again (the data of a tool that ran again
+        replaces the older one), the scores stay per score name and the hints per photo
+        and step (the hints of this run replace the older ones of the same photo and step).
         """
-        self.applied = _merge_applied(previous.get("applied"), self.applied)
-        self.scores = _merge_scores(previous.get("scores"), self.scores)
-        self.carried_hints = _merge_hints(previous.get("hints"), self.hints)
+        self.previous_applied = previous.get("applied")
+        self.previous_scores = previous.get("scores")
+        self.carried_hints = _hints_of(previous.get("hints"))
+
+    def merged_applied(self) -> Applied:
+        """The `applied` data of the earlier runs and of this run.
+
+        The data of a tool that ran again replaces the older one (it is not merged with
+        it), the data of the photos this run did not touch is kept.
+        """
+        return _merge_applied(self.previous_applied, self.applied)
+
+    def merged_scores(self) -> dict[str, dict[str, float]]:
+        """The scores of the earlier runs and of this run (per photo and score name)."""
+        return _merge_scores(self.previous_scores, self.scores)
+
+    def merged_hints(self) -> list[HintEntry]:
+        """The hints of the earlier runs and of this run.
+
+        The hints of this run replace the older ones of the same photo and step: a hint
+        that is still true is kept, an outdated one is dropped.
+        """
+        return _merge_hints(self.carried_hints, self.hints)
 
     @property
     def error_count(self) -> int:
@@ -164,8 +190,8 @@ class RunReport:
                 "steps": steps,
                 "errors": [asdict(p) for p in self.problems],
                 "warnings": self.warnings,
-                "hints": [asdict(h) for h in (*self.carried_hints, *self.hints)],
-                "scores": self.scores,
+                "hints": [asdict(h) for h in self.merged_hints()],
+                "scores": self.merged_scores(),
             },
             "rejected": {
                 photo: {
@@ -181,8 +207,9 @@ class RunReport:
         last: dict[str, Any] = data["last_run"]
         if self.stopped is not None:
             last["stopped"] = self.stopped
-        if self.applied:
-            last["applied"] = self.applied
+        applied = self.merged_applied()
+        if applied:
+            last["applied"] = applied
         if self.vlm is not None:
             last["vlm"] = self.vlm.to_dict()
         return data
@@ -349,22 +376,23 @@ def _merge_scores(
     return merged
 
 
-def _merge_hints(previous: Any, current: list[HintEntry]) -> list[HintEntry]:
+def _merge_hints(previous: list[HintEntry], current: list[HintEntry]) -> list[HintEntry]:
     """The hints of the earlier runs, without the ones this run replaces.
 
     A hint of an earlier run is kept unless this run has hints for the same photo and
     step: then the older ones are outdated.
     """
-    merged: list[HintEntry] = []
     fresh = {(hint.photo, hint.step) for hint in current}
-    if isinstance(previous, list):
-        for raw in previous:
-            hint = _hint_entry(raw)
-            if hint is None or (hint.photo, hint.step) in fresh:
-                continue
-            merged.append(hint)
-    merged.extend(current)
-    return merged
+    kept = [hint for hint in previous if (hint.photo, hint.step) not in fresh]
+    return kept + list(current)
+
+
+def _hints_of(raw: Any) -> list[HintEntry]:
+    """The hints of a stored report (the ones that cannot be understood are dropped)."""
+    if not isinstance(raw, list):
+        return []
+    hints = (_hint_entry(item) for item in raw)
+    return [hint for hint in hints if hint is not None]
 
 
 def _hint_entry(raw: Any) -> HintEntry | None:

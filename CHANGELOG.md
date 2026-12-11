@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The report of a resumed run:** the data of a tool that ran again now replaces the data
+  of the earlier run instead of being merged with it. Before, the report of a resumed run
+  showed the old hint of a photo next to the new one and the parameters the tool did not
+  apply any more (the old `tint` next to the new `temperature`, for example). The data of
+  the photos the run did not touch is kept, as before.
+
 - **Skin:** when the face model is missing the guard cannot find a face and does nothing -
   the skin was not protected and nobody knew. Every photo now gets a hint that says so, the
   report says it too and the log says it once.
