@@ -35,6 +35,8 @@ class LensResult:
 
     image: F32
     hint: str | None = None
+    #: The name of the lens profile that was used; None when nothing was corrected.
+    profile: str | None = None
 
 
 def _lensfun() -> Any:
@@ -99,12 +101,18 @@ def apply_lens_correction(image: F32, meta: Metadata, vignetting: float = 1.0) -
     vignetted = bool(modifier.apply_color_modification(work))
     if vignetted and vignetting < 1.0:
         work = image + np.float32(vignetting) * (work - image)
+    profile = _profile_name(profiles[0])
     geometry = _remap(work, modifier, width, height)
     if geometry is None:
         if not vignetted:
             return LensResult(image, f"no lens calibration data for {meta.lens_model}")
-        return LensResult(work)
-    return LensResult(geometry)
+        return LensResult(work, profile=profile)
+    return LensResult(geometry, profile=profile)
+
+
+def _profile_name(profile: Any) -> str:
+    """The name of a lens profile of the database (lensfun calls it the name of the lens)."""
+    return str(getattr(profile, "name", "") or getattr(profile, "model", "") or "unknown lens")
 
 
 def _find_camera(database: Any, make: str, model: str) -> Any:

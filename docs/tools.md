@@ -124,7 +124,10 @@ model, for ranking. It never rejects unless `reject_below` is set (a number from
 chromatic aberration and vignetting from the [lensfun](https://lensfun.github.io/) database,
 looked up by the EXIF camera and lens name and applied in linear light before tone mapping.
 A lens that is not in the database leaves the photo as it is and adds the hint
-`lens not in lensfun database: <name>`. `lens_correction = false` switches it off.
+`lens not in lensfun database: <name>`. `lens_correction = false` switches it off. The
+report says what really happened: `lens_correction` is `true` only when a profile was used
+(then `lens_profile` names it), otherwise it is `false` and `lens_correction_reason` says
+why nothing was corrected.
 
 `vignetting` (a number from 0 to 1, default `0.5`) sets the strength of the vignetting
 correction: each pixel is multiplied by `1 + vignetting * (gain - 1)`, where `gain` is the

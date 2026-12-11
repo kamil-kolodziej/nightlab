@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`basic`:** the report says whether the lens was really corrected. `lens_correction` was
+  the value of the option, so it said `true` even when no profile was found (no lensfun
+  profile or no lens name in the EXIF data). It is now the result: `true` with the name of
+  the profile in `lens_profile`, or `false` with the reason in `lens_correction_reason`.
 - **`duplicates`:** the better copy of a photo is kept now. The copies were ranked only by
   the scores measured on a preview (`eyes_open`, `sharpness`), and the artefacts of a JPEG
   raise that sharpness, so a smaller copy (75 % of the size, JPEG q80) could beat the

@@ -84,6 +84,14 @@ def test_unknown_lens_leaves_the_image_and_gives_a_hint(monkeypatch: pytest.Monk
     result = lens.apply_lens_correction(image, sample_meta(lens_model="Mystery Prime 85mm"))
     assert result.image is image
     assert result.hint == "lens not in lensfun database: Mystery Prime 85mm"
+    assert result.profile is None
+
+
+def test_the_profile_that_was_used_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The report has to say which profile was used (#13)."""
+    install_lensfun(monkeypatch)
+    result = lens.apply_lens_correction(grid(), sample_meta())
+    assert result.hint is None and result.profile == "Example Zoom 18-55mm"
 
 
 def test_unknown_camera_gives_a_hint(monkeypatch: pytest.MonkeyPatch) -> None:

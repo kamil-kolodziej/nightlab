@@ -319,7 +319,6 @@ class BasicDevelop:
                     "(it applies to the AI models)"
                 )
         lens = bool(ctx.options.get("lens_correction", True))
-        applied["lens_correction"] = lens
         if lens:
             corrected = apply_lens_correction(
                 lin, meta, vignetting=float(ctx.options.get("vignetting", DEFAULT_VIGNETTING))
@@ -327,6 +326,14 @@ class BasicDevelop:
             if corrected.hint:
                 ctx.add_hint(corrected.hint)
             lin = corrected.image
+            # the report says what really happened, not what was asked for (#13)
+            applied["lens_correction"] = corrected.profile is not None
+            if corrected.profile:
+                applied["lens_profile"] = corrected.profile
+            else:
+                applied["lens_correction_reason"] = corrected.hint or "no lens profile was used"
+        else:
+            applied["lens_correction"] = False
         exposed, gain = auto_exposure(lin, target_key)
         del lin
         applied["exposure_gain_ev"] = round(math.log2(gain), 3)

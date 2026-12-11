@@ -55,6 +55,7 @@ class FakeCamera:
 class FakeLens:
     def __init__(self, model: str) -> None:
         self.model = model
+        self.name = model  # lensfun calls the display name of a lens its name
 
 
 class FakeModifier:

@@ -54,6 +54,34 @@ def test_unknown_lens_adds_a_hint_and_keeps_going(
     assert ctx.hints and "not in lensfun database" in ctx.hints[0]
 
 
+def test_the_report_says_that_no_correction_happened(
+    setup: tuple[Path, Path], tmp_path: Path, ctx_factory: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The report must not claim a correction that did not happen (#13)."""
+    install_lensfun(monkeypatch, lenses=())
+    _, ctx = develop(*setup, tmp_path, ctx_factory)
+    assert ctx.applied["lens_correction"] is False
+    assert "not in lensfun database" in ctx.applied["lens_correction_reason"]
+    assert "lens_profile" not in ctx.applied
+
+
+def test_the_report_names_the_profile_that_was_used(
+    setup: tuple[Path, Path], tmp_path: Path, ctx_factory: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = install_lensfun(monkeypatch, lenses=("Test Lens 50mm",))
+    database.cameras = ("TC-1",)
+    _, ctx = develop(*setup, tmp_path, ctx_factory, lens_correction=True)
+    assert ctx.applied["lens_correction"] is True
+    assert ctx.applied["lens_profile"] == "Test Lens 50mm"
+
+
+def test_the_report_says_that_the_correction_is_off(
+    setup: tuple[Path, Path], tmp_path: Path, ctx_factory: Any
+) -> None:
+    _, ctx = develop(*setup, tmp_path, ctx_factory, lens_correction=False)
+    assert ctx.applied["lens_correction"] is False
+
+
 def test_known_lens_is_corrected(
     setup: tuple[Path, Path], tmp_path: Path, ctx_factory: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
