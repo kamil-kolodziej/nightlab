@@ -1,6 +1,7 @@
 """The skin guard: faces are looked at before and after an edit, and an edit that pushes skin
 towards orange is scaled back (code only, no model question)."""
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,7 @@ PINK = (238, 190, 180)
 DEEP = (90, 56, 37)
 ORANGE = (230, 140, 70)
 GREY = (128, 128, 128)
+BLUE_HAIR = (30, 40, 190)
 
 
 def scene(rgb: tuple[int, int, int] = MEDIUM) -> Any:
@@ -53,6 +55,16 @@ def one_face(monkeypatch: pytest.MonkeyPatch) -> Any:
 @pytest.fixture
 def no_face(monkeypatch: pytest.MonkeyPatch) -> Any:
     return install_detector(monkeypatch, lambda image: [])
+
+
+def _colour(region: Any) -> tuple[float, float]:
+    """The median hue and chroma of a region (OkLCh)."""
+    from nightlab.tools.adjust import _to_oklab
+    from nightlab.tools.colour import srgb_decode
+
+    lab = _to_oklab(srgb_decode(region.reshape(-1, 3)[:, ::-1]))
+    a, b = float(np.median(lab[:, 1])), float(np.median(lab[:, 2]))
+    return math.degrees(math.atan2(b, a)) % 360.0, math.hypot(a, b)
 
 
 def face() -> faces.Face:
@@ -316,6 +328,20 @@ def test_a_natural_skin_is_not_touched(one_face: Any) -> None:
     assert after.hue == pytest.approx(baseline.hue, abs=0.2)
     assert after.chroma == pytest.approx(baseline.chroma, abs=0.002)
     assert record["corrections"] == []
+
+
+def test_the_correction_does_not_touch_a_colour_that_is_not_skin(one_face: Any) -> None:
+    """Hair of another colour inside the face box keeps its colour."""
+    image = scene(ORANGE)
+    x, y, w, h = (int(v) for v in FACE)
+    hair = (slice(y, y + h // 3), slice(x, x + w))
+    image[hair] = np.array(BLUE_HAIR[::-1], dtype=np.float32) / 255.0
+    ctx = ToolContext(photo_id="P")
+    _, final = guard_edit(image, AdjustParams(exposure_ev=0.2), ctx)
+    before = _colour(image[hair])
+    after = _colour(final[hair])
+    assert after[0] == pytest.approx(before[0], abs=2.0)  # the hue did not move
+    assert after[1] == pytest.approx(before[1], rel=0.08)  # the chroma did not drop
 
 
 def test_the_correction_never_adds_colour(one_face: Any) -> None:

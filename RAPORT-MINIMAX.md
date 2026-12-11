@@ -56,7 +56,11 @@ Przeanalizowałem całą ścieżkę zmiany koloru (`develop` → `local` → `st
    kolor (najpierw globalnie, potem miejscowo), a każda z tych poprawek była liczona
    osobno.
 3. **Maska obejmowała nie-skórę.** Korekcja skóry działała na całym prostokącie twarzy;
-   włosy, tło i wargi o odcieniu zbliżonym do skóry były przesuwane razem ze skórą.
+   włosy, tło i wargi o odcieniu zbliżonym do skóry były przesuwane razem ze skórą — przy
+   mocno nasyconych włosach (np. rudych) traciły one nasycenie razem ze skórą. **Naprawione
+   w tej rundzie**: korekcja obejmuje teraz tylko piksele, których odcień jest bliski
+   odcieniowi skóry tej twarzy (`CORRECT_HUE_WINDOW = 22°`), więc włosy i tło innego
+   koloru zachowują swój kolor.
 4. **Kolejność kroków.** `basic` (autoekspozycja, tonemap, +8 % nasycenia) działał przed
    strażnikiem skóry, więc strażnik mierzył skórę *po* zmianie bazowej i oceniał korektę
    względem nowej bazy, a nie względem zdjęcia wejściowego.
@@ -98,7 +102,9 @@ Przeanalizowałem całą ścieżkę zmiany koloru (`develop` → `local` → `st
 Testy syntetyczne na atrapach skóry (`tests/unit/test_skin*.py`): pomarańczowa skóra,
 skóra w dobrym zakresie, skóra żółta, czarno-białe zdjęcie, zdjęcie z twarzą w cieniu,
 przypadek „korekta poprawia”, przypadek „korekta psuje” (musi zostać osłabiona albo
-cofnięta) oraz przypadek maski obejmującej włosy. Testy sprawdzają też, że próg
+cofnięta) oraz przypadek, w którym wewnątrz prostokąta twarzy jest mocno nasycony
+„włos” innego odcienia — korekcja nie może go ruszyć (test wykrywa regresję: z szeroką
+maską włos tracił 16 % nasycenia). Testy sprawdzają też, że próg
 `max_chroma_gain` i `max_orange_shift` działają na *przesunięcie* odcienia, a nie tylko
 na wartość bezwzględną.
 

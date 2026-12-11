@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Skin:** the correction of the skin touches only the pixels that look like the skin of
+  the face: their hue has to be near the hue of the skin of that face. Hair, the background
+  and the lips of another colour keep their colour, even when they lie inside the face box
+  (before, the whole box was corrected, so a strongly coloured hair lost colour with the
+  skin).
+
 - **`nightlab review`:** a new command that shows the photos of a job in the browser
   (`nightlab review --job OUT`) and lets the owner decide which ones stay: every photo has
   a picture, what the judges said about it and the buttons *keep*, *reject* and *undo*.

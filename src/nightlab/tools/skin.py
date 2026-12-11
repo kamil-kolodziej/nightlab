@@ -72,7 +72,9 @@ SKIN_MIN_SHARE = 0.3
 #: already too orange (hue 56) or too yellow (hue 97) has to be found as well.
 CORRECT_LIGHTNESS = (0.12, 0.98)
 CORRECT_MIN_CHROMA = 0.015
-CORRECT_HUES = (0.0, 150.0)
+#: How far the hue of a pixel may be from the hue of the skin of the face to be corrected
+#: with it (degrees). Hair and the background of another colour are left alone.
+CORRECT_HUE_WINDOW = 22.0
 #: The mask of the correction fades out over this share of the face size.
 FEATHER = 0.08
 
@@ -326,7 +328,7 @@ class SkinGuard:
             if not _needs_correction(after, base, settings):
                 continue
             hue_delta, factor, complete = plan_correction(after, target, settings)
-            if not _correct_face(image, full, hue_delta, factor):
+            if not _correct_face(image, full, hue_delta, factor, after.hue):
                 notes.append({"issue": "no skin pixels to correct", "hue": after.hue})
                 continue
             notes.append(
@@ -366,8 +368,14 @@ def _needs_correction(after: Skin, base: Skin, settings: SkinSettings = DEFAULT_
     return not skin_ok(base, after, settings)
 
 
-def _correct_face(image: F32, face: faces.Face, hue_delta: float, factor: float) -> bool:
+def _correct_face(
+    image: F32, face: faces.Face, hue_delta: float, factor: float, hue_centre: float
+) -> bool:
     """Rotate the hue and reduce the chroma of the skin pixels of `face` (in place).
+
+    Only the pixels that look like the skin of this face are touched: their hue has to be
+    near the hue of the skin (`hue_centre`). Hair, the background and the lips of another
+    colour keep their colour, even when they lie inside the face box.
 
     Returns False when the face has no skin to correct.
     """
@@ -382,12 +390,12 @@ def _correct_face(image: F32, face: faces.Face, hue_delta: float, factor: float)
     lab = _to_oklab(srgb_decode(region[..., ::-1]))
     chroma = np.hypot(lab[..., 1], lab[..., 2])
     hue = np.degrees(np.arctan2(lab[..., 2], lab[..., 1]))
+    distance = np.abs((hue - hue_centre + 180.0) % 360.0 - 180.0)
     mask = (
         (lab[..., 0] >= CORRECT_LIGHTNESS[0])
         & (lab[..., 0] <= CORRECT_LIGHTNESS[1])
         & (chroma >= CORRECT_MIN_CHROMA)
-        & (hue >= CORRECT_HUES[0])
-        & (hue <= CORRECT_HUES[1])
+        & (distance <= CORRECT_HUE_WINDOW)
     )
     if int(mask.sum()) < MIN_PIXELS:
         return False
