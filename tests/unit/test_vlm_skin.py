@@ -7,7 +7,7 @@ import pytest
 
 from nightlab import vlm
 from nightlab.tools.imageio import read_image, to_float, write_tiff16
-from nightlab.tools.skin import measure, skin_ok
+from nightlab.tools.skin import is_natural, measure, skin_ok
 from nightlab.tools.vlm_edit import SCHEMA_VERSION, VlmEdit
 from nightlab.tools.vlm_local import VlmLocal
 from tests.onnx_fakes import install_detector, yunet_row
@@ -191,9 +191,14 @@ def test_vlm_local_judges_only_the_colour_part_of_an_edit(
     install_detector(monkeypatch, lambda image: [yunet_row(*FACE)])
     photo = skin_photo(tmp_path / "A.tif", rgb)
     edits = answer(edit("background", (0, 0, 1000, 1000), exposure_ev=0.7, temperature=0.05))
-    _, ctx, _, _ = run_local(photo, [edits], {"mask": "box"})
-    assert ctx.applied["skin_guard"]["to"] == 0.05 and ctx.hints == []
+    result, ctx, _, _ = run_local(photo, [edits], {"mask": "box"})
+    # the tone edit is not scaled back: only the colour part is judged
+    assert ctx.applied["skin_guard"]["to"] == 0.05
+    assert ctx.applied["skin_guard"]["scale"] == 1.0
     assert ctx.applied["regions"][0]["temperature"] == 0.05
+    # the skin is natural afterwards: untouched, or pulled back into the natural range
+    after = measure(to_float(read_image(result)), face())
+    assert after is not None and is_natural(after)
 
 
 def test_adjust_judges_only_the_colour_part(

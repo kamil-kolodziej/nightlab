@@ -235,13 +235,17 @@ class AdjustTool:
         self, input_path: Path, out_dir: Path, params: AdjustParams, ctx: ToolContext
     ) -> Path:
         """Adjust a file with `params`; a file with nothing to adjust is copied unchanged."""
-        if params.is_zero():
+        guarded = ctx.options.get("skin_guard", False) is True
+        if params.is_zero() and not guarded:
             return save_unchanged(input_path, out_dir)
         edit = load_edit(input_path)
-        if ctx.options.get("skin_guard", False) is True:
-            from nightlab.tools.skin import guard_adjust  # skin builds on this module
+        if guarded:
+            from nightlab.tools.skin import guard_edit  # skin builds on this module
 
-            params = guard_adjust(edit.image, params, ctx)
-        result = adjust_image(edit.image, params)
+            params, result = guard_edit(edit.image, params, ctx, ctx.skin)
+            if params.is_zero() and not ctx.applied.get("skin_guard", {}).get("corrections"):
+                return save_unchanged(input_path, out_dir)
+        else:
+            result = adjust_image(edit.image, params)
         ctx.add_applied(params.applied())
         return save_edit(input_path, out_dir, result, edit)

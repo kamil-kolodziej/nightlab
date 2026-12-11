@@ -1,21 +1,39 @@
 """Pipeline configuration: loading, parsing and validation."""
 
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from importlib.resources import as_file, files
 from pathlib import Path
 from typing import Any, Literal
 
 from nightlab.registry import Registry
+from nightlab.skin_settings import SkinSettings
 from nightlab.steps import STEPS
 from nightlab.storage import StorageSettings, parse_storage_table
-from nightlab.tools.base import is_import_tool, is_judge
+from nightlab.tools.base import is_import_tool, is_judge, is_nan
 from nightlab.vlm.settings import VlmSettings, parse_vlm_table
 
 StepKind = Literal["none", "manual", "tools"]
 
 #: Steps whose tools must be able to handle the kind that arrives (strict chain check).
 STRICT_STEPS = frozenset({"export", "deliver"})
+
+#: The keys of the `[skin]` table: name and the range of their value.
+SKIN_KEYS: dict[str, tuple[float, float]] = {
+    "hue_min": (0.0, 180.0),
+    "hue_max": (0.0, 180.0),
+    "chroma_max": (0.01, 0.4),
+    "orange_hue": (0.0, 360.0),
+    "orange_span": (0.0, 90.0),
+    "orange_penalty": (0.0, 0.2),
+    "max_chroma_gain": (0.0, 0.2),
+    "max_orange_shift": (0.0, 90.0),
+    "tolerance_hue": (0.0, 20.0),
+    "tolerance_chroma": (0.0, 0.05),
+    "max_correct_hue": (0.0, 90.0),
+    "max_correct_chroma": (0.0, 0.2),
+    "monochrome_chroma": (0.0, 0.2),
+}
 
 
 class ConfigError(Exception):
@@ -48,6 +66,8 @@ class PipelineConfig:
     vlm: dict[str, Any] = field(default_factory=dict)
     #: `[storage]`: what is kept on disk, TIFF compression, the free-space guard
     storage: StorageSettings = field(default_factory=StorageSettings)
+    #: `[skin]`: the thresholds of the skin guard
+    skin: SkinSettings = field(default_factory=SkinSettings)
 
     def vlm_settings(self) -> VlmSettings:
         """The settings of the local vision-language model (defaults for missing keys)."""
@@ -111,6 +131,7 @@ def parse_config(data: dict[str, Any]) -> PipelineConfig:
     errors.extend(vlm_errors)
     storage, storage_errors = parse_storage_table(data.get("storage", {}))
     errors.extend(storage_errors)
+    skin = _parse_skin_table(data.get("skin", {}), errors)
     return PipelineConfig(
         steps,
         options,
@@ -120,6 +141,7 @@ def parse_config(data: dict[str, Any]) -> PipelineConfig:
         hint_steps,
         vlm_table if not vlm_errors else {},
         storage,
+        skin,
     )
 
 
@@ -163,6 +185,40 @@ def _parse_models_table(table: Any, errors: list[str]) -> bool:
         errors.append("[models] offline must be true or false")
         return False
     return offline
+
+
+def _parse_skin_table(table: Any, errors: list[str]) -> SkinSettings:
+    """The `[skin]` table: the thresholds of the skin guard."""
+    if not isinstance(table, dict):
+        errors.append("[skin] must be a table")
+        return SkinSettings()
+    values: dict[str, Any] = {}
+    for key, value in table.items():
+        if key == "correct":
+            if not isinstance(value, bool):
+                errors.append("[skin] correct must be true or false")
+            else:
+                values[key] = value
+            continue
+        if key not in SKIN_KEYS:
+            errors.append(
+                f"[skin]: unknown key {key!r} (allowed: {', '.join(sorted(SKIN_KEYS))}, correct)"
+            )
+            continue
+        low, high = SKIN_KEYS[key]
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int | float)
+            or is_nan(value)
+            or not low <= value <= high
+        ):
+            errors.append(f"[skin] {key} must be a number from {low:g} to {high:g}")
+            continue
+        values[key] = float(value)
+    settings = replace(SkinSettings(), **values)
+    if settings.hue_min >= settings.hue_max:
+        errors.append("[skin] hue_min must be smaller than hue_max")
+    return settings
 
 
 def _parse_step(step: str, value: Any, errors: list[str]) -> StepSpec:

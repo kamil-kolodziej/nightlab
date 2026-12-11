@@ -10,6 +10,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
+from nightlab.skin_settings import SkinSettings
+
 
 class PhotoError(Exception):
     """Raise from a tool to fail the current photo with a clear message.
@@ -36,6 +38,8 @@ class ToolContext:
     step: str = ""
     #: what the tool applied or decided, reported through `add_applied` (kept in the report)
     applied: dict[str, Any] = field(default_factory=dict)
+    #: the thresholds of the skin guard (the `[skin]` table of the pipeline)
+    skin: SkinSettings = field(default_factory=SkinSettings)
 
     def add_score(self, name: str, value: float) -> None:
         """Report a numeric score for this photo (shown in the report, passed to later tools)."""

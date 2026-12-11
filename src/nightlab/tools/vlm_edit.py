@@ -18,7 +18,7 @@ from nightlab.tools.adjust import PARAMETERS, AdjustParams, adjust_image
 from nightlab.tools.base import ToolContext, check_number, check_unknown_options
 from nightlab.tools.editio import load_edit, save_edit, save_unchanged
 from nightlab.tools.exif import Metadata, read_metadata
-from nightlab.tools.skin import guard_adjust
+from nightlab.tools.skin import guard_edit
 from nightlab.tools.vlm_base import VlmToolBase
 from nightlab.vlm.images import encode_jpeg
 
@@ -161,12 +161,15 @@ class VlmEdit(VlmToolBase):
             if answer["done"]:
                 break
         final = AdjustParams(**total)
-        if ctx.options.get("skin_guard", True) is True:
-            final = guard_adjust(edit.image, final, ctx)
+        guarded = ctx.options.get("skin_guard", True) is True
+        if guarded:
+            final, result = guard_edit(edit.image, final, ctx, ctx.skin)
+        else:
+            result = adjust_image(edit.image, final)
         ctx.add_applied({"iterations": log, "total": final.applied()})
-        if final.is_zero():
+        if final.is_zero() and not ctx.applied.get("skin_guard", {}).get("corrections"):
             return save_unchanged(input_path, out_dir)
-        return save_edit(input_path, out_dir, adjust_image(edit.image, final), edit)
+        return save_edit(input_path, out_dir, result, edit)
 
     @staticmethod
     def _limit(name: str, ctx: ToolContext) -> float:

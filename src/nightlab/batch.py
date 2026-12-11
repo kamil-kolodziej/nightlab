@@ -428,6 +428,7 @@ class BatchRunner:
             input_kind=kind,
             source_files=self.source_files(stem) if stem else [],
             logger=logging.getLogger(f"nightlab.tool.{tool_name}"),
+            skin=self.config.skin,
         )
 
     def _collect(

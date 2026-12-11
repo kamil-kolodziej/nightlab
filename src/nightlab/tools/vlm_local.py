@@ -19,7 +19,7 @@ from nightlab.tools.base import ToolContext, check_number, check_unknown_options
 from nightlab.tools.editio import load_edit, save_edit, save_unchanged
 from nightlab.tools.local_sky import ROI_MIN, WORK_SIDE, refined_mask
 from nightlab.tools.sam import SamSegmenter, sam_from_models
-from nightlab.tools.skin import SkinGuard, record, scaled_value
+from nightlab.tools.skin import GuardResult, SkinGuard, record, scaled_value
 from nightlab.tools.vlm_base import VlmToolBase
 from nightlab.vlm.images import file_preview
 
@@ -248,8 +248,12 @@ class VlmLocal(VlmToolBase):
             )
         sam = self._segmenter(work, ctx) if ctx.options.get("mask", "sam") == "sam" else None
         masks = self._masks(work, edits, sam, ctx)
-        if ctx.options.get("skin_guard", True) is True:
-            edits = self._guarded(work, edits, masks, ctx)
+        warmest = max((float(item["temperature"]) for item in edits), key=abs, default=0.0)
+        guarded = ctx.options.get("skin_guard", True) is True
+        guard = None
+        result = None
+        if guarded:
+            edits, guard, result = self._guarded(work, edits, masks, ctx)
         applied = []
         for item, (mask, method) in zip(edits, masks, strict=True):
             self._blend(image, mask, item)
@@ -262,6 +266,9 @@ class VlmLocal(VlmToolBase):
                     "reason": item["reason"],
                 }
             )
+        if guard is not None and result is not None:
+            image, corrections = guard.correct(image, ctx.skin, factor)
+            record(ctx, result, warmest, ctx.skin, corrections)
         return applied
 
     def _guarded(
@@ -270,14 +277,14 @@ class VlmLocal(VlmToolBase):
         edits: list[dict[str, Any]],
         masks: list[tuple[Mask, str]],
         ctx: ToolContext,
-    ) -> list[dict[str, Any]]:
+    ) -> tuple[list[dict[str, Any]], SkinGuard | None, GuardResult | None]:
         """The edits, with temperature and saturation scaled back if they would turn the skin of
         the faces in the picture unnatural."""
         if not any(item["temperature"] or item["saturation"] for item in edits):
-            return edits
+            return edits, None, None
         guard = SkinGuard.for_image(work)
         if guard is None:
-            return edits
+            return edits, None, None
 
         def render(scale: float) -> NDArray[Any]:
             shown = guard.small.copy()
@@ -285,10 +292,8 @@ class VlmLocal(VlmToolBase):
                 self._blend(shown, mask, self._scaled_item(item, scale))
             return shown
 
-        result = guard.choose(render)
-        warmest = max((float(item["temperature"]) for item in edits), key=abs, default=0.0)
-        record(ctx, result, warmest)
-        return [self._scaled_item(item, result.scale) for item in edits]
+        result = guard.choose(render, ctx.skin)
+        return [self._scaled_item(item, result.scale) for item in edits], guard, result
 
     @staticmethod
     def _scaled_item(item: dict[str, Any], scale: float) -> dict[str, Any]:
