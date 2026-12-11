@@ -43,6 +43,31 @@ FEATHER = 0.15
 #: box covers little, is considered unusable.
 MIN_COVER = 0.002
 MAX_COVER = 0.97
+#: The sky mask must cover at least this share of the picture.
+SKY_MIN_COVER = 0.02
+#: The sky mask must cover at least this share of the top strip of the picture: the sky is at
+#: the top, a window or a picture on the wall is not.
+SKY_TOP_COVER = 0.2
+#: Words in the scene description of the judge that mean the photo was taken indoors.
+INDOOR_WORDS = (
+    "indoor",
+    "inside",
+    "interior",
+    "room",
+    "kitchen",
+    "bedroom",
+    "office",
+    "hall",
+    "hallway",
+    "restaurant",
+    "cafe",
+    "café",
+    "shop",
+    "store",
+    "church",
+    "classroom",
+    "staircase",
+)
 
 Mask = NDArray[Any]
 
@@ -248,6 +273,9 @@ class VlmLocal(VlmToolBase):
             )
         sam = self._segmenter(work, ctx) if ctx.options.get("mask", "sam") == "sam" else None
         masks = self._masks(work, edits, sam, ctx)
+        edits, masks = self._sky_checked(edits, masks, ctx)
+        if not edits:
+            return []
         warmest = max((float(item["temperature"]) for item in edits), key=abs, default=0.0)
         guarded = ctx.options.get("skin_guard", True) is True
         guard = None
@@ -270,6 +298,62 @@ class VlmLocal(VlmToolBase):
             image, corrections = guard.correct(image, ctx.skin, factor)
             record(ctx, result, warmest, ctx.skin, corrections)
         return applied
+
+    def _sky_checked(
+        self,
+        edits: list[dict[str, Any]],
+        masks: list[tuple[Mask, str]],
+        ctx: ToolContext,
+    ) -> tuple[list[dict[str, Any]], list[tuple[Mask, str]]]:
+        """The edits without the sky edits that make no sense.
+
+        The model sometimes calls the window of a room the sky, and darkening a window ruins
+        the picture. A sky edit is only kept when the photo was not taken indoors and the mask
+        really is the sky: it covers enough of the picture and reaches the top of it.
+        """
+        indoors = self._indoors(ctx)
+        kept: list[dict[str, Any]] = []
+        kept_masks: list[tuple[Mask, str]] = []
+        for item, (mask, method) in zip(edits, masks, strict=True):
+            if item["region"] != "sky":
+                kept.append(item)
+                kept_masks.append((mask, method))
+                continue
+            why = self._sky_problem(mask, indoors)
+            if why is None:
+                kept.append(item)
+                kept_masks.append((mask, method))
+                continue
+            ctx.add_hint(f"vlm_local: the sky edit was dropped ({why})")
+            vlm.active_runtime().note_problem(
+                ctx.photo_id,
+                self.name,
+                ctx.step,
+                "no_sky",
+                f"sky: {why}",
+                "left the sky alone",
+                fallback=True,
+            )
+        return kept, kept_masks
+
+    @staticmethod
+    def _indoors(ctx: ToolContext) -> bool:
+        """Does the scene description of the judge say that the photo was taken indoors?"""
+        scene = (vlm.active_runtime().recall(ctx.photo_id, "subject") or "").lower()
+        return any(word in scene for word in INDOOR_WORDS)
+
+    @staticmethod
+    def _sky_problem(mask: Mask, indoors: bool) -> str | None:
+        """Why the sky edit makes no sense, or None when it is fine."""
+        if indoors:
+            return "the photo was taken indoors"
+        cover = float((mask > 0.5).mean())
+        if cover < SKY_MIN_COVER:
+            return f"the sky mask covers only {cover:.1%} of the picture"
+        strip = mask[: max(1, mask.shape[0] // 10)]
+        if float((strip > 0.5).mean()) < SKY_TOP_COVER:
+            return "the sky mask does not reach the top of the picture"
+        return None
 
     def _guarded(
         self,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`vlm_local`:** a sky edit is only applied when it is really the sky: the photo must not
+  have been taken indoors (the scene description of `vlm_judge` is used when it is there) and
+  the mask must reach the top of the picture and cover enough of it. A window of a room is no
+  longer darkened and washed out.
 - **`vlm_edit`:** a correction of an earlier round can be undone: the model names the
   control in the new `undo` list of its answer and the tool sets it back to zero (before,
   a model that wanted "exposure back to 0" returned an empty answer and the +0.3 EV stayed).

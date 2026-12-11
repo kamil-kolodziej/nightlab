@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 import pytest
 
+from nightlab import vlm
 from nightlab.tools.base import ToolContext
 from nightlab.tools.colour import srgb_decode
 from nightlab.tools.imageio import read_image, write_tiff16
@@ -15,7 +16,7 @@ from nightlab.tools.vlm_local import VlmLocal, box_mask
 from nightlab.vlm import VlmSettings
 from tests.onnx_fakes import install_sessions
 from tests.sam_fakes import FakeDecoder, FakeEncoder
-from tests.vlm_fakes import installed
+from tests.vlm_fakes import installed, make_runtime
 
 HEIGHT, WIDTH = 150, 200
 
@@ -293,3 +294,48 @@ def test_only_subject_and_face_masks_are_taken_out_of_the_background(photo: Path
     ratio = linear(result)[20, 100] / linear(photo)[20, 100]
     assert ratio[1] == pytest.approx(2**-0.5, abs=0.06)  # the sky is part of the background
     assert ctx.applied["regions"][1]["mask"] == "box"
+
+
+# ----------------------------------------------------------------------- the sky
+def test_a_sky_edit_in_a_photo_taken_indoors_is_dropped(tmp_path: Path) -> None:
+    photo = make_image(tmp_path / "A.tif")
+    out = tmp_path / "out"
+    out.mkdir()
+    runtime, _transport, _server, _report = make_runtime(
+        [answer(edit("sky", (0, 0, 1000, 1000), exposure_ev=-0.3))]
+    )
+    runtime.remember("A", "subject", "a family sitting in a living room")
+    ctx = ToolContext(photo_id="A", options={"mask": "box"}, step="local")
+    with vlm.use_runtime(runtime):
+        VlmLocal().run(photo, out, ctx)
+    assert ctx.applied["regions"] == []
+    assert any("sky" in hint and "indoors" in hint for hint in ctx.hints)
+
+
+def test_a_sky_edit_that_does_not_reach_the_top_is_dropped(photo: Path) -> None:
+    # a window in the middle of the picture is not the sky
+    edits = answer(edit("sky", (0.3, 0.4, 0.7, 0.6), exposure_ev=-0.3))
+    _, ctx, _, _ = run_tool(photo, [edits], {"mask": "box"})
+    assert ctx.applied["regions"] == []
+    assert any("top of the picture" in hint for hint in ctx.hints)
+
+
+def test_a_sky_edit_that_covers_almost_nothing_is_dropped(photo: Path) -> None:
+    edits = answer(edit("sky", (0.5, 0.0, 0.52, 0.02), exposure_ev=-0.3))
+    _, ctx, _, _ = run_tool(photo, [edits], {"mask": "box"})
+    assert ctx.applied["regions"] == []
+
+
+def test_a_real_sky_edit_is_kept(photo: Path) -> None:
+    edits = answer(edit("sky", (0, 0, 1, 0.5), exposure_ev=-0.3))
+    _, ctx, _, _ = run_tool(photo, [edits], {"mask": "box"})
+    assert [r["region"] for r in ctx.applied["regions"]] == ["sky"]
+
+
+def test_the_other_regions_are_not_affected_by_the_sky_check(photo: Path) -> None:
+    edits = answer(
+        edit("sky", (0.3, 0.4, 0.7, 0.6), exposure_ev=-0.3),
+        edit("background", (0, 0.5, 1, 1), exposure_ev=0.3),
+    )
+    _, ctx, _, _ = run_tool(photo, [edits], {"mask": "box"})
+    assert [r["region"] for r in ctx.applied["regions"]] == ["background"]
