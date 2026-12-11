@@ -333,9 +333,11 @@ class LlamaServer:
             self._ubatch = None
         self._log = self._open_log()
         self._token = secrets.token_urlsafe(32)
+        arguments = self.arguments(program, port)
+        log.debug("starting %s: %s", PROGRAM, " ".join(arguments))
         try:
             self._process = subprocess.Popen(
-                self.arguments(program, port),
+                arguments,
                 env={**os.environ, "LLAMA_API_KEY": self._token},
                 stdin=subprocess.DEVNULL,
                 stdout=self._log,
