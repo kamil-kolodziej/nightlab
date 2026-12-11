@@ -23,7 +23,7 @@ from nightlab.tools.vlm_base import VlmToolBase
 from nightlab.vlm.images import encode_jpeg
 
 PROMPT_NAME = "vlm_edit"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULT_ITERATIONS = 2
 MAX_ITERATIONS = 5
 DEFAULT_MAX_EXPOSURE = 1.0
@@ -40,6 +40,12 @@ SCHEMA: dict[str, Any] = {
             for name, (low, high) in PARAMETERS.items()
         },
         "done": {"type": "boolean"},
+        # the controls whose correction from an earlier round is too strong and is undone
+        "undo": {
+            "type": "array",
+            "items": {"type": "string", "enum": list(PARAMETERS)},
+            "maxItems": len(PARAMETERS),
+        },
         "rationale": {"type": "string", "maxLength": 240},
     },
     "required": [*PARAMETERS, "done", "rationale"],
@@ -158,6 +164,11 @@ class VlmEdit(VlmToolBase):
                 if kept != wanted:
                     clamped.append(f"{name} {wanted:g} -> {kept:g}")
                 total[name] = kept
+            # a correction of an earlier round that is too strong is undone
+            for name in answer.get("undo", []):
+                if name in total and total[name] != 0:
+                    clamped.append(f"{name} {total[name]:g} -> 0 (undo)")
+                    total[name] = 0.0
             if clamped:
                 runtime.note_problem(
                     ctx.photo_id,
@@ -171,6 +182,7 @@ class VlmEdit(VlmToolBase):
                 {
                     "iteration": iteration,
                     "proposed": proposed,
+                    "undone": [name for name in answer.get("undo", []) if name in total],
                     "rationale": str(answer["rationale"]),
                     "done": bool(answer["done"]),
                 }
@@ -236,5 +248,10 @@ class VlmEdit(VlmToolBase):
             "(0 leaves the photo as it is; a negative temperature cools it)."
         )
         lines.append(f"Corrections applied so far: {so_far}.")
+        if so_far != "none yet":
+            lines.append(
+                "If one of the corrections so far is too strong, undo it: give 0 for it and "
+                "name it in the undo list."
+            )
         lines.append(f"Round {iteration} of at most {iterations}. Suggest the next change.")
         return "\n".join(lines)

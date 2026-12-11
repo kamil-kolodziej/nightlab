@@ -287,3 +287,35 @@ def test_the_cooling_never_goes_past_the_neutral_point(tmp_path: Path) -> None:
     photo = cast_photo(tmp_path / "A.tif", temperature=0.05)
     _, ctx, _, _ = run_tool(photo, [params(done=True, temperature=-0.15)], {"skin_guard": False})
     assert ctx.applied["total"]["temperature"] == pytest.approx(-0.05, abs=0.001)
+
+
+# ------------------------------------------------------------------- the undo
+def test_a_correction_of_an_earlier_round_can_be_undone(tmp_path: Path) -> None:
+    photo = cast_photo(tmp_path / "A.tif")
+    answers = [
+        params(exposure_ev=0.3),
+        {**params(done=True), "undo": ["exposure_ev"]},
+    ]
+    _, ctx, _, _ = run_tool(photo, answers, {"skin_guard": False})
+    assert ctx.applied["total"] == {}  # the exposure is back to where it was
+
+
+def test_the_undo_of_a_control_that_was_not_changed_does_nothing(tmp_path: Path) -> None:
+    photo = cast_photo(tmp_path / "A.tif")
+    answers = [params(exposure_ev=0.3), {**params(done=True), "undo": ["contrast"]}]
+    _, ctx, _, _ = run_tool(photo, answers, {"skin_guard": False})
+    assert ctx.applied["total"]["exposure_ev"] == pytest.approx(0.3)
+
+
+def test_the_question_tells_the_model_that_it_can_undo(tmp_path: Path) -> None:
+    photo = cast_photo(tmp_path / "A.tif")
+    _, _, transport, _ = run_tool(photo, [params(exposure_ev=0.3), params(done=True)])
+    assert "undo" in user_text(transport.payloads[1]).lower()
+
+
+def test_the_schema_allows_the_undo_list(tmp_path: Path) -> None:
+    photo = cast_photo(tmp_path / "A.tif")
+    _, _, transport, _ = run_tool(photo, [params(done=True)])
+    schema = transport.payloads[0]["response_format"]["json_schema"]["schema"]
+    assert "undo" in schema["properties"]
+    assert schema["properties"]["undo"]["items"]["enum"] == list(PARAMETERS)

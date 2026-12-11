@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`vlm_edit`:** a correction of an earlier round can be undone: the model names the
+  control in the new `undo` list of its answer and the tool sets it back to zero (before,
+  a model that wanted "exposure back to 0" returned an empty answer and the +0.3 EV stayed).
 - **`vlm_edit`:** the white balance of the photo is now measured outside the model (the
   brightest pixels, in linear light) and given with every question as the neutral reference
   point. The model may move the white balance only towards that point and never past it, so

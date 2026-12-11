@@ -243,6 +243,10 @@ Setup, the `[vlm]` table and an overview are in the [README](../README.md#local-
   `max_exposure` (1.0 EV), `max_temperature` (0.15), `max_tint` (0.15) and `max_other` (0.6)
   and applied once to the original, after the [skin guard](#skin-guard) (`skin_guard = true`).
   `max_temperature = 0` or `max_tint = 0` means "never touch".
+  The numbers the model gives are changes, not totals: they are added to the corrections of
+  the earlier rounds. A correction of an earlier round that turns out to be too strong is
+  undone when the model names it in the `undo` list of its answer (the prompt asks for it);
+  the undone controls are listed in the report.
   The white balance of the photo is measured outside the model (the brightest pixels, in linear
   light) and given with every question as the neutral reference point. The model may move the
   white balance only towards that point and never past it: a photo that is warm may be cooled,
