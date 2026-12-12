@@ -26,6 +26,7 @@ ALLOWED_KEYS = (
     "endpoint",
     "api_key_env",
     "ubatch",
+    "start_timeout",
 )
 
 
@@ -46,6 +47,8 @@ class VlmSettings:
     api_key_env: str | None = None
     #: physical batch size of the server (`ubatch`); None = the default of llama-server
     ubatch: int | None = None
+    #: seconds to wait for an external server to become ready (it may still be loading)
+    start_timeout: float = 600.0
 
     @classmethod
     def from_table(cls, table: Mapping[str, Any]) -> "VlmSettings":
@@ -117,6 +120,15 @@ def parse_vlm_table(table: Any) -> tuple[dict[str, Any], list[str]]:
             or not 0 < value <= 86_400
         ):
             errors.append("[vlm] timeout must be a number of seconds greater than 0")
+    if "start_timeout" in table:
+        value = table["start_timeout"]
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int | float)
+            or is_nan(value)
+            or not 0 < value <= 86_400
+        ):
+            errors.append("[vlm] start_timeout must be a number of seconds greater than 0")
     if "api_key_env" in table:
         name = table["api_key_env"]
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):

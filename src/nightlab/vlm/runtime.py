@@ -70,7 +70,11 @@ class VlmRequest:
 def default_server_factory(settings: VlmSettings) -> Server:
     """The external endpoint if one is configured, else a llama-server started by nightlab."""
     if settings.endpoint:
-        return external_server(settings.endpoint, api_key_env=settings.api_key_env)
+        return external_server(
+            settings.endpoint,
+            start_timeout=settings.start_timeout,
+            api_key_env=settings.api_key_env,
+        )
     mmproj = VLM_MODELS.get(settings.model)
     if mmproj is None:
         raise VlmStartError(f"unknown vlm model {settings.model!r}")

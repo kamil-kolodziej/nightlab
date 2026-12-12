@@ -1,6 +1,8 @@
 """The llama-server process: arguments, health wait, shutdown, external endpoint."""
 
 import os
+import socket
+import threading
 import time
 from pathlib import Path
 
@@ -165,9 +167,6 @@ def test_http_errors_and_timeouts_are_classified(
 
 
 def test_slow_answers_raise_the_timeout_error() -> None:
-    import socket
-    import threading
-
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
@@ -178,6 +177,82 @@ def test_slow_answers_raise_the_timeout_error() -> None:
     try:
         with pytest.raises(VlmTimeoutError):
             HttpTransport(f"http://127.0.0.1:{port}").chat({"messages": []}, timeout=0.5)
+    finally:
+        thread.join(2)
+        for sock in held:
+            sock.close()
+        listener.close()
+
+
+def _trickling_server(parts: int, pause: float) -> tuple[int, threading.Thread, list[socket.socket]]:
+    """A server that sends its answer in `parts` pieces, `pause` seconds apart."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    port: int = listener.getsockname()[1]
+    held: list[socket.socket] = []
+
+    def serve() -> None:
+        try:
+            conn, _ = listener.accept()
+        except OSError:
+            return
+        held.append(conn)
+        try:
+            conn.recv(65536)
+            body = b'{"choices": [{"message": {"content": "{}"}}]}'
+            conn.sendall(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                b"Content-Length: " + str(len(body)).encode() + b"\r\n\r\n"
+            )
+            for index in range(parts):
+                conn.sendall(body[index * 10 : (index + 1) * 10])
+                time.sleep(pause)
+        except OSError:  # the client gave up first: that is the point of the test
+            pass
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    return port, thread, held
+
+
+def test_a_server_that_trickles_the_answer_cannot_hold_the_run() -> None:
+    """The timeout is the limit of the whole exchange, not of one read."""
+    port, thread, held = _trickling_server(parts=20, pause=0.3)
+    try:
+        with pytest.raises(VlmTimeoutError):
+            HttpTransport(f"http://127.0.0.1:{port}").chat({"messages": []}, timeout=1.0)
+    finally:
+        thread.join(3)
+        for sock in held:
+            sock.close()
+
+
+def test_a_reply_that_is_cut_short_is_not_believed() -> None:
+    """The server announces more bytes than it sends: the answer is refused."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    port: int = listener.getsockname()[1]
+    held: list[socket.socket] = []
+
+    def serve() -> None:
+        conn, _ = listener.accept()
+        held.append(conn)
+        conn.recv(65536)
+        body = b'{"choices": [{"message": {"content": "{}"}}]}'
+        conn.sendall(
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+            b"Content-Length: " + str(len(body) + 100).encode() + b"\r\n\r\n"
+        )
+        conn.sendall(body)
+        conn.shutdown(socket.SHUT_WR)  # a clean end of the answer, but too short
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        with pytest.raises(VlmTransportError, match="cut short"):
+            HttpTransport(f"http://127.0.0.1:{port}").chat({"messages": []}, timeout=5)
     finally:
         thread.join(2)
         for sock in held:
@@ -228,9 +303,128 @@ def test_external_endpoint_that_is_not_answering_is_a_start_error() -> None:
         external.start()
 
 
+def _health_server(
+    unready_polls: int,
+) -> tuple[int, threading.Thread, list[socket.socket], socket.socket]:
+    """A server whose `/health` answers 503 a few times before it is ready."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    port: int = listener.getsockname()[1]
+    held: list[socket.socket] = []
+    polls = {"n": 0}
+
+    def serve() -> None:
+        while True:
+            try:
+                conn, _ = listener.accept()
+            except OSError:
+                return
+            held.append(conn)
+            try:
+                request = conn.recv(65536)
+                if not request:
+                    return
+                polls["n"] += 1
+                code = 503 if polls["n"] <= unready_polls else 200
+                body = b'{"status": "ok"}'
+                conn.sendall(
+                    f"HTTP/1.1 {code} X\r\nContent-Type: application/json\r\n"
+                    f"Content-Length: {len(body)}\r\n\r\n".encode() + body
+                )
+            except OSError:
+                pass
+            finally:
+                conn.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    return port, thread, held, listener
+
+
+def test_the_external_endpoint_is_waited_for_until_it_is_ready() -> None:
+    """A server that is still loading its model must not be given up on too early."""
+    port, thread, held, listener = _health_server(unready_polls=3)
+    try:
+        external = external_server(f"http://127.0.0.1:{port}", start_timeout=20)
+        assert external.start() is not None
+    finally:
+        thread.join(2)
+        for sock in held:
+            sock.close()
+        listener.close()
+
+
+def test_an_external_endpoint_that_never_becomes_ready_is_given_up_on() -> None:
+    port, thread, held, listener = _health_server(unready_polls=10_000)
+    try:
+        external = external_server(f"http://127.0.0.1:{port}", start_timeout=0.5)
+        with pytest.raises(VlmStartError, match="no VLM server is ready"):
+            external.start()
+    finally:
+        thread.join(2)
+        for sock in held:
+            sock.close()
+        listener.close()
+
+
+
+def test_an_external_endpoint_may_take_a_long_time_to_load() -> None:
+    """A server that loads a model for minutes must not be refused after half a minute."""
+    assert external_server("http://127.0.0.1:9").start_timeout >= 600
+
+
+def test_the_health_check_of_an_external_endpoint_carries_the_key(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A server that wants the key on every request must not be called without it."""
+    runner = make_server(fake_server, tmp_path)
+    runner.start()
+    try:
+        port = int(
+            fake_server["args"]
+            .read_text()
+            .split("\n")[fake_server["args"].read_text().split("\n").index("--port") + 1]
+        )
+        key = Path(str(fake_server["args"]) + ".key").read_text()
+        monkeypatch.setenv("EXT_KEY", key)
+        external = external_server(
+            f"http://127.0.0.1:{port}", start_timeout=10, api_key_env="EXT_KEY"
+        )
+        assert external.start() is not None
+    finally:
+        runner.stop()
+
+
+def test_an_external_endpoint_without_the_key_is_not_used(
+    fake_server: dict[str, Path], tmp_path: Path
+) -> None:
+    """Without the key the server refuses the health check: the run must say so."""
+    runner = make_server(fake_server, tmp_path)
+    runner.start()
+    try:
+        port = int(
+            fake_server["args"]
+            .read_text()
+            .split("\n")[fake_server["args"].read_text().split("\n").index("--port") + 1]
+        )
+        external = external_server(f"http://127.0.0.1:{port}", start_timeout=1)
+        with pytest.raises(VlmStartError, match="no VLM server is ready"):
+            external.start()
+    finally:
+        runner.stop()
+
+
 def test_default_server_factory_uses_the_endpoint_setting() -> None:
     server = vlm.default_server_factory(VlmSettings(endpoint="http://127.0.0.1:9"))
     assert not isinstance(server, LlamaServer)
+
+
+def test_the_start_timeout_of_the_configuration_reaches_the_external_server() -> None:
+    server = vlm.default_server_factory(
+        VlmSettings(endpoint="http://127.0.0.1:9", start_timeout=42)
+    )
+    assert getattr(server, "start_timeout") == 42
 
 
 def test_vlm_error_hierarchy() -> None:

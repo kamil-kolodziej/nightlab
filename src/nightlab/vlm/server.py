@@ -28,7 +28,9 @@ PROGRAM = "llama-server"
 LOOPBACK = "127.0.0.1"
 #: How long the model may take to load before the start is given up.
 DEFAULT_START_TIMEOUT = 600.0
-EXTERNAL_START_TIMEOUT = 30.0
+#: How long an already running server may take to become ready (it may still be loading the
+#: model when the owner starts nightlab).
+EXTERNAL_START_TIMEOUT = DEFAULT_START_TIMEOUT
 POLL_INTERVAL = 0.2
 STOP_GRACE = 8.0
 #: Replies larger than this are refused (a model answer is a few hundred bytes).
@@ -76,7 +78,7 @@ class HttpTransport:
         try:
             conn = self._connection(timeout)
             try:
-                conn.request("GET", "/health")
+                conn.request("GET", "/health", headers=self._headers())
                 response = conn.getresponse()
                 response.read(1024)
                 return response.status
@@ -106,18 +108,28 @@ class HttpTransport:
         return self.props(timeout, authenticated=False) is not None
 
     def chat(self, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+        """Ask the server for an answer.
+
+        `timeout` is the limit of the whole exchange: the timeout of the socket alone would
+        not stop a server that sends its answer in small pieces, one piece per timeout.
+        """
         body = json.dumps(payload).encode()
+        deadline = time.monotonic() + timeout
         try:
             conn = self._connection(timeout)
             try:
+                conn.connect()
+                self._set_timeout(conn, deadline)
                 conn.request(
                     "POST",
                     "/v1/chat/completions",
                     body=body,
                     headers={"Content-Type": "application/json", **self._headers()},
                 )
+                self._set_timeout(conn, deadline)
                 response = conn.getresponse()
-                data = response.read(MAX_REPLY_BYTES + 1)
+                declared = response.getheader("Content-Length")
+                data = self._read_body(response, conn, deadline)
                 status = response.status
             finally:
                 conn.close()
@@ -125,8 +137,11 @@ class HttpTransport:
             raise VlmTimeoutError(f"no answer within {timeout:g} s") from exc
         except (OSError, http.client.HTTPException) as exc:
             raise VlmTransportError(f"cannot reach the server: {exc}") from exc
-        if len(data) > MAX_REPLY_BYTES:
-            raise VlmTransportError("the reply is unreasonably large")
+        expected = _content_length(declared)
+        if expected is not None and len(data) != expected:
+            raise VlmTransportError(
+                f"the reply was cut short ({len(data)} of {expected} bytes)"
+            )
         try:
             parsed = json.loads(data)
         except (ValueError, RecursionError):  # RecursionError: absurdly nested JSON
@@ -142,6 +157,38 @@ class HttpTransport:
             raise VlmTransportError("the reply is not a JSON object")
         return parsed
 
+    @staticmethod
+    def _set_timeout(conn: http.client.HTTPConnection, deadline: float) -> None:
+        """Shorten the timeout of the socket to the time that is left."""
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("the deadline of the request has passed")
+        sock = conn.sock
+        if sock is None:
+            return
+        try:
+            sock.settimeout(left)
+        except OSError:
+            pass
+
+    @classmethod
+    def _read_body(
+        cls, response: http.client.HTTPResponse, conn: http.client.HTTPConnection, deadline: float
+    ) -> bytes:
+        """The whole body of the reply, with the deadline as its limit."""
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            cls._set_timeout(conn, deadline)
+            chunk = response.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_REPLY_BYTES:
+                raise VlmTransportError("the reply is unreasonably large")
+            chunks.append(chunk)
+        return b"".join(chunks)
+
 
 def free_port() -> int:
     """A currently unused TCP port on the loopback interface."""
@@ -149,6 +196,17 @@ def free_port() -> int:
         probe.bind((LOOPBACK, 0))
         port: int = probe.getsockname()[1]
     return port
+
+
+def _content_length(header: str | None) -> int | None:
+    """The length the server announced, or None when it announced none."""
+    if header is None:
+        return None
+    try:
+        length = int(header)
+    except ValueError:
+        return None
+    return length if length >= 0 else None
 
 
 def pdeathsig_preexec() -> Callable[[], None] | None:

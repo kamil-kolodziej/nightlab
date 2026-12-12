@@ -85,7 +85,8 @@ cat "$FAKE_JSON"
 #: --host/--port it is given, using only the standard library. $FAKE_ARGS receives its
 #: arguments (one per line), $FAKE_PID_FILE its pid and the pid of a child process.
 #: $FAKE_MODE: ok, die (exits at once), hang (never healthy), slow (503 for two polls),
-#: $FAKE_ANSWER: the JSON text returned as the model's answer.
+#: $FAKE_ANSWER: the JSON text returned as the model's answer. Every request (also /health)
+#: needs the key that nightlab gave to the server.
 LLAMA_SERVER = r"""#!__PYTHON__
 import json, os, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -141,6 +142,8 @@ class Handler(BaseHTTPRequestHandler):
             polls["n"] += 1
             if mode == "hang" or (mode == "slow" and polls["n"] <= 2):
                 return self._send(503, {"error": {"message": "Loading model"}})
+            if self._denied():
+                return
             return self._send(200, {"status": "ok"})
         if self.path == "/props":
             if self._denied():
