@@ -49,9 +49,18 @@ def write_private_file(path: Path, data: bytes) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
     fd = os.open(path, flags, 0o600)
     try:
-        os.write(fd, data)
-    finally:
-        os.close(fd)
+        try:
+            rest = memoryview(data)
+            while rest:  # os.write may write less than it was given
+                written = os.write(fd, rest)
+                if written <= 0:
+                    raise OSError(errno.EIO, "nothing could be written", str(path))
+                rest = rest[written:]
+        finally:
+            os.close(fd)
+    except BaseException:
+        path.unlink(missing_ok=True)  # never leave a partial file behind
+        raise
 
 
 def open_private_log(path: Path) -> int:

@@ -1,5 +1,6 @@
 """Hardening of the model server handling: signals, files, token, reads, logs."""
 
+import errno
 import os
 import signal
 import stat
@@ -19,9 +20,10 @@ from nightlab.vlm import (
     VlmTransportError,
     external_server,
     parse_vlm_table,
+    safeio,
     server,
 )
-from nightlab.vlm.safeio import read_small_file
+from nightlab.vlm.safeio import read_small_file, write_private_file
 from tests.fake_programs import install_llama_server
 from tests.unit.test_vlm_server import alive, make_server
 from tests.vlm_fakes import make_runtime
@@ -313,3 +315,32 @@ def test_a_relative_models_dir_becomes_absolute(
     assert models.models_dir() == tmp_path / "relative" / "cache"
     assert models.models_dir().is_absolute()
     assert sys.platform  # keep `sys` used
+
+
+def test_write_private_file_writes_everything_despite_short_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real_write = os.write
+
+    def at_most_three_bytes(fd: int, data: bytes) -> int:
+        return real_write(fd, bytes(data[:3]))
+
+    monkeypatch.setattr(safeio.os, "write", at_most_three_bytes)
+    path = tmp_path / "server.pid"
+    write_private_file(path, b"12345 67890\n")
+    monkeypatch.undo()
+    assert path.read_bytes() == b"12345 67890\n"
+
+
+def test_write_private_file_removes_a_partial_file_on_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def disk_full(fd: int, data: bytes) -> int:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(safeio.os, "write", disk_full)
+    path = tmp_path / "server.pid"
+    with pytest.raises(OSError, match="No space left"):
+        write_private_file(path, b"12345 67890\n")
+    monkeypatch.undo()
+    assert not os.path.lexists(path)
