@@ -8,6 +8,7 @@ import logging
 import os
 import shutil
 from collections import Counter
+from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,8 @@ class _ImportBase:
     name = ""
     steps = frozenset({"import"})
     needs_input = True
+    #: `run_import` takes `only`, so the job can import just the files added to its input
+    imports_selected = True
 
     def validate_options(self, options: dict[str, Any]) -> list[str]:
         errors = check_unknown_options(options, {"rename"})
@@ -46,12 +49,25 @@ class _ImportBase:
             errors.append(f"rename must be one of {', '.join(RENAME_MODES)}")
         return errors
 
-    def run_import(self, input_dir: Path, import_dir: Path, ctx: ToolContext) -> list[Path]:
+    def run_import(
+        self,
+        input_dir: Path,
+        import_dir: Path,
+        ctx: ToolContext,
+        only: Collection[str] | None = None,
+    ) -> list[Path]:
+        """Import the supported files of `input_dir` (only those named in `only`, if given).
+        An entry that already exists in `import_dir` is never overwritten."""
         files = supported_files(input_dir)
+        if only is not None:
+            files = [source for source in files if source.name in only]
         targets = self._target_names(files, ctx.options.get("rename", "none"))
         created = []
         for source in files:
             target = import_dir / targets[source]
+            if os.path.lexists(target):
+                log.warning("%s: %s already exists in the import folder", source.name, target.name)
+                continue
             self._transfer(source, target)
             created.append(target)
         return created
