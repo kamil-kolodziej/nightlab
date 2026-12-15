@@ -176,7 +176,10 @@ def test_resolution_order(tmp_path: Path) -> None:
     snapshot.write_text("")
     assert resolve_config_path(explicit, snapshot) == explicit
     assert resolve_config_path(None, snapshot) == snapshot
-    assert resolve_config_path(None, tmp_path / "missing.toml") == default_config_path()
+    missing = tmp_path / "missing.toml"  # a job whose snapshot is gone is an error, not the default
+    with pytest.raises(ConfigError, match="missing.toml"):
+        resolve_config_path(None, missing)
+    assert resolve_config_path(explicit, missing) == explicit
     assert resolve_config_path(None, None) == default_config_path()
 
 

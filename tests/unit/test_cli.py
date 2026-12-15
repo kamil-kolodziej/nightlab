@@ -138,6 +138,38 @@ def test_dry_run_on_existing_job_writes_nothing(tmp_path: Path) -> None:
     assert sorted(str(p) for p in out.rglob("*")) == before
 
 
+def make_job_without_snapshot(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """A job with a manual cull gate whose `pipeline.toml` was deleted: (input, output, config)."""
+    inp = make_inputs(tmp_path / "in")
+    out = tmp_path / "out"
+    cfg = write_config(tmp_path / "c.toml", cull="manual")
+    assert main(["run", "--input", str(inp), "--output", str(out), "--config", str(cfg)]) == 0
+    (out / ".nightlab" / "pipeline.toml").unlink()
+    return inp, out, cfg
+
+
+def tree_contents(root: Path) -> dict[str, bytes | None]:
+    """Every path under `root` with its bytes (None for a directory)."""
+    return {
+        str(p.relative_to(root)): None if p.is_dir() else p.read_bytes() for p in root.rglob("*")
+    }
+
+
+def test_missing_job_snapshot_is_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inp, out, _ = make_job_without_snapshot(tmp_path)
+    make_inputs(inp, ("C.JPG",))  # a new photo that a silent default run would deliver
+    before = tree_contents(out)
+    capsys.readouterr()
+    assert main(["run", "--output", str(out)]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error:")
+    assert str(out / ".nightlab" / "pipeline.toml") in err
+    assert "--config" in err
+    assert tree_contents(out) == before
+
+
 def test_missing_input_on_new_job(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "out"
     assert main(["run", "--output", str(out)]) == 1

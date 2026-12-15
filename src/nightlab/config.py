@@ -62,12 +62,24 @@ def default_config_path() -> Path:
 
 
 def resolve_config_path(explicit: Path | None, job_snapshot: Path | None) -> Path:
-    """Config resolution order: explicit path, job snapshot, built-in default."""
+    """Config resolution order: explicit path, job snapshot, built-in default.
+
+    `job_snapshot` is given only when a job exists; a snapshot that is not a regular file is
+    then an error, never a fall-through to the default (that would run a job set up with a
+    human gate, for instance, automatically). The default is the answer only without a job.
+    """
     if explicit is not None:
         return explicit
-    if job_snapshot is not None and job_snapshot.is_file():
-        return job_snapshot
-    return default_config_path()
+    if job_snapshot is None:
+        return default_config_path()
+    if not job_snapshot.is_file():
+        raise ConfigError(
+            [
+                f"the pipeline of this job is missing: {job_snapshot} is not a file. "
+                f"Pass the pipeline with --config <file>, or put it back at {job_snapshot}"
+            ]
+        )
+    return job_snapshot
 
 
 def load_config(path: Path) -> PipelineConfig:

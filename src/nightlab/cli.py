@@ -216,7 +216,10 @@ def _cmd_run(args: argparse.Namespace, handlers: list[logging.Handler]) -> int:
     registry = Registry.from_entry_points()
     exists = job_exists(output)
     snapshot = output / ".nightlab" / "pipeline.toml" if exists else None
-    config_path = resolve_config_path(args.config, snapshot)
+    try:
+        config_path = resolve_config_path(args.config, snapshot)
+    except ConfigError as exc:
+        return _fail(str(exc))
     loaded = _load_and_validate(config_path, registry)
     if loaded is None:
         return 1
