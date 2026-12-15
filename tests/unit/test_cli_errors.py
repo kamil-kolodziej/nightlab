@@ -2,13 +2,15 @@
 
 import json
 import signal
+import sys
 from pathlib import Path
 
 import pytest
 
 from nightlab.cli import main
 from nightlab.registry import Registry
-from tests.fakes import make_registry
+from nightlab.tools.base import ToolContext
+from tests.fakes import EDIT_STEPS, _Base, make_registry
 from tests.helpers import hidden_files, make_input, write_config
 from tests.unit.test_cli import make_inputs
 
@@ -93,3 +95,28 @@ def test_non_utf8_config_is_a_config_error(
     err = capsys.readouterr().err
     assert "invalid configuration" in err and "UTF-8" in err
     assert not out.exists()
+
+
+class Exiter(_Base):
+    """A misbehaving plugin tool that calls sys.exit(0)."""
+
+    name = "exiter"
+    steps = EDIT_STEPS
+
+    def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
+        sys.exit(0)
+
+
+def test_a_tool_calling_sys_exit_does_not_report_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        Registry, "from_entry_points", classmethod(lambda cls: make_registry(Exiter))
+    )
+    inp = make_input(tmp_path / "in", ["A.jpg"])
+    cfg = write_config(tmp_path / "c.toml", local="exiter")
+    out = tmp_path / "out"
+    assert main(["run", "-i", str(inp), "-o", str(out), "-c", str(cfg)]) == 1
+    err = capsys.readouterr().err
+    assert "terminated" not in err
+    assert "exit" in err

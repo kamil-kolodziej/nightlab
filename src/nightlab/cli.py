@@ -119,9 +119,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except KeyboardInterrupt:
         print("error: interrupted", file=sys.stderr)
         return 130
-    except SystemExit as exc:  # SIGTERM handler (143); temp dirs were cleaned while unwinding
+    except _Terminated as exc:  # SIGTERM (143); temp dirs were cleaned while unwinding
         print("error: terminated", file=sys.stderr)
         return exc.code if isinstance(exc.code, int) else 1
+    except SystemExit as exc:  # sys.exit() in a tool, plugin or library: never a success
+        return _fail(f"the run was stopped by an unexpected exit (code {exc.code!r})")
     except (OSError, VlmError, DiskSpaceError) as exc:
         return _fail(str(exc))
     finally:
@@ -129,9 +131,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         _teardown_logging(handlers)
 
 
+class _Terminated(SystemExit):
+    """Raised by the SIGTERM handler (a plain SystemExit may come from a plugin)."""
+
+
 def _install_sigterm() -> Any:
     def handler(signum: int, frame: FrameType | None) -> None:
-        raise SystemExit(128 + signum)
+        raise _Terminated(128 + signum)
 
     try:
         return signal.signal(signal.SIGTERM, handler)
