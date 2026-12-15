@@ -87,7 +87,7 @@ def _reduced(image: Bgr8) -> tuple[Bgr8, float]:
     factor = max(1.0, max(height, width) / MAX_DETECT_SIDE)
     small = image
     if factor > 1.0:
-        size = (round(width / factor), round(height / factor))
+        size = (max(1, round(width / factor)), max(1, round(height / factor)))
         small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
     if small.dtype != np.uint8:  # float images in [0, 1]
         small = np.clip(np.rint(small * 255.0), 0, 255).astype(np.uint8)

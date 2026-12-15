@@ -124,3 +124,10 @@ def test_large_image_is_reduced_before_it_is_hashed(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(faces.hashlib, "blake2b", spy)
     faces.detect(image(4000, 3000))
     assert hashed and max(hashed) <= faces.MAX_DETECT_SIDE * faces.MAX_DETECT_SIDE * 3
+
+
+def test_reduced_keeps_at_least_one_pixel_per_side() -> None:
+    small, factor = faces._reduced(np.zeros((2050, 1, 3), np.uint8))
+    assert small.shape == (faces.MAX_DETECT_SIDE, 1, 3) and factor > 2.0
+    wide, _ = faces._reduced(np.zeros((1, 2050, 3), np.float32))
+    assert wide.shape == (1, faces.MAX_DETECT_SIDE, 3) and wide.dtype == np.uint8
