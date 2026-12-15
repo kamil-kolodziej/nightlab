@@ -42,9 +42,13 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
 - Ctrl+C or SIGTERM stops cleanly (exit 130 / 143), removes temporary files and writes a
   partial `report.json` with `"interrupted": true` (the list of rejected photos is kept).
   Leftovers of killed runs are swept at the start of the next run.
-- Deleting an original while a tool is working on it is reported for that photo as
-  `source file disappeared during processing`; only a changed size or time of an existing file
-  counts as "modified its input".
+- Deleting an original (or a file or link in a step folder) while a tool is working on it is
+  reported for that photo as `source file disappeared during processing`. A file whose size,
+  modification time, inode or status change time (ctime) changed counts as "modified its
+  input": this also catches a rewrite of the same size whose modification time was set back,
+  and a replacement by another file. Another program that changes only the metadata of a
+  source file during the tool call (permissions, a new hard link, extended attributes) causes
+  the same error; the photo is tried again on the next run.
 - A full disk stops the run (see [Storage cleanup](#storage-cleanup)).
 - TIFF headers are checked before decoding: a header with a repeated tag, tags out of order, or
   other than 1, 3 or 4 samples per pixel is refused, the size is cross-checked with Pillow, and

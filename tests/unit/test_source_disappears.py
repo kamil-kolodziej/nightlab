@@ -1,7 +1,10 @@
 """A source that is deleted while a tool runs is reported as such, not as a modification."""
 
+import os
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from nightlab.config import load_config, validate
 from nightlab.engine import run
@@ -129,3 +132,45 @@ def test_a_deleted_link_input_is_reported_as_disappeared(tmp_path: Path) -> None
     assert report.error_count == 1
     assert "source file disappeared during processing" in messages(report)[0]
     assert str(tmp_path) not in messages(report)[0]
+
+
+class SameSizeRewriter(_Base):
+    """Rewrites its input in place with bytes of the same length and restores its times."""
+
+    name = "same_size_rewriter"
+    steps = EDIT_STEPS | {"develop", "export"}
+
+    def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
+        info = input_path.stat()
+        input_path.write_bytes(bytes(reversed(input_path.read_bytes())))
+        os.utime(input_path, ns=(info.st_atime_ns, info.st_mtime_ns))
+        out = self._out(input_path, out_dir)
+        out.write_bytes(b"output")
+        return out
+
+
+class SameSizeReplacer(_Base):
+    """Replaces its input by another file of the same size that carries the old times."""
+
+    name = "same_size_replacer"
+    steps = EDIT_STEPS | {"develop", "export"}
+
+    def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
+        real = input_path.resolve()
+        info = real.stat()
+        new = real.with_name(".new-" + real.name)
+        new.write_bytes(bytes(reversed(real.read_bytes())))
+        os.utime(new, ns=(info.st_atime_ns, info.st_mtime_ns))
+        os.replace(new, real)
+        out = self._out(input_path, out_dir)
+        out.write_bytes(b"output")
+        return out
+
+
+@pytest.mark.parametrize("tool", [SameSizeRewriter, SameSizeReplacer])
+def test_a_same_size_change_with_restored_times_is_a_modification(
+    tmp_path: Path, tool: type
+) -> None:
+    _, report = run_with(tmp_path, tool, local=tool.name)
+    assert report.error_count == 1
+    assert "modified its input" in messages(report)[0]

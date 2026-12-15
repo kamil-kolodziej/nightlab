@@ -29,18 +29,21 @@ def replace_with_copy(link: Path) -> None:
         raise
 
 
-def snapshot(paths: Iterable[Path]) -> dict[str, tuple[int, int] | None]:
-    """(size, mtime_ns) of the real file behind every path (None if it cannot be examined).
+def snapshot(paths: Iterable[Path]) -> dict[str, tuple[int, int, int, int] | None]:
+    """(size, mtime_ns, inode, ctime_ns) of the real file behind every path (None if it
+    cannot be examined).
 
     Taken before and after a tool runs, it reveals tools that write to their input, for
-    example through a symlink to an original.
+    example through a symlink to an original. The inode and the status change time (which
+    no program can set back) also reveal a same-size rewrite whose modification time was
+    restored, and a replacement by another file.
     """
-    state: dict[str, tuple[int, int] | None] = {}
+    state: dict[str, tuple[int, int, int, int] | None] = {}
     for path in paths:
         real = os.path.realpath(path)
         try:
             info = os.stat(real)
-            state[real] = (info.st_size, info.st_mtime_ns)
+            state[real] = (info.st_size, info.st_mtime_ns, info.st_ino, info.st_ctime_ns)
         except OSError:
             state[real] = None
     return state
