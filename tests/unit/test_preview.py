@@ -138,6 +138,16 @@ def test_raw_bitmap_thumbnail(tmp_path: Path, fake_raw: Any) -> None:
     assert mean_bgr(load_preview(photo(working))) == Near(50, 100, 200)
 
 
+def test_grayscale_bitmap_thumbnail_gives_a_bgr_preview(tmp_path: Path, fake_raw: Any) -> None:
+    bitmap = np.full((1000, 1600, 1), 100, dtype=np.uint8)  # rawpy keeps the channel axis
+    fake_raw(FakeRaw(SimpleNamespace(format=rawpy.ThumbFormat.BITMAP, data=bitmap)))
+    working = tmp_path / "A.ARW"
+    working.write_bytes(b"raw")
+    preview = load_preview(photo(working))
+    assert preview.shape == (938, 1500, 3) and preview.dtype == np.uint8
+    assert mean_bgr(preview) == Near(100, 100, 100)
+
+
 def test_raw_without_thumbnail_falls_back_to_half_size_decode(
     tmp_path: Path, fake_raw: Any
 ) -> None:

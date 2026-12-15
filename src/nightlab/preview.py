@@ -127,7 +127,15 @@ def _raw_thumbnail(path: Path, max_side: int) -> _Loaded | None:
         if thumb.format == rawpy.ThumbFormat.JPEG:
             return _decode_jpeg(io.BytesIO(thumb.data), max_side)
         if thumb.format == rawpy.ThumbFormat.BITMAP:
-            image = np.ascontiguousarray(np.asarray(thumb.data, dtype=np.uint8)[:, :, ::-1])
+            bitmap = np.asarray(thumb.data, dtype=np.uint8)
+            if bitmap.ndim == 2:
+                bitmap = bitmap[:, :, None]
+            if bitmap.shape[2] == 1:  # a grey thumbnail (some monochrome or old RAWs)
+                image = np.ascontiguousarray(np.repeat(bitmap, 3, axis=2))
+            elif bitmap.shape[2] == 3:
+                image = np.ascontiguousarray(bitmap[:, :, ::-1])
+            else:
+                return None
             return _Loaded(_limit(image, max_side), max(image.shape[:2]))
     except (OSError, ValueError):
         return None
