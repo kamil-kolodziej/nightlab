@@ -84,11 +84,12 @@ photos (default 1) stay; the others are rejected with the reason
 for any photo of the moment is not used, and if nothing is left `series` measures the
 sharpness itself. It reports `series_id` and `series_size` for photos in a series.
 
-If `exiftool` is installed, burst information of the camera is used as well
+If `exiftool` 12.38 or newer is installed, burst information of the camera is used as well
 (`use_exiftool = "auto"`, the default; `"no"` never runs it): shots with the same burst
 identifier, or consecutive sequence numbers in a continuous drive mode, stay in one moment
-even if they are further apart than `moment_seconds`. Without exiftool only the capture times
-count.
+even if they are further apart than `moment_seconds`. Without exiftool only the capture
+times count. An older exiftool is never run (CVE-2022-23935); then only the capture times
+count as well, and a single hint says that the burst information was not used.
 
 ### `aesthetic`
 

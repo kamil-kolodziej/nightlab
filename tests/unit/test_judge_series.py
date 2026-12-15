@@ -12,6 +12,7 @@ from PIL import ExifTags, Image
 
 from nightlab.plugin import JudgeInput, ToolContext
 from nightlab.tools.judge_series import SeriesJudge
+from tests.fake_programs import EXIFTOOL_JSON, install_program
 
 
 def scene(kind: str, textured: bool = True) -> Any:
@@ -426,3 +427,38 @@ def test_removed_options_name_their_replacement(old: str, new: str) -> None:
     problems = SeriesJudge().validate_options({old: 2})
     assert len(problems) == 1 and old in problems[0] and new in problems[0]
     assert "renamed" in problems[0]
+
+
+def moment(tmp_path: Path, count: int) -> list[JudgeInput]:
+    """`count` shots of one scene 0.3 s apart."""
+    return [
+        shot(write(tmp_path / f"S{i}.jpg", scene("A"), sub=f"{i * 30:02d}"), {"sharpness": i})
+        for i in range(1, count + 1)
+    ]
+
+
+def test_old_exiftool_in_auto_mode_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_program(tmp_path, monkeypatch, "exiftool", EXIFTOOL_JSON)
+    monkeypatch.setenv("FAKE_VERSION", "12.10")
+    photos = moment(tmp_path, 3)
+    hints = [h for v in run(photos).values() for h in v.hints]
+    assert len(hints) == 1, hints  # one hint per run, not one per photo
+    assert "burst" in hints[0] and "12.10 is too old" in hints[0] and "12.38" in hints[0]
+    quiet = [h for v in run(photos, {"use_exiftool": "no"}).values() for h in v.hints]
+    assert quiet == []  # "no" never runs exiftool, so there is nothing to report
+
+
+def test_a_new_enough_or_missing_exiftool_gives_no_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    photos = moment(tmp_path, 2)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    assert [h for v in run(photos).values() for h in v.hints] == []  # not installed: documented
+    install_program(tmp_path, monkeypatch, "exiftool", EXIFTOOL_JSON)
+    monkeypatch.setenv("FAKE_VERSION", "12.38")
+    monkeypatch.setenv("FAKE_ARGS", str(tmp_path / "args"))
+    (tmp_path / "burst.json").write_text("[]")
+    monkeypatch.setenv("FAKE_JSON", str(tmp_path / "burst.json"))
+    assert [h for v in run(photos).values() for h in v.hints] == []

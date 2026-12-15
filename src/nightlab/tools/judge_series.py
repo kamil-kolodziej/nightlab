@@ -17,7 +17,14 @@ from nightlab.tools.base import (
     Verdict,
     check_unknown_options,
 )
-from nightlab.tools.exif import BurstInfo, burst_info, read_burst_info, read_capture_timestamp
+from nightlab.tools.exif import (
+    EXIFTOOL,
+    BurstInfo,
+    burst_info,
+    read_burst_info,
+    read_capture_timestamp,
+)
+from nightlab.tools.external import version_problem
 from nightlab.tools.judge_blur import sharpness_score
 
 log = logging.getLogger(__name__)
@@ -116,6 +123,9 @@ class SeriesJudge:
         if ctx.options.get("use_exiftool", "auto") != "no":
             sources = {s.photo.stem: _sources(s.photo) for s in shots}
             infos = read_burst_info([p for files in sources.values() for p in files])
+            if shots and (problem := version_problem(EXIFTOOL)) is not None:
+                # an installed but too old exiftool is skipped: say so once, not per photo
+                shots[0].hints.append(f"series: camera burst information not used: {problem}")
             for shot in shots:
                 shot.burst = burst_info(sources[shot.photo.stem], infos)
         series = _build_series(shots, gap, max_distance, max_span)
