@@ -108,16 +108,16 @@ def _triple(parts: list[str], name: str, number: int) -> tuple[float, float, flo
     return (values[0], values[1], values[2])
 
 
-_CACHE: dict[tuple[str, int, int], Cube] = {}
+_CACHE: dict[tuple[str, int, int, int, int], Cube] = {}
 
 
 def load_cube(path: Path) -> Cube:
-    """`parse_cube`, remembered per file (path, modification time, size)."""
+    """`parse_cube`, remembered per file (path, inode, size, modification and change time)."""
     try:
         stat = path.stat()
     except OSError as exc:
         raise CubeError(f"cannot read {path.name}: {exc.strerror or exc}") from exc
-    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    key = (str(path), stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
     cube = _CACHE.get(key)
     if cube is None:
         cube = parse_cube(path)

@@ -1,5 +1,7 @@
 """The `lut` tool and its `.cube` parser."""
 
+import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -7,7 +9,7 @@ import numpy as np
 import pytest
 
 from nightlab.tools.imageio import read_image, write_jpeg, write_tiff16
-from nightlab.tools.style_lut import CubeError, LutTool, parse_cube
+from nightlab.tools.style_lut import CubeError, LutTool, load_cube, parse_cube
 
 
 def write_cube(
@@ -229,3 +231,21 @@ def test_file_size_limit_is_16_mib() -> None:
     from nightlab.tools import style_lut
 
     assert style_lut.MAX_FILE_BYTES == 16 * 1024 * 1024
+
+
+@pytest.mark.parametrize("in_place", [True, False], ids=["rewritten", "replaced"])
+def test_a_rewritten_file_with_the_same_size_and_time_is_reloaded(
+    tmp_path: Path, in_place: bool
+) -> None:
+    path = write_cube(tmp_path / "look.cube", 2, lambda r, g, b: (0.1, 0.1, 0.1))
+    assert load_cube(path).table[0, 0, 0, 0] == pytest.approx(0.1)
+    old = path.stat()
+    time.sleep(0.05)  # let the coarse file-system clock move on, so the change time differs
+    if in_place:  # like `cp -p`: the same file, new content, the old time put back
+        write_cube(path, 2, lambda r, g, b: (0.9, 0.9, 0.9))
+    else:  # like `rsync -t`: a new file renamed over the old one
+        os.replace(write_cube(tmp_path / "new.cube", 2, lambda r, g, b: (0.9, 0.9, 0.9)), path)
+    os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))
+    new = path.stat()
+    assert (new.st_size, new.st_mtime_ns) == (old.st_size, old.st_mtime_ns)
+    assert load_cube(path).table[0, 0, 0, 0] == pytest.approx(0.9)
