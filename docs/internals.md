@@ -63,6 +63,9 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
   that comes back is not imported again (rename the file to import it as a new photo).
 - A new file of a photo already in the job (same stem, for example the RAW of a delivered
   JPEG) is not imported; a warning names it once.
+- A new file whose stem differs only in letter case from a file the job already has
+  (`img_1.ARW` after `IMG_1.JPG`) stops the run before anything is imported, as at creation;
+  a dry run stops too. The input names are compared, also with `rename = "date"`.
 - New files of the same kind for one photo (`A.ARW` and `A.DNG`) stop the run, as at creation.
   A failed or interrupted import removes what it created and is retried by the next run.
   `import = "copy"` checks the room for the new copies first.

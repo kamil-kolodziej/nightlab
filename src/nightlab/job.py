@@ -188,6 +188,7 @@ def import_new_photos(
 
     known_stems = {Path(name).stem for name in record.files}
     added = [p for p in supported_files(folder) if p.name not in record.files]
+    _refuse_case_variants(added, record.files)
     for path in added:
         if path.stem in known_stems:
             log.warning(
@@ -213,6 +214,31 @@ def import_new_photos(
     record.files |= {p.name for p in added}
     save_record(job.root, record)
     return stems
+
+
+def _refuse_case_variants(added: list[Path], known: set[str]) -> None:
+    """Raise `JobError` if a new file's stem differs from the stem of a file the job already
+    has only in letter case (`img_1.ARW` after `IMG_1.JPG`), as at job creation.
+
+    The input names are compared, also with `rename = "date"`: the record keeps input names,
+    and the import folder may have been emptied by `clean`.
+    """
+    spelling: dict[str, str] = {}
+    for name in sorted(known):
+        spelling.setdefault(Path(name).stem.casefold(), name)
+    exact = {Path(name).stem for name in known}
+    clashes = sorted(
+        f"{path.name} vs {spelling[path.stem.casefold()]}"
+        for path in added
+        if path.stem not in exact and path.stem.casefold() in spelling
+    )
+    if clashes:
+        raise JobError(
+            "new input files differ only in letter case from photos already in the job: "
+            + ", ".join(clashes)
+            + " (on a case-insensitive disk such as NTFS or exFAT they would be one name);"
+            " rename them and retry"
+        )
 
 
 def _adopt_input(

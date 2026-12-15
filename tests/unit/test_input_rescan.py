@@ -119,6 +119,23 @@ def test_new_files_whose_names_differ_only_in_case_stop_the_run(
     assert imported(out) == ["A.JPG"]
 
 
+def test_a_new_file_whose_name_differs_only_in_case_from_a_photo_in_the_job_stops_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inp, out = first_run(tmp_path, ["IMG_1.JPG"])
+    record = (out / ".nightlab" / "input.json").read_bytes()
+    make_input(inp, ["img_1.ARW", "B.JPG"])
+    capsys.readouterr()
+    assert main(["run", "--output", str(out)]) == 1
+    err = capsys.readouterr().err
+    assert "differ only in letter case" in err
+    assert "img_1.ARW" in err and "IMG_1.JPG" in err
+    assert imported(out) == ["IMG_1.JPG"]  # nothing imported, not even B
+    assert (out / ".nightlab" / "input.json").read_bytes() == record
+    assert main(["run", "--output", str(out), "--dry-run"]) == 1  # a dry run refuses too
+    assert "differ only in letter case" in capsys.readouterr().err
+
+
 def test_new_photos_are_renamed_by_date_too(tmp_path: Path) -> None:
     inp = tmp_path / "in"
     inp.mkdir()
