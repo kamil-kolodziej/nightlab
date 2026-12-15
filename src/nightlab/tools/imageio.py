@@ -279,6 +279,8 @@ def _read_tiff_icc(path: Path) -> bytes | None:
         for _ in range(count):
             tag, _typ, length, offset = struct.unpack(endian + "HHII", fh.read(12))
             if tag == ICC_TAG:
+                if offset + length > fh.seek(0, io.SEEK_END):
+                    return None  # a corrupt tag: no huge read and no stray bytes as a profile
                 fh.seek(offset)
                 return fh.read(length)
     return None

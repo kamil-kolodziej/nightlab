@@ -3,6 +3,7 @@
 import struct
 import subprocess
 import sys
+import tracemalloc
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,7 @@ import pytest
 from nightlab.tools import imageio
 from nightlab.tools.base import PhotoError
 from nightlab.tools.imageio import read_image, tiff_dimensions, use_tiff_compression, write_tiff16
+from tests.conftest import srgb_profile_bytes
 
 SHORT, LONG = 3, 4
 
@@ -141,3 +143,36 @@ def test_the_decoder_pixel_cap_is_set_before_opencv_is_imported() -> None:
         text=True,
     )
     assert first.stdout.split() == ["False", "120000000"], first.stderr
+
+
+def icc_entry(data: bytes) -> int:
+    """Byte position of the ICC profile entry in the first IFD of a little-endian TIFF."""
+    (ifd,) = struct.unpack_from("<I", data, 4)
+    (count,) = struct.unpack_from("<H", data, ifd)
+    for index in range(count):
+        position = ifd + 2 + 12 * index
+        if struct.unpack_from("<H", data, position)[0] == imageio.ICC_TAG:
+            return position
+    raise AssertionError("no ICC profile entry")
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [(4, 0xFFFFFF00), (8, 0xFFFFFF00)],
+    ids=["length past the end", "offset past the end"],
+)
+def test_a_corrupt_icc_tag_is_ignored(tmp_path: Path, field: int, value: int) -> None:
+    path = tmp_path / "A.tif"
+    write_tiff16(path, np.zeros((8, 8, 3), np.uint16), srgb_profile_bytes())
+    data = bytearray(path.read_bytes())
+    assert data[:2] == b"II"
+    struct.pack_into("<I", data, icc_entry(data) + field, value)  # count or offset of the tag
+    path.write_bytes(bytes(data))
+    tracemalloc.start()
+    try:
+        profile = imageio.read_icc_profile(path)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert profile is None
+    assert peak < 1_000_000  # nothing near the claimed length is allocated
