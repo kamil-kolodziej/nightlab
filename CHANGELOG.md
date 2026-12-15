@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.5.0 (2026-12-15)
+
+- **Input:** every run imports the photos added to the job's input folder since it last
+  looked, and only those go through the pipeline. Photos already imported (delivered, rejected,
+  removed or cleaned) are never imported again (`.nightlab/input.json`, kept by `clean`). Jobs
+  of older versions learn their input folder from one run with `--input`. A new file for a
+  photo already in the job is skipped with a warning. The `import` row counts the photos
+  imported in the run.
+- **Names that differ only in letter case** (`IMG_1.ARW` and `img_1.arw`) are refused, at job
+  creation and for new input files, so a case-insensitive disk cannot mix two photos.
+- **Input guard:** also compares the inode and the status change time, so a same-size rewrite
+  of an input with its time restored is caught. `darktable` therefore works on a copy of the
+  RAW instead of a hard link.
+- **Restore:** a camera JPEG restored from `_rejected/` by copying (not only by moving) selects
+  the RAW again. The README "redo" procedure is corrected for kept intermediate files.
+- **Skin guard:** unchanged skin below the natural hue range (for example under red light) is
+  accepted, and `vlm_local` scales down only the region edits that reach a face; edits
+  elsewhere keep their full strength.
+- **`vlm_series`:** a rejected shot names the best shot of its own scene and the reason given
+  there.
+- **Errors instead of tracebacks or false success:** a config file that is not UTF-8, a tool
+  calling `sys.exit()` (the run now ends with exit code 1, not 0), non-string hints from a
+  plugin, a symlinked input that disappears during a tool, a bare string from a plugin's
+  requirements hook.
+- **Robustness:** the ONNX layout check refuses built-in models with missing outputs or no
+  input; a corrupt TIFF ICC tag is ignored; a grey RAW thumbnail gives a colour preview; faces
+  in extreme aspect ratios; LUT files rewritten in place are reloaded; private files are written
+  completely or not at all.
+- **`series`:** a hint when the installed exiftool is too old to read burst information.
+- **Docs:** the peak memory of the AI denoisers is about 65-110 bytes per pixel, not 40.
+
 ## 0.4.1 (2026-12-09)
 
 Released together with 0.4.
