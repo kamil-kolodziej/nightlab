@@ -78,6 +78,8 @@ def load_config(path: Path) -> PipelineConfig:
         raise ConfigError([f"cannot read config {path}: {exc.strerror or exc}"]) from exc
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError([f"invalid TOML in {path}: {exc}"]) from exc
+    except UnicodeDecodeError as exc:  # tomllib decodes the bytes itself
+        raise ConfigError([f"config {path} is not UTF-8 text (save it as UTF-8): {exc}"]) from exc
     return parse_config(data)
 
 

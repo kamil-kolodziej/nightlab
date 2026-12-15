@@ -80,3 +80,16 @@ def test_cli_full_disk_exits_1_with_the_message_and_a_partial_report(
     last = json.loads((out / ".nightlab" / "report.json").read_text())["last_run"]
     assert last["interrupted"] is True and last["stopped"].startswith("not enough disk space")
     assert last["errors"] == []
+
+
+def test_non_utf8_config_is_a_config_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inp = make_input(tmp_path / "in", ["A.jpg"])
+    cfg = tmp_path / "c.toml"
+    cfg.write_bytes("# zdjęcia\n[steps]\n".encode("cp1250"))
+    out = tmp_path / "out"
+    assert main(["run", "-i", str(inp), "-o", str(out), "-c", str(cfg)]) == 1
+    err = capsys.readouterr().err
+    assert "invalid configuration" in err and "UTF-8" in err
+    assert not out.exists()

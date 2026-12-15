@@ -101,6 +101,17 @@ def test_clean_with_broken_config(
     assert listing(folder(job, "import")) == []
 
 
+def test_clean_with_a_config_that_is_not_utf8(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, _, _ = make_job(tmp_path, ["A.JPG"], import_tool="copy")
+    job.config_path.write_bytes(b"\xff\xfe")
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    assert main(["clean", "--output", str(job.output), "--yes"]) == 0
+    assert "UTF-8" in capsys.readouterr().err
+    assert listing(folder(job, "import")) == []
+
+
 def test_sweep_stale_only_removes_names_nightlab_creates(tmp_path: Path) -> None:
     job, _, _ = make_job(tmp_path, ["A.JPG"])
     mine = [
