@@ -33,6 +33,9 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
 
 - A restore by *copy* leaves the files in `_rejected/` until `nightlab clean`; the photo
   counts as restored because it also has a file in the step folder.
+- A file restored by copy counts like a link when its content is identical to the imported
+  RAW or camera JPEG, so a copied camera JPEG still selects the RAW. A file with any other
+  content (for example an edited JPEG) is used as it is.
 - If `report.json` was lost, rejected photos are listed with the reason `unknown (report lost)`.
 
 ## Runs, interrupts and input files

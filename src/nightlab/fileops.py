@@ -49,6 +49,25 @@ def snapshot(paths: Iterable[Path]) -> dict[str, tuple[int, int, int, int] | Non
     return state
 
 
+def same_content(first: Path, second: Path) -> bool:
+    """Are both paths (symlinks followed) regular files with identical bytes?"""
+    try:
+        info_a, info_b = os.stat(first), os.stat(second)
+        if not (stat.S_ISREG(info_a.st_mode) and stat.S_ISREG(info_b.st_mode)):
+            return False
+        if info_a.st_size != info_b.st_size:
+            return False
+        with open(first, "rb") as a, open(second, "rb") as b:
+            while True:
+                chunk = a.read(1 << 20)
+                if chunk != b.read(1 << 20):
+                    return False
+                if not chunk:
+                    return True
+    except OSError:
+        return False
+
+
 def link_no_overwrite(source: Path, target: Path) -> bool:
     """Atomically publish a copy of `source` as `target` without ever overwriting.
 

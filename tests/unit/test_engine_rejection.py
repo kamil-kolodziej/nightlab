@@ -398,3 +398,28 @@ def test_non_string_hints_do_not_break_the_report(tmp_path: Path, tool: type, st
     report.render(True)  # must not raise
     assert [p.photo for p in report.problems] == ["A"]
     assert "hint" in report.problems[0].message
+
+
+def test_restore_by_copying_the_preview_develops_the_raw(tmp_path: Path) -> None:
+    job, inp, cfg = make_job(
+        tmp_path, ["P1.ARW", "P1.JPG", "P2.ARW"], cull="reject_odd", develop="fake_develop"
+    )
+    do_run(job, cfg)
+    assert delivered(job) == ["P2.tif"]
+    # cp and file managers follow the link: the step folder gets a real copy of the JPEG
+    shutil.copy(rejected_dir(job) / "P1.JPG", folder(job, "cull") / "P1.JPG")
+    do_run(job, cfg)
+    assert delivered(job) == ["P1.tif", "P2.tif"]
+    assert (job.output / "P1.tif").read_bytes() == b"TIFF:" + (inp / "P1.ARW").read_bytes()
+
+
+def test_an_edited_preview_of_the_same_size_is_used_as_it_is(tmp_path: Path) -> None:
+    job, inp, cfg = make_job(
+        tmp_path, ["P1.ARW", "P1.JPG", "P2.ARW"], cull="reject_odd", develop="fake_develop"
+    )
+    do_run(job, cfg)
+    edited = (inp / "P1.JPG").read_bytes()[:-1] + b"!"  # same size, other content
+    (folder(job, "cull") / "P1.JPG").write_bytes(edited)
+    do_run(job, cfg)
+    assert delivered(job) == ["P1.JPG", "P2.tif"]
+    assert (job.output / "P1.JPG").read_bytes() == edited

@@ -12,7 +12,7 @@ from pathlib import Path
 from nightlab import storage
 from nightlab.batch import BatchRunner, plan_tools
 from nightlab.config import PipelineConfig, StepSpec
-from nightlab.fileops import link_no_overwrite, replace_with_copy, symlink_to_real
+from nightlab.fileops import link_no_overwrite, replace_with_copy, same_content, symlink_to_real
 from nightlab.job import PUBLISHED_FILE, Job
 from nightlab.kinds import KIND_PRIORITY
 from nightlab.photos import Photo, scan_folder
@@ -511,29 +511,28 @@ class _Engine:
             raise PhotoError(f"ambiguous files in {STEP_FOLDERS[prev]} (several files of one kind)")
         if prev in SELECTION_STEPS and (
             self.config.steps[prev].kind == "manual"
-            or self._links_to_source(photo.working_file, stem)
+            or self._is_imported_source(photo.working_file, stem)
         ):
-            # selected photos (linked by the engine or restored by the user) continue with
-            # the best of their source files, so e.g. a restored preview JPEG selects the RAW;
-            # a link to some other file (say, an externally edited JPEG) is used as it is
+            # selected photos (linked by the engine or restored by the user, by moving or by
+            # copying) continue with the best of their source files, so e.g. a restored
+            # preview JPEG selects the RAW; a link to some other file or a file with other
+            # content (say, an externally edited JPEG) is used as it is
             return self._gate_working_file(stem)
         if photo.broken:
             raise PhotoError(f"broken symlink in {STEP_FOLDERS[prev]}: {photo.working_file.name}")
         return photo.working_file
 
-    def _links_to_source(self, path: Path, stem: str) -> bool:
-        """Is `path` a symlink to one of the photo's imported raw/jpeg files?"""
-        if not path.is_symlink():
-            return False
+    def _is_imported_source(self, path: Path, stem: str) -> bool:
+        """Is `path` one of the photo's imported raw/jpeg files: a symlink to one, or a copy
+        with identical content (say, a camera JPEG copied back out of `_rejected/`)?"""
         imported = self.scans["import"].get(stem)
         if imported is None:
             return False
-        target = os.path.realpath(path)
-        return any(
-            os.path.realpath(source) == target
-            for kind, source in imported.files.items()
-            if kind in ("raw", "jpeg")
-        )
+        sources = [source for kind, source in imported.files.items() if kind in ("raw", "jpeg")]
+        if path.is_symlink():
+            target = os.path.realpath(path)
+            return any(os.path.realpath(source) == target for source in sources)
+        return any(same_content(path, source) for source in sources)
 
     def _gate_working_file(self, stem: str) -> Path:
         """Selection gate rule: choose the working file from the photo's source files."""
