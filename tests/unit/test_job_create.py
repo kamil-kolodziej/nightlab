@@ -1,5 +1,4 @@
 import json
-import logging
 import os
 from pathlib import Path
 
@@ -110,14 +109,11 @@ def test_create_refuses_existing_job(tmp_path: Path) -> None:
         _create(out, inp)
 
 
-def test_open_job_warns_when_input_given(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_open_job(tmp_path: Path) -> None:
     inp = make_input(tmp_path / "in", ["A.ARW"])
     out = tmp_path / "out"
     _create(out, inp)
-    with caplog.at_level(logging.WARNING):
-        job = open_job(out, input_dir=tmp_path / "does-not-matter")
-    assert job.output == out
-    assert "--input" in caplog.text
+    assert open_job(out).output == out
     with pytest.raises(JobError):
         open_job(tmp_path / "nojob")
 

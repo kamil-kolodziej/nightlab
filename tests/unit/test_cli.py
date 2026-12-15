@@ -44,16 +44,13 @@ def test_run_creates_job_and_delivers(tmp_path: Path, capsys: pytest.CaptureFixt
     assert sorted(p.name for p in inp.iterdir()) == ["A.JPG", "B.JPG"]
 
 
-def test_second_run_is_noop_and_input_is_ignored_with_warning(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_second_run_is_noop(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     inp = make_inputs(tmp_path / "in")
     out = tmp_path / "out"
     main(["run", "--input", str(inp), "--output", str(out)])
     capsys.readouterr()
     assert main(["run", "--input", str(inp), "--output", str(out)]) == 0
-    captured = capsys.readouterr()
-    assert "--input" in captured.err
+    assert "WARNING" not in capsys.readouterr().err
     report = json.loads((out / ".nightlab" / "report.json").read_text())
     assert all(not s["new"] for s in report["last_run"]["steps"] if s["new"] is not None)
 

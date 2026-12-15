@@ -52,6 +52,25 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
   and a replacement by another file. Another program that changes only the metadata of a
   source file during the tool call (permissions, a new hard link, extended attributes) causes
   the same error; the photo is tried again on the next run.
+- The job keeps its input folder and the names of the input files it has handled in
+  `OUT/.nightlab/input.json`. Every run lists the top level of that folder and imports the
+  supported files whose names are not listed, with the job's import tool and its `rename`
+  option. The new photos then go through all steps. `clean` keeps the list, so a cleaned job
+  does not import its old photos again.
+- A file is known by its name only. A file changed after import is not imported again: with
+  `link` the job sees the new content if the photo has not been processed yet, and with `copy`
+  the job keeps its copy. A file deleted from the input leaves the job as it is, and a name
+  that comes back is not imported again (rename the file to import it as a new photo).
+- A new file of a photo already in the job (same stem, for example the RAW of a delivered
+  JPEG) is not imported; a warning names it once.
+- New files of the same kind for one photo (`A.ARW` and `A.DNG`) stop the run, as at creation.
+  A failed or interrupted import removes what it created and is retried by the next run.
+  `import = "copy"` checks the room for the new copies first.
+- `--input` on an existing job may repeat the job's folder; another folder is ignored with a
+  warning that names the job's folder. A damaged `input.json` is a warning and nothing is
+  imported until you fix or delete it.
+- Photos added later are culled among themselves: burst and duplicate judges compare only the
+  photos that reach the step in the same run.
 - A full disk stops the run (see [Storage cleanup](#storage-cleanup)).
 - TIFF headers are checked before decoding: a header with a repeated tag, tags out of order, or
   other than 1, 3 or 4 samples per pixel is refused, the size is cross-checked with Pillow, and
@@ -60,8 +79,8 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
 ## Clean
 
 `nightlab clean --output OUT` empties all step folders and removes the model answer cache
-`vlm-cache/` (keeps the folders, `pipeline.toml`, `report.json`, `run.log` and the delivered
-photos). It never follows symlinks, never touches the input folder and never touches anything outside `OUT/.nightlab/0X_*`. It asks for
+`vlm-cache/` (keeps the folders, `pipeline.toml`, `report.json`, `run.log`, `input.json` and the
+delivered photos). It never follows symlinks, never touches the input folder and never touches anything outside `OUT/.nightlab/0X_*`. It asks for
 confirmation (or requires `--yes` without a terminal) when photos are waiting at a gate,
 `01_import` contains real files rather than links, or any step folder (including
 `_rejected/`) holds real files of photos that have not been delivered yet (hand-edited

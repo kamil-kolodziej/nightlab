@@ -3,8 +3,8 @@
 `nightlab` runs a folder of photos through a fixed, configurable post-processing workflow
 and delivers finished JPEGs into a flat output folder. Every step can be switched off,
 handed to a human (a *manual gate*) or run by one or more automatic tools. The state of a
-job is nothing more than the files in its step folders, so a run is resumable, idempotent
-and safe to start from a nightly timer.
+job is the files in its step folders and a list of the input files it has imported, so a run
+is resumable, idempotent and safe to start from a nightly timer.
 
 - Out of the box it turns camera RAW files into improved JPEGs. The default pipeline needs
   only Python packages: no models, no external programs, no GPU.
@@ -36,8 +36,12 @@ nightlab run --input ~/photos/trip --output ~/photos/trip-out
 ```
 
 Photos are symlinked into `trip-out/.nightlab/01_import`, developed, and the finished JPEGs
-land in `trip-out/`. Run the same command again (without `--input`) at any time: only new
-work is done.
+land in `trip-out/`. Run the same command again (with or without `--input`) at any time: only
+new work is done. Photos added to `~/photos/trip` later are imported by the next run and go
+through all steps; photos imported before (delivered, rejected, removed from the job or
+emptied by `clean`) are never imported again. Only the top level of the input folder is read:
+subfolders and hidden files are ignored. More in
+[docs/internals.md](docs/internals.md#runs-interrupts-and-input-files).
 
 ```
 nightlab run   --output OUT [--input IN] [--config FILE] [--dry-run] [--no-hints] [-v]
@@ -318,7 +322,9 @@ result is delivered again and no step runs.
 ## Clean
 
 `nightlab clean --output OUT` empties the step folders and the model answer cache; it keeps
-`pipeline.toml`, `report.json`, `run.log` and the delivered photos. It asks for confirmation
+`pipeline.toml`, `report.json`, `run.log`, the list of imported input files (`input.json`) and
+the delivered photos. A cleaned job imports only photos added to the input folder afterwards;
+to process the same photos again, create a new job. It asks for confirmation
 (or `--yes`) when the step folders hold real files that may be your only copy of an edit.
 
 ## Security & privacy

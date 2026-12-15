@@ -25,6 +25,7 @@ from nightlab.job import (
     check_import_input,
     clean_job,
     create_job,
+    import_new_photos,
     job_exists,
     job_lock,
     needs_confirmation,
@@ -67,7 +68,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--output", "-o", type=_absolute, required=True, help="output folder (the job)"
     )
     run_p.add_argument(
-        "--input", "-i", type=_absolute, help="input folder (read only at job creation)"
+        "--input",
+        "-i",
+        type=_absolute,
+        help="input folder (needed at job creation; every run imports the photos added to it)",
     )
     run_p.add_argument(
         "--config", "-c", type=_absolute, help="pipeline.toml (default: job or built-in)"
@@ -231,6 +235,8 @@ def _cmd_run(args: argparse.Namespace, handlers: list[logging.Handler]) -> int:
                 sweep_stale(job)
                 _attach_log_file(job, handlers, args.verbose)
                 log.info("run started (output %s, config %s)", output, config_path)
+                if exists:
+                    import_new_photos(job, args.input, config, registry)
                 report = run(job, config, registry)
                 log.info("run finished: %d error(s)", report.error_count)
     except JobError as exc:
@@ -278,7 +284,7 @@ def _prepare_job(
     exists: bool,
 ) -> Job:
     if exists:
-        return open_job(args.output, args.input)
+        return open_job(args.output)
     return create_job(args.output, args.input, config_path, config, registry)
 
 

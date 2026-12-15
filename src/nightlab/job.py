@@ -15,7 +15,7 @@ from typing import Any
 
 from nightlab import storage
 from nightlab.config import PipelineConfig
-from nightlab.input_record import InputRecord, save_record
+from nightlab.input_record import InputRecord, InputRecordError, load_record, save_record
 from nightlab.photos import scan_folder, supported_files
 from nightlab.registry import Registry
 from nightlab.rejection import REJECTED_DIR
@@ -70,12 +70,10 @@ def job_exists(output: Path) -> bool:
     return (output / NIGHTLAB_DIR).is_dir()
 
 
-def open_job(output: Path, input_dir: Path | None = None) -> Job:
-    """Open an existing job; `input_dir` is ignored with a warning."""
+def open_job(output: Path) -> Job:
+    """Open an existing job."""
     if not job_exists(output):
         raise JobError(f"no nightlab job in {output} (missing {NIGHTLAB_DIR}/)")
-    if input_dir is not None:
-        log.warning("job already exists: --input is ignored (input is read only at creation)")
     job = Job(output)
     for name in STEP_FOLDERS.values():
         folder = job.root / name
@@ -146,6 +144,99 @@ def check_import_input(tool: Any, import_name: str | None, input_dir: Path | Non
             + ", ".join(ambiguous)
             + " (e.g. A.ARW and A.DNG); resolve and retry"
         )
+
+
+def import_new_photos(
+    job: Job,
+    input_dir: Path | None,
+    config: PipelineConfig,
+    registry: Registry,
+    dry_run: bool = False,
+) -> set[str] | None:
+    """Import the files added to the job's input folder since it last looked (see
+    `nightlab.input_record`); with `dry_run` nothing is written.
+
+    Returns the input stems of the photos imported (or that would be), or None if the import
+    step reads no input folder. `input_dir` (`--input`) may only repeat the job's folder.
+    """
+    tools = config.steps["import"].tools
+    import_name = tools[0] if tools else None
+    tool = registry.get("import", import_name) if import_name else None
+    if import_name is None or tool is None or not tool.needs_input:
+        if input_dir is not None:
+            log.warning("--input is ignored: the import step of this job reads no input folder")
+        return None
+    try:
+        record = load_record(job.root)
+    except InputRecordError as exc:
+        log.warning("%s; no new photos are imported until it is fixed or deleted", exc)
+        return set()
+    if record is None or record.input is None:
+        return set()  # C2: replaced by `return _adopt_input(job, record, input_dir, dry_run)`
+    folder = record.input
+    if input_dir is not None and os.path.realpath(input_dir) != os.path.realpath(folder):
+        log.warning("--input %s is ignored: this job reads its input from %s", input_dir, folder)
+    # C2: the output-folder guard and the missing-folder check go here
+    if not getattr(tool, "imports_selected", False):
+        log.warning("import tool %r cannot import only new files; none are imported", import_name)
+        return set()
+
+    known_stems = {Path(name).stem for name in record.files}
+    added = [p for p in supported_files(folder) if p.name not in record.files]
+    for path in added:
+        if path.stem in known_stems:
+            log.warning(
+                "%s: photo %s is already in the job; this new file is not imported",
+                path.name,
+                path.stem,
+            )
+    fresh = [p for p in added if p.stem not in known_stems]
+    stems = {p.stem for p in fresh}
+    ambiguous = sorted(
+        stem for stem, photo in scan_folder(folder).items() if photo.ambiguous and stem in stems
+    )
+    if ambiguous:
+        raise JobError(
+            "input contains several files of the same kind for: "
+            + ", ".join(ambiguous)
+            + " (e.g. A.ARW and A.DNG); resolve and retry"
+        )
+    if dry_run or not added:
+        return stems
+    if fresh:
+        _import_files(job, tool, import_name, folder, fresh, config)
+    record.files |= {p.name for p in added}
+    save_record(job.root, record)
+    return stems
+
+
+def _import_files(
+    job: Job,
+    tool: Any,
+    import_name: str,
+    folder: Path,
+    files: list[Path],
+    config: PipelineConfig,
+) -> None:
+    """Import `files` of `folder`; on any failure remove what this import created."""
+    import_dir = job.step_dir("import")
+    if getattr(tool, "copies_files", False):
+        need = sum(p.stat().st_size for p in files)
+        storage.check_free_space(job.root, config.storage.min_free_gb, need)
+    ctx = ToolContext(photo_id="", options=dict(config.options.get(import_name, {})))
+    before = set(os.listdir(import_dir))
+    try:
+        created = tool.run_import(folder, import_dir, ctx, only={p.name for p in files})
+    except BaseException as exc:
+        for name in set(os.listdir(import_dir)) - before:
+            with contextlib.suppress(OSError):
+                _remove_entry(import_dir / name, import_dir)
+        if isinstance(exc, OSError) and storage.is_out_of_space(exc):
+            raise storage.DiskSpaceError(
+                f"not enough disk space while copying the input: {exc}"
+            ) from exc
+        raise
+    log.info("imported %d new file(s) with %r", len(created), import_name)
 
 
 class CleanAborted(JobError):
