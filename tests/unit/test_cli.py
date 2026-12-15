@@ -170,6 +170,38 @@ def test_missing_job_snapshot_is_reported(
     assert tree_contents(out) == before
 
 
+def test_missing_job_snapshot_is_reported_by_dry_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, out, _ = make_job_without_snapshot(tmp_path)
+    before = tree_contents(out)
+    capsys.readouterr()
+    assert main(["run", "--output", str(out), "--dry-run"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error:")
+    assert str(out / ".nightlab" / "pipeline.toml") in err
+    assert "--config" in err
+    assert tree_contents(out) == before
+
+
+def test_missing_job_snapshot_with_config_runs_and_is_not_recreated(tmp_path: Path) -> None:
+    _, out, cfg = make_job_without_snapshot(tmp_path)
+    assert main(["run", "--output", str(out), "--config", str(cfg)]) == 0
+    assert not (out / ".nightlab" / "pipeline.toml").exists()
+
+
+def test_job_snapshot_that_is_a_directory_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, out, _ = make_job_without_snapshot(tmp_path)
+    (out / ".nightlab" / "pipeline.toml").mkdir()
+    before = tree_contents(out)
+    capsys.readouterr()
+    assert main(["run", "--output", str(out)]) == 1
+    assert "--config" in capsys.readouterr().err
+    assert tree_contents(out) == before
+
+
 def test_missing_input_on_new_job(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = tmp_path / "out"
     assert main(["run", "--output", str(out)]) == 1
