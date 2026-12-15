@@ -142,3 +142,13 @@ def test_sweep_stale_only_removes_names_nightlab_creates(tmp_path: Path) -> None
     survivors = [p for p in others if p.exists()]
     # the one name that is indistinguishable from a real temp name is allowed to go
     assert set(others) - set(survivors) <= {job.output / ".tmp-deliver-precious"}
+
+
+def test_sweep_stale_removes_temporary_input_records(tmp_path: Path) -> None:
+    job, _, _ = make_job(tmp_path, ["A.JPG"])
+    stale = job.root / ".input-ab12cd_9"
+    stale.write_text("{")
+    mine = job.root / ".input-mine"
+    mine.write_text("x")
+    sweep_stale(job)
+    assert not stale.exists() and mine.exists()

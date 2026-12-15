@@ -15,6 +15,7 @@ from typing import Any
 
 from nightlab import storage
 from nightlab.config import PipelineConfig
+from nightlab.input_record import InputRecord, save_record
 from nightlab.photos import scan_folder, supported_files
 from nightlab.registry import Registry
 from nightlab.rejection import REJECTED_DIR
@@ -105,6 +106,10 @@ def create_job(
         for folder in STEP_FOLDERS.values():
             (tmp / folder).mkdir()
         shutil.copyfile(config_path, tmp / "pipeline.toml")
+        record = InputRecord(None)
+        if tool is not None and tool.needs_input and input_dir is not None:
+            record = InputRecord(input_dir, {p.name for p in supported_files(input_dir)})
+        save_record(tmp, record)
         if tool is not None and import_name is not None and input_dir is not None:
             if getattr(tool, "copies_files", False):
                 need = sum(p.stat().st_size for p in supported_files(input_dir))
@@ -229,6 +234,7 @@ _STEP_TEMP = re.compile(
 )
 _ROOT_TEMP = re.compile(
     rf"\.tmp-deliver-{_TEMP_SUFFIX}|\.report-{_TEMP_SUFFIX}|\.published-{_TEMP_SUFFIX}"
+    rf"|\.input-{_TEMP_SUFFIX}"
 )
 _OUTPUT_TEMP = re.compile(rf"\.nightlab\.tmp-{_TEMP_SUFFIX}|\.tmp-deliver-{_TEMP_SUFFIX}")
 
@@ -237,7 +243,7 @@ def sweep_stale(job: Job) -> int:
     """Remove leftovers of interrupted runs, strictly by name pattern, never via symlinks.
 
     Only the exact temporary names nightlab creates match (see the patterns above):
-    - `.nightlab/`: `.tmp-deliver-*`, `.report-*`
+    - `.nightlab/`: `.tmp-deliver-*`, `.report-*`, `.published-*`, `.input-*`
     - each step folder: `.tmp-*`, `.tmp-materialise-*`, `.tmp-reject-*`
     - output root: `.nightlab.tmp-*`, `.tmp-deliver-*`
     A user's own files that merely start with such a prefix are left alone.

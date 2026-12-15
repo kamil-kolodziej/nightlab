@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 from pathlib import Path
@@ -119,3 +120,17 @@ def test_open_job_warns_when_input_given(tmp_path: Path, caplog: pytest.LogCaptu
     assert "--input" in caplog.text
     with pytest.raises(JobError):
         open_job(tmp_path / "nojob")
+
+
+def test_create_job_records_the_input_folder_and_its_files(tmp_path: Path) -> None:
+    inp = make_input(tmp_path / "in", ["B.jpg", "A.ARW", "A.JPG", "notes.txt", ".hid.jpg"])
+    (inp / "sub").mkdir()
+    out = tmp_path / "out"
+    _create(out, inp)
+    data = json.loads((out / ".nightlab" / "input.json").read_text())
+    assert data == {"format": 1, "input": str(inp), "files": ["A.ARW", "A.JPG", "B.jpg"]}
+    manual = tmp_path / "manual"
+    manual.mkdir()
+    _create(manual / "out", None, "manual")
+    data = json.loads((manual / "out" / ".nightlab" / "input.json").read_text())
+    assert data == {"format": 1, "input": None, "files": []}
