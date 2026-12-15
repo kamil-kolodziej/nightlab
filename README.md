@@ -307,8 +307,11 @@ anything in `01_import` or `02_cull`, symlinks or originals. A disk that runs ou
 stops the run with a partial report; run again after freeing space.
 
 To get an earlier result back, put a file with the same stem into the step folder you want
-to continue from. To redo a photo, delete its file in the output folder (and any file of it
-you placed in a step folder) and run again.
+to continue from. To redo a photo, delete its file in the output folder and any file of it
+you placed in a step folder, and run again. With `clean_delivered = false` or
+`keep_intermediates = true` nightlab keeps its own files of delivered photos: delete all
+files and links of the photo in `03_develop` to `08_export` as well, otherwise the kept
+result is delivered again and no step runs.
 
 ## Clean
 

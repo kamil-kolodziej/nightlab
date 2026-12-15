@@ -640,3 +640,26 @@ def test_the_record_is_saved_when_the_run_is_stopped(tmp_path: Path) -> None:
         go(job, cfg)
     recorded = json.loads((job.root / "published.json").read_text())["files"]
     assert "03_develop/A.tif" in recorded
+
+
+@pytest.mark.parametrize("storage_table", ["clean_delivered = false", "keep_intermediates = true"])
+def test_redo_with_kept_intermediates_needs_the_step_files_deleted(
+    tmp_path: Path, storage_table: str
+) -> None:
+    job, cfg = make(tmp_path, ["A.ARW", "B.ARW"], storage_table, **STEPS)
+    go(job, cfg)
+    delivered = job.output / "A.tif"
+    delivered.unlink()  # not enough: the kept result is delivered again, no step runs
+    report = go(job, cfg)
+    assert report.ok and delivered.is_file()
+    assert report.stats("develop").new == 0
+    # the README procedure: delete the output file and the photo's files in 03_develop-08_export
+    delivered.unlink()
+    for step in ("develop", "local", "style", "retouch", "crop", "export"):
+        for path in job.step_dir(step).iterdir():
+            if path.name.startswith("A."):
+                path.unlink()
+    report = go(job, cfg)
+    assert report.ok and delivered.is_file()
+    assert (report.stats("develop").new, report.stats("style").new) == (1, 1)
+    assert (job.output / "B.tif").is_file()
