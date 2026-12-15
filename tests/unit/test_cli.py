@@ -93,11 +93,42 @@ def test_dry_run_creates_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[s
     assert deliver_line.split()[3] == "2"  # new
 
 
-def test_dry_run_matches_real_run_on_new_job(tmp_path: Path) -> None:
+COMPARED = ("new", "waiting", "errors")
+
+
+def summary_rows(stdout: str) -> dict[str, dict[str, str]]:
+    """The rows of the printed summary table, by step, as {column: cell}."""
+    lines = stdout.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.split()[:2] == ["step", "tool"])
+    header = lines[start].split()
+    rows: dict[str, dict[str, str]] = {}
+    for line in lines[start + 1 :]:
+        cells = line.split()
+        if len(cells) != len(header):  # the table ends at the first other line
+            break
+        rows[cells[0]] = dict(zip(header, cells, strict=True))
+    return rows
+
+
+def test_dry_run_matches_real_run_on_new_job(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     inp = make_inputs(tmp_path / "in")
     out = tmp_path / "out"
-    main(["run", "--input", str(inp), "--output", str(out), "--dry-run"])
+    assert main(["run", "--input", str(inp), "--output", str(out), "--dry-run"]) == 0
     assert not out.exists()
+    planned = summary_rows(capsys.readouterr().out)
+    assert main(["run", "--input", str(inp), "--output", str(out)]) == 0
+    steps = json.loads((out / ".nightlab" / "report.json").read_text())["last_run"]["steps"]
+    assert list(planned) == [s["step"] for s in steps]
+    assert steps[-1]["step"] == "deliver" and steps[-1]["new"] == 2  # not a trivial match
+    for real in steps:
+        # `done` and `rejected` are left out: a dry run cannot know what the judges reject,
+        # and the real run removes intermediate files after delivery
+        expected = {k: "-" if real[k] is None else str(real[k]) for k in COMPARED}
+        row = planned[real["step"]]
+        assert row["tool"] == real["tool"]
+        assert {k: row[k] for k in expected} == expected, real["step"]
 
 
 def test_dry_run_on_existing_job_writes_nothing(tmp_path: Path) -> None:
