@@ -64,6 +64,26 @@ class _Decision:
     scene: int
 
 
+#: id of a shot that lost a question -> the shot that won it and the model's reason
+_LostTo = dict[int, tuple[SeriesShot, str]]
+
+
+def _beaten_by(
+    shot: SeriesShot, lost_to: _LostTo, chosen: set[int], other_ids: set[int]
+) -> tuple[SeriesShot | None, str]:
+    """Follow the winners `shot` lost to, up to a chosen shot (None: `shot` belongs to this
+    scene) or a shot the model put into another scene (that shot, and the reason it won the
+    last question on the way)."""
+    current = shot
+    while True:
+        winner, reason = lost_to[id(current)]
+        if id(winner) in chosen:
+            return None, reason
+        if id(winner) in other_ids:
+            return winner, reason
+        current = winner
+
+
 class _ModelFailed(Exception):
     """The model could not decide a question (already recorded as a fallback)."""
 
@@ -139,46 +159,59 @@ class VlmSeriesJudge(VlmToolBase, SeriesJudge):
         """Decide `members` as one scene; the shots the model calls another scene are decided
         among themselves the same way (up to `MAX_OTHER_DEPTH` levels, then they are all kept),
         so two shots of one other scene that met different groups are not both kept."""
-        order, reasons, others = self._choose(members, keep, group_size, ctx)
+        order, reasons, others, lost_to = self._choose(members, keep, group_size, ctx)
         best = order[0].photo.stem
         reason = reasons[best]
         chosen = {id(m) for m in order}
         other_ids = {id(m) for m in others}
-        decisions = [
-            _Decision(m, id(m) in chosen, best, reason, scene)
-            for m in members
-            if id(m) not in other_ids
-        ]
         if len(others) <= keep or depth >= MAX_OTHER_DEPTH:
-            decisions.extend(_Decision(m, True, m.photo.stem, "", scene + 1) for m in others)
+            other_decisions = [_Decision(m, True, m.photo.stem, "", scene + 1) for m in others]
         else:
-            decisions.extend(self._resolve(others, keep, group_size, ctx, depth + 1, scene + 1))
+            other_decisions = self._resolve(others, keep, group_size, ctx, depth + 1, scene + 1)
+        by_shot = {id(d.shot): d for d in other_decisions}
+        decisions = []
+        for m in members:
+            if id(m) in other_ids:
+                continue
+            head, why = (None, "") if id(m) in chosen else _beaten_by(m, lost_to, chosen, other_ids)
+            if head is None:  # a shot of this scene
+                decisions.append(_Decision(m, id(m) in chosen, best, reason, scene))
+                continue
+            # it lost to a shot the model later put into another scene: it belongs there
+            head_decision = by_shot[id(head)]
+            if head_decision.best != head.photo.stem:
+                why = head_decision.reason
+            decisions.append(_Decision(m, False, head_decision.best, why, head_decision.scene))
+        decisions.extend(other_decisions)
         return decisions
 
     def _choose(
         self, members: list[SeriesShot], keep: int, group_size: int, ctx: ToolContext
-    ) -> tuple[list[SeriesShot], dict[str, str], list[SeriesShot]]:
+    ) -> tuple[list[SeriesShot], dict[str, str], list[SeriesShot], _LostTo]:
         """The `keep` best shots of the scene in order of preference, the model's reason for
-        each, and the shots it found to be other scenes (these are kept as well)."""
+        each, the shots it found to be other scenes (these are kept as well), and which shot
+        beat each of the others in the last question it lost."""
         remaining = list(members)
         order: list[SeriesShot] = []
         reasons: dict[str, str] = {}
         others: list[SeriesShot] = []
+        lost_to: _LostTo = {}
         while len(order) < keep and len(remaining) > keep - len(order):
-            winner, reason, found = self._tournament(remaining, group_size, ctx)
+            winner, reason, found = self._tournament(remaining, group_size, ctx, lost_to)
             order.append(winner)
             reasons[winner.photo.stem] = reason
             others.extend(found)
             gone = {id(winner), *(id(shot) for shot in found)}
             remaining = [m for m in remaining if id(m) not in gone]
         order.extend(remaining[: keep - len(order)])  # what is left fits into the free slots
-        return order, reasons, others
+        return order, reasons, others, lost_to
 
     def _tournament(
-        self, shots: Sequence[SeriesShot], group_size: int, ctx: ToolContext
+        self, shots: Sequence[SeriesShot], group_size: int, ctx: ToolContext, lost_to: _LostTo
     ) -> tuple[SeriesShot, str, list[SeriesShot]]:
         """Rounds of groups of at most `group_size` until one shot is left. Shots the model
-        finds to be another scene drop out of the rounds and are returned separately."""
+        finds to be another scene drop out of the rounds and are returned separately; every
+        other shot that loses is recorded in `lost_to` with the winner and the reason."""
         round_shots = list(shots)
         others: list[SeriesShot] = []
         why: dict[int, str] = {}
@@ -193,6 +226,10 @@ class VlmSeriesJudge(VlmToolBase, SeriesJudge):
                 why[id(winner)] = reason
                 winners.append(winner)
                 others.extend(found)
+                dropped = {id(shot) for shot in found}
+                for shot in group:
+                    if shot is not winner and id(shot) not in dropped:
+                        lost_to[id(shot)] = (winner, reason)
             round_shots = winners
         return round_shots[0], why.get(id(round_shots[0]), ""), others
 

@@ -234,7 +234,9 @@ Setup, the `[vlm]` table and an overview are in the [README](../README.md#local-
   of groups of `group_size`. For every group the model gives the `best` photo, `same_scene`
   (are all of them one scene?) and, if not, `also_keep`: the photos that show a genuinely
   different scene. Those are kept as well; the others are rejected with
-  `vlm series: alternative to X - <reason>`. If the model says the scenes differ but names no
+  `vlm series: alternative to X - <reason>`, where X is the best shot of their own scene (a
+  shot that lost to a photo the model later found to be another scene is an alternative in
+  that scene). If the model says the scenes differ but names no
   photo, the whole group is kept. The shots found to be other scenes are then sorted among
   themselves in the same way (the same `keep`, up to two levels), so two shots of one other
   scene that happened to be in different groups are not both kept. If the model fails, the

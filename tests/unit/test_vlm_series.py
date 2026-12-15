@@ -302,3 +302,42 @@ def test_all_others_in_different_groups_leave_one_shot(tmp_path: Path) -> None:
     for stem in ("S2", "S5", "S6"):
         assert "alternative to S3" in verdicts[stem].reason
     assert "B final" in verdicts["S2"].reason
+
+
+def test_losers_to_a_shot_of_another_scene_name_that_shot(tmp_path: Path) -> None:
+    # S1..S4 are one scene (round 1 -> S2), S5..S8 another (round 1 -> S5);
+    # final [S2, S5]: S5 is best, S2 is another scene
+    answers = [
+        best(2, "S2 is sharpest"),
+        best(1, "S5 has open eyes"),
+        best(2, "final", same_scene=False, also_keep=[1]),
+    ]
+    verdicts, transport, _ = run(burst(tmp_path, 8), answers)
+    assert kept(verdicts) == ["S2", "S5"]  # the selection itself is right and must stay
+    assert len(transport.payloads) == 3
+    for stem in ("S1", "S3", "S4"):
+        assert verdicts[stem].reason == "vlm series: alternative to S2 — S2 is sharpest"
+        assert verdicts[stem].details["best"] == "S2"
+    for stem in ("S6", "S7", "S8"):
+        assert verdicts[stem].reason == "vlm series: alternative to S5 — final"
+        assert verdicts[stem].details["best"] == "S5"
+    assert verdicts["S5"].details["also_kept"] == ["S2"]
+
+
+def test_losers_to_a_shot_that_lost_in_its_own_scene_name_that_scene_best(
+    tmp_path: Path,
+) -> None:
+    # round 1: [S1..S4] -> S3 is best, S4 another scene; [S5, S6] -> S6;
+    # final: [S3, S6] -> S6 is best, S3 another scene; the other scenes [S4, S3] -> S4
+    answers = [
+        best(3, "first", same_scene=False, also_keep=[4]),
+        best(2, "second"),
+        best(2, "final", same_scene=False, also_keep=[1]),
+        best(1, "other scene", same_scene=True),
+    ]
+    verdicts, _, _ = run(burst(tmp_path, 6), answers)
+    assert kept(verdicts) == ["S4", "S6"]  # unchanged selection
+    for stem in ("S1", "S2", "S3"):
+        assert verdicts[stem].reason == "vlm series: alternative to S4 — other scene"
+        assert verdicts[stem].details["best"] == "S4"
+    assert verdicts["S5"].reason == "vlm series: alternative to S6 — final"
