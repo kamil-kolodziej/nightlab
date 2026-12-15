@@ -37,8 +37,10 @@ through their `Verdict`s only; the context of a group call belongs to no photo.)
 `steps = {"import"}`, `needs_input` and `run_import(input_dir, import_dir, ctx)`.
 An import tool may also set `imports_selected = True` and accept
 `run_import(..., only=names)`, which imports only the input files with those names and never
-overwrites an existing entry. Only such a tool imports the photos added to the input folder of
-an existing job; the built-in `link` and `copy` do.
+overwrites an existing entry. nightlab passes `only` when it creates the job too, so a file
+that arrives in the input folder during that import is left for the next run. Only such a tool
+imports the photos added to the input folder of an existing job; the built-in `link` and `copy`
+do.
 The same tool name may exist for different steps; tools are resolved by (step, name).
 
 A **judge** evaluates photos and never writes images. A `SingleJudge` sets `group = False`

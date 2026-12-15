@@ -1,12 +1,15 @@
 """Every run of an existing job imports the photos added to its input folder (DOC-9)."""
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from nightlab import job as job_module
 from nightlab.cli import main
+from nightlab.photos import supported_files
 from nightlab.registry import Registry
 from nightlab.tools.importers import CopyImport
 from tests.conftest import make_source_jpeg
@@ -38,6 +41,59 @@ def first_run(tmp_path: Path, names: list[str], extra: str = "", **steps: str) -
     cfg = write_config(tmp_path / "c.toml", extra, **steps)
     assert main(["run", "--input", str(inp), "--output", str(out), "--config", str(cfg)]) == 0
     return inp, out
+
+
+def record_of(out: Path) -> list[str]:
+    return sorted(json.loads((out / ".nightlab" / "input.json").read_text())["files"])
+
+
+def test_a_file_added_while_the_job_is_created_is_imported_once_and_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inp = make_input(tmp_path / "in", ["A.JPG"])
+    real = job_module.supported_files
+
+    def list_then_sync(folder: Path) -> list[Path]:
+        files = real(folder)
+        if not (inp / "B.JPG").exists():
+            make_input(inp, ["B.JPG"])  # synced in just after nightlab listed the folder
+        return files
+
+    monkeypatch.setattr(job_module, "supported_files", list_then_sync)
+    out = tmp_path / "out"
+    cfg = write_config(tmp_path / "c.toml")
+    assert main(["run", "--input", str(inp), "--output", str(out), "--config", str(cfg)]) == 0
+    assert record_of(out) == imported(out)  # every imported file is recorded
+    assert main(["run", "--output", str(out)]) == 0
+    assert imported(out) == record_of(out) == ["A.JPG", "B.JPG"]
+    assert delivered(out) == ["A.JPG", "B.JPG"]
+
+
+class WholeFolderImport:
+    """An import tool of the older interface: no `imports_selected`, no `only`."""
+
+    name = "whole_folder"
+    steps = frozenset({"import"})
+    needs_input = True
+
+    def validate_options(self, options: dict[str, Any]) -> list[str]:
+        return []
+
+    def run_import(self, input_dir: Path, import_dir: Path, ctx: Any) -> list[Path]:
+        created = []
+        for source in supported_files(input_dir):
+            os.symlink(source.resolve(), import_dir / source.name)
+            created.append(import_dir / source.name)
+        return created
+
+
+def test_an_import_tool_without_only_still_imports_the_whole_folder_at_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    registry = make_registry(WholeFolderImport)
+    monkeypatch.setattr(Registry, "from_entry_points", classmethod(lambda cls: registry))
+    _, out = first_run(tmp_path, ["A.JPG", "B.JPG"], import_tool="whole_folder")
+    assert imported(out) == record_of(out) == ["A.JPG", "B.JPG"]
 
 
 # ------------------------------------------------------------------ C1: the rescan

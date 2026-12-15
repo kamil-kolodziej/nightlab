@@ -113,8 +113,13 @@ def create_job(
                 need = sum(p.stat().st_size for p in supported_files(input_dir))
                 storage.check_free_space(tmp, config.storage.min_free_gb, need)
             ctx = ToolContext(photo_id="", options=dict(config.options.get(import_name, {})))
+            import_dir = tmp / STEP_FOLDERS["import"]
             try:
-                created = tool.run_import(input_dir, tmp / STEP_FOLDERS["import"], ctx)
+                if record.input is not None and getattr(tool, "imports_selected", False):
+                    # exactly the recorded files: one added since the listing waits for a run
+                    created = tool.run_import(input_dir, import_dir, ctx, only=record.files)
+                else:
+                    created = tool.run_import(input_dir, import_dir, ctx)
             except OSError as exc:
                 if storage.is_out_of_space(exc):
                     raise storage.DiskSpaceError(
