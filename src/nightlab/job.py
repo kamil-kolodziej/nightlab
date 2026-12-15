@@ -172,11 +172,16 @@ def import_new_photos(
         log.warning("%s; no new photos are imported until it is fixed or deleted", exc)
         return set()
     if record is None or record.input is None:
-        return set()  # C2: replaced by `return _adopt_input(job, record, input_dir, dry_run)`
+        return _adopt_input(job, record, input_dir, dry_run)
     folder = record.input
     if input_dir is not None and os.path.realpath(input_dir) != os.path.realpath(folder):
         log.warning("--input %s is ignored: this job reads its input from %s", input_dir, folder)
-    # C2: the output-folder guard and the missing-folder check go here
+    if os.path.realpath(folder) == os.path.realpath(job.output):
+        log.warning("the input folder is the output folder; no new photos are imported")
+        return set()
+    if not folder.is_dir():
+        log.warning("input folder %s is missing; no new photos are imported", folder)
+        return set()
     if not getattr(tool, "imports_selected", False):
         log.warning("import tool %r cannot import only new files; none are imported", import_name)
         return set()
@@ -208,6 +213,32 @@ def import_new_photos(
     record.files |= {p.name for p in added}
     save_record(job.root, record)
     return stems
+
+
+def _adopt_input(
+    job: Job, record: InputRecord | None, input_dir: Path | None, dry_run: bool
+) -> set[str]:
+    """A job that does not know its input folder (made by nightlab 0.4.1 or earlier) learns it
+    from `--input`; the files in it now count as handled, so only later ones are imported."""
+    if input_dir is None:
+        log.warning(
+            "this job does not know its input folder (it was created by an older nightlab); "
+            "run it once with --input IN to import the photos added to IN from then on"
+        )
+        return set()
+    if not input_dir.is_dir():
+        raise JobError(f"input folder {input_dir} does not exist or is not a folder")
+    handled = {p.name for p in supported_files(input_dir)}
+    log.warning(
+        "this job now reads its input from %s; the %d file(s) in it now count as imported, "
+        "only files added from now on are imported",
+        input_dir,
+        len(handled),
+    )
+    if not dry_run:
+        known = record.files if record is not None else set()
+        save_record(job.root, InputRecord(input_dir, known | handled))
+    return set()
 
 
 def _import_files(

@@ -69,6 +69,12 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
 - `--input` on an existing job may repeat the job's folder; another folder is ignored with a
   warning that names the job's folder. A damaged `input.json` is a warning and nothing is
   imported until you fix or delete it.
+- If the input folder is missing (an unmounted disk, a removed card), the run warns and goes on
+  with the photos already in the job. If it is the output folder itself, no new photos are
+  imported.
+- Jobs created by nightlab 0.4.1 or earlier do not know their input folder: run them once with
+  `--input IN`. The files already in IN then count as imported, and only files added
+  afterwards are imported. Deleting a damaged `input.json` has the same effect.
 - Photos added later are culled among themselves: burst and duplicate judges compare only the
   photos that reach the step in the same run.
 - A full disk stops the run (see [Storage cleanup](#storage-cleanup)).

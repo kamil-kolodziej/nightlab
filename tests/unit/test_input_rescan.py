@@ -202,3 +202,44 @@ def test_input_is_still_ignored_when_the_import_step_reads_no_folder(
     assert main(["run", "--input", str(inp), "--output", str(out)]) == 0
     assert "--input" in capsys.readouterr().err
     assert imported(out) == []
+
+
+# ------------------------------------------------------- C2: where the input comes from
+def test_a_missing_input_folder_is_a_warning_and_the_run_goes_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inp, out = first_run(tmp_path, ["A.JPG"])
+    inp.rename(tmp_path / "moved")
+    capsys.readouterr()
+    assert main(["run", "--output", str(out)]) == 0
+    err = capsys.readouterr().err
+    assert str(inp) in err and "missing" in err
+
+
+def test_a_job_of_an_older_version_learns_its_input_without_importing_old_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inp, out = first_run(tmp_path, ["A.JPG"])
+    (out / ".nightlab" / "input.json").unlink(missing_ok=True)  # as written by nightlab 0.4.1
+    make_input(inp, ["B.JPG"])  # added before the upgrade: counts as already handled
+    capsys.readouterr()
+    assert main(["run", "--output", str(out)]) == 0
+    assert "--input" in capsys.readouterr().err  # says how to make the job learn its input
+    assert main(["run", "--input", str(inp), "--output", str(out)]) == 0
+    assert imported(out) == ["A.JPG"]
+    make_input(inp, ["C.JPG"])
+    assert main(["run", "--output", str(out)]) == 0
+    assert imported(out) == ["A.JPG", "C.JPG"]
+
+
+def test_the_output_folder_as_input_is_never_rescanned(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inp = make_input(tmp_path / "in", ["A.JPG"])
+    cfg = write_config(tmp_path / "c.toml", '\n[options.link]\nrename = "date"\n')
+    assert main(["run", "--input", str(inp), "--output", str(inp), "--config", str(cfg)]) == 0
+    make_input(inp, ["B.JPG"])
+    capsys.readouterr()
+    assert main(["run", "--output", str(inp)]) == 0
+    assert "output folder" in capsys.readouterr().err
+    assert imported(inp) == ["A.JPG"]
