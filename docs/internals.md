@@ -75,6 +75,8 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
 - Jobs created by nightlab 0.4.1 or earlier do not know their input folder: run them once with
   `--input IN`. The files already in IN then count as imported, and only files added
   afterwards are imported. Deleting a damaged `input.json` has the same effect.
+- A dry run lists the new photos (the `new` column of every step) and writes nothing. The
+  `import` row's `new` is the number of photos imported in this run.
 - Photos added later are culled among themselves: burst and duplicate judges compare only the
   photos that reach the step in the same run.
 - A full disk stops the run (see [Storage cleanup](#storage-cleanup)).

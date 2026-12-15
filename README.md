@@ -55,7 +55,7 @@ A run prints a summary table, the photos rejected in this run and any hints:
 
 ```
 step     tool         done  new  rejected  waiting  errors
-import   link           12    -         0        -       0
+import   link           12   12         0        -       0
 cull     blur,series    10   10         2        -       0
 ...
 rejected this run (2):

@@ -49,13 +49,15 @@ def run(
     registry: Registry,
     dry_run: bool = False,
     initial_positions: dict[str, int] | None = None,
+    imported: int | None = None,
 ) -> RunReport:
     """Reconcile steps 2-9 of a job. With `dry_run` nothing is written to disk.
 
-    `initial_positions` (dry-run of a not yet created job) seeds virtual photos
-    that sit in the import folder.
+    `initial_positions` (dry run) seeds virtual photos that sit in the import folder.
+    `imported` is the number of photos imported in this run, for the report (None: the
+    import step reads no input folder).
     """
-    engine = _Engine(job, config, registry, dry_run, initial_positions or {})
+    engine = _Engine(job, config, registry, dry_run, initial_positions or {}, imported)
     collector = _WarningCollector(engine.report)
     logger = logging.getLogger("nightlab")
     logger.addHandler(collector)
@@ -126,6 +128,7 @@ class _Engine:
     registry: Registry
     dry_run: bool
     virtual_positions: dict[str, int]
+    imported: int | None = None
     report: RunReport = field(default_factory=RunReport)
     virtual_done: set[str] = field(default_factory=set)
     virtual_in_folder: dict[str, set[str]] = field(default_factory=dict)
@@ -156,7 +159,7 @@ class _Engine:
             "import",
             self._label(self.config.steps["import"]),
             done=0,
-            new=None,
+            new=self.imported,
             rejected=None,
             waiting=None,
         )

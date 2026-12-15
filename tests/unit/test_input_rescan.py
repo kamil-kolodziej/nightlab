@@ -243,3 +243,28 @@ def test_the_output_folder_as_input_is_never_rescanned(
     assert main(["run", "--output", str(inp)]) == 0
     assert "output folder" in capsys.readouterr().err
     assert imported(inp) == ["A.JPG"]
+
+
+# ------------------------------------------------------------ C3: dry run and report
+def test_a_dry_run_shows_the_new_photos_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inp, out = first_run(tmp_path, ["A.JPG"])
+    make_input(inp, ["B.JPG"])
+    before = sorted((str(p), p.lstat().st_mtime_ns) for p in out.rglob("*"))
+    capsys.readouterr()
+    assert main(["run", "--output", str(out), "--dry-run"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert next(line for line in lines if line.startswith("import")).split()[3] == "1"
+    assert next(line for line in lines if line.startswith("deliver")).split()[3] == "1"
+    assert sorted((str(p), p.lstat().st_mtime_ns) for p in out.rglob("*")) == before
+
+
+def test_the_report_counts_the_imported_photos(tmp_path: Path) -> None:
+    inp, out = first_run(tmp_path, ["A.JPG", "A.ARW", "B.JPG"])
+    assert new_of(out, "import") == 2
+    make_input(inp, ["C.JPG"])
+    assert main(["run", "--output", str(out)]) == 0
+    assert new_of(out, "import") == 1
+    assert main(["run", "--output", str(out)]) == 0
+    assert new_of(out, "import") == 0

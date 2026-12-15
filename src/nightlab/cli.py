@@ -40,7 +40,7 @@ from nightlab.models import (
     is_offline,
     load_catalogue,
 )
-from nightlab.photos import supported_files
+from nightlab.photos import scan_folder, supported_files
 from nightlab.registry import Registry
 from nightlab.report import RunReport, escape_control
 from nightlab.requirements import check_requirements, required_models
@@ -235,9 +235,8 @@ def _cmd_run(args: argparse.Namespace, handlers: list[logging.Handler]) -> int:
                 sweep_stale(job)
                 _attach_log_file(job, handlers, args.verbose)
                 log.info("run started (output %s, config %s)", output, config_path)
-                if exists:
-                    import_new_photos(job, args.input, config, registry)
-                report = run(job, config, registry)
+                imported = _import(job, args, config, registry, exists)
+                report = run(job, config, registry, imported=imported)
                 log.info("run finished: %d error(s)", report.error_count)
     except JobError as exc:
         return _fail(str(exc))
@@ -288,21 +287,42 @@ def _prepare_job(
     return create_job(args.output, args.input, config_path, config, registry)
 
 
+def _import(
+    job: Job, args: argparse.Namespace, config: PipelineConfig, registry: Registry, exists: bool
+) -> int | None:
+    """Import the photos added to the input of an existing job; the number of photos imported
+    in this run (None if the import step reads no input folder)."""
+    if exists:
+        stems = import_new_photos(job, args.input, config, registry)
+        return None if stems is None else len(stems)
+    tools = config.steps["import"].tools
+    tool = registry.get("import", tools[0]) if tools else None
+    if tool is None or not tool.needs_input:
+        return None
+    return len(scan_folder(job.step_dir("import")))
+
+
 def _dry_run(
     args: argparse.Namespace, config: PipelineConfig, registry: Registry, exists: bool
 ) -> RunReport:
     if exists:
-        if args.input is not None:
-            log.warning("job already exists: --input is ignored (input is read only at creation)")
-        return run(open_job(args.output), config, registry, dry_run=True)
+        job = open_job(args.output)
+        stems = import_new_photos(job, args.input, config, registry, dry_run=True)
+        new = {stem: 1 for stem in stems or ()}
+        count = None if stems is None else len(stems)
+        return run(job, config, registry, dry_run=True, initial_positions=new, imported=count)
     tools = config.steps["import"].tools
     name = tools[0] if tools else None
     tool = registry.get("import", name) if name else None
     check_import_input(tool, name, args.input)
     seeds: dict[str, int] = {}
+    imported = None
     if tool is not None and tool.needs_input:
         seeds = {stem: 1 for stem in {p.stem for p in supported_files(args.input)}}
-    return run(Job(args.output), config, registry, dry_run=True, initial_positions=seeds)
+        imported = len(seeds)
+    return run(
+        Job(args.output), config, registry, dry_run=True, initial_positions=seeds, imported=imported
+    )
 
 
 def _print_report(report: RunReport, show_hints: bool = True) -> None:
