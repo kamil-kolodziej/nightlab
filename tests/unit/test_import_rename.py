@@ -125,3 +125,29 @@ def test_year_below_1000_is_an_invalid_date(tmp_path: Path, taken: str) -> None:
     inp.mkdir()
     make_source_jpeg(inp / "OLD.JPG", taken=taken)
     assert names(job_for(tmp_path, inp, "copy")) == ["OLD.JPG"]
+
+
+@pytest.mark.parametrize("tool", sorted(NAMES))
+@pytest.mark.parametrize("pair", [("IMG_1.ARW", "img_1.arw"), ("IMG_1.ARW", "img_1.JPG")])
+def test_names_that_differ_only_in_case_abort_job_creation(
+    tmp_path: Path, tool: str, pair: tuple[str, str]
+) -> None:
+    inp = tmp_path / "in"
+    inp.mkdir()
+    for name in pair:
+        (inp / name).write_bytes(f"content-of-{name}".encode())
+    if len(list(inp.iterdir())) < 2:
+        pytest.skip("the test folder is on a case-insensitive filesystem")
+    with pytest.raises(JobError, match="differ only in letter case") as info:
+        job_for(tmp_path, inp, tool, rename=None)
+    assert all(name in str(info.value) for name in pair)
+    assert not (tmp_path / "out" / ".nightlab").exists()
+
+
+def test_case_only_differences_are_fine_when_renaming_separates_them(tmp_path: Path) -> None:
+    inp = tmp_path / "in"
+    inp.mkdir()
+    raw_with_date(inp / "IMG_1.JPG", "2026:03:04 10:20:30")
+    raw_with_date(inp / "img_1.jpg", "2026:03:05 10:20:30")
+    folder = job_for(tmp_path, inp, "link")
+    assert names(folder) == ["20260304-102030-IMG_1.JPG", "20260305-102030-img_1.jpg"]

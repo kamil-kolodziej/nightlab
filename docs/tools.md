@@ -12,7 +12,10 @@ file; an option that is not set has the default given here.
 with the capture time, `YYYYMMDD-HHMMSS-<original name>`, read from the EXIF
 `DateTimeOriginal`; both files of a RAW+JPEG pair get the same prefix, taken from the RAW if
 there is one. A photo without a capture time keeps its name (a warning is logged). If two
-files would end up with the same name, the job is not created.
+files would end up with the same name, the job is not created. The same holds for photos
+whose names differ only in letter case (`IMG_1.ARW` and `img_1.arw`, or `IMG_1.ARW` and
+`img_1.JPG`), on every filesystem: on a case-insensitive disk such as NTFS or exFAT they would
+be one name. With `rename = "date"` the new names count.
 
 ### `blur`
 

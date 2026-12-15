@@ -59,6 +59,8 @@ class _ImportBase:
     @staticmethod
     def _target_names(files: list[Path], rename: str) -> dict[Path, str]:
         """File name in the job for each source file; raises `JobError` on a clash."""
+        from nightlab.job import JobError  # local import: job depends on the tool registry
+
         names = {source: source.name for source in files}
         if rename == "date":
             by_stem: dict[str, list[Path]] = {}
@@ -73,10 +75,25 @@ class _ImportBase:
                     names[source] = f"{prefix}-{source.name}"
         clashes = sorted(name for name, n in Counter(names.values()).items() if n > 1)
         if clashes:
-            from nightlab.job import JobError  # local import: job depends on the tool registry
-
             raise JobError(
                 "several input files would get the same name after renaming: " + ", ".join(clashes)
+            )
+        # photos whose names differ only in case are one name on NTFS, exFAT or macOS disks
+        spellings: dict[str, set[str]] = {}
+        for name in names.values():
+            stem = Path(name).stem
+            spellings.setdefault(stem.casefold(), set()).add(stem)
+        case_clashes = sorted(
+            source.name
+            for source in files
+            if len(spellings[Path(names[source]).stem.casefold()]) > 1
+        )
+        if case_clashes:
+            raise JobError(
+                "input photos whose names differ only in letter case: "
+                + ", ".join(case_clashes)
+                + " (on a case-insensitive disk such as NTFS or exFAT they would overwrite each"
+                " other); rename them and retry"
             )
         return names
 

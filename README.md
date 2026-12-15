@@ -185,6 +185,7 @@ Each gate folder contains `_NIGHTLAB_README.txt` with the number of waiting phot
 `nightlab run --output OUT` again after placing files.
 
 A photo is identified by its file name stem: `DSC00034.ARW` and `DSC00034.JPG` are one photo,
+names that differ only in letter case (`IMG_1`, `img_1`) are refused when the job is created,
 and the RAW is preferred over a TIFF or JPEG. A photo with a file in the output folder is
 done; otherwise it continues after the highest step folder that holds it.
 
