@@ -167,6 +167,41 @@ def test_truncated_answers_are_invalid_json() -> None:
     assert report.problems[0].kind == "invalid_json" and "truncated" in report.problems[0].detail
 
 
+class RawReplyTransport(FakeTransport):
+    """Returns `reply` exactly as given to the first request, then well-formed `GOOD` replies."""
+
+    def __init__(self, reply: dict[str, Any]) -> None:
+        super().__init__([GOOD])
+        self.reply = reply
+
+    def chat(self, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
+        if not self.payloads:
+            self.payloads.append(payload)
+            return self.reply
+        return super().chat(payload, timeout)
+
+
+@pytest.mark.parametrize(
+    ("reply", "detail"),
+    [
+        ({}, "the reply has no message content"),
+        ({"choices": []}, "the reply has no message content"),
+        ({"choices": [{}]}, "the reply has no message content"),
+        ({"choices": [{"message": None}]}, "the reply has no message content"),
+        ({"choices": [{"message": {"content": None}}]}, "the reply has no text content"),
+        ({"choices": [{"message": {"content": [1]}}]}, "the reply has no text content"),
+    ],
+    ids=["no-choices", "empty-choices", "no-message", "null-message", "null-content", "list"],
+)
+def test_replies_without_text_content_are_retried(reply: dict[str, Any], detail: str) -> None:
+    transport = RawReplyTransport(reply)
+    runtime, _, _, report = make_runtime(server=FakeServer(transport))
+    assert runtime.ask(request()) == GOOD
+    assert len(transport.payloads) == 2
+    (problem,) = report.problems
+    assert (problem.attempt, problem.kind, problem.detail) == (1, "invalid_json", detail)
+
+
 def test_answer_in_markdown_fence_is_not_accepted() -> None:
     runtime, _, _, report = make_runtime(["```json\n" + json.dumps(GOOD) + "\n```", GOOD])
     assert runtime.ask(request()) == GOOD
