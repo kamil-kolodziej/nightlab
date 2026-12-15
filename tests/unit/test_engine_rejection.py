@@ -4,8 +4,23 @@ import os
 import shutil
 from pathlib import Path
 
-from nightlab.job import Job, clean_job, sweep_stale
-from tests.fakes import GroupKeepFirst, Recorder, RejectOdd, ScoreSpy
+import pytest
+
+from nightlab.config import load_config, validate
+from nightlab.engine import run
+from nightlab.job import Job, clean_job, create_job, sweep_stale
+from nightlab.tools.base import JudgeInput, ToolContext, Verdict
+from tests.fakes import (
+    EDIT_STEPS,
+    GroupKeepFirst,
+    Recorder,
+    RejectOdd,
+    ScoreSpy,
+    _Base,
+    _Judge,
+    make_registry,
+)
+from tests.helpers import make_input, write_config
 from tests.unit.test_engine import delivered, do_run, folder, listing, make_job
 
 REJ = "_rejected"
@@ -347,3 +362,39 @@ def test_symlink_to_a_source_file_selects_the_best_source(tmp_path: Path) -> Non
     os.symlink(inp / "P1.JPG", folder(job, "cull") / "P1.JPG")  # only the preview is placed
     do_run(job, cfg)
     assert delivered(job) == ["P1.tif"]  # the RAW was developed
+
+
+class NumberHintJudge(_Judge):
+    """A plugin bug: a verdict hint that is not a string."""
+
+    name = "number_hint_judge"
+
+    def judge(self, photo: JudgeInput, ctx: ToolContext) -> Verdict:
+        return Verdict(keep=True, hints=[123])  # type: ignore[list-item]
+
+
+class BytesHintTool(_Base):
+    """A plugin bug: a context hint that is not a string."""
+
+    name = "bytes_hint_tool"
+    steps = EDIT_STEPS
+
+    def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
+        ctx.add_hint(b"not text")  # type: ignore[arg-type]
+        out = self._out(input_path, out_dir)
+        out.write_bytes(input_path.read_bytes())
+        return out
+
+
+@pytest.mark.parametrize(("tool", "step"), [(NumberHintJudge, "cull"), (BytesHintTool, "local")])
+def test_non_string_hints_do_not_break_the_report(tmp_path: Path, tool: type, step: str) -> None:
+    inp = make_input(tmp_path / "in", ["A.JPG"])
+    cfg = write_config(tmp_path / "cfg.toml", **{step: tool.name})
+    registry = make_registry(tool)
+    config = load_config(cfg)
+    validate(config, registry)
+    job = create_job(tmp_path / "out", inp, cfg, config, registry)
+    report = run(job, load_config(cfg), registry)
+    report.render(True)  # must not raise
+    assert [p.photo for p in report.problems] == ["A"]
+    assert "hint" in report.problems[0].message

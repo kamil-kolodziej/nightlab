@@ -54,8 +54,8 @@ class ToolContext:
 
     def add_hint(self, text: str) -> None:
         """Report a short, human-readable remark about this photo."""
-        if not text.strip():
-            raise ValueError("a hint must not be empty")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError(f"a hint must be a non-empty string (got {text!r})")
         self.hints.append(text)
 
 
@@ -87,7 +87,10 @@ class Verdict:
         if not all(math.isfinite(v) for v in scores.values()):
             raise ValueError("verdict scores must be finite numbers")
         object.__setattr__(self, "scores", MappingProxyType(scores))
-        object.__setattr__(self, "hints", tuple(self.hints))
+        hints = tuple(self.hints)
+        if not all(isinstance(hint, str) for hint in hints):
+            raise ValueError("verdict hints must be strings")
+        object.__setattr__(self, "hints", hints)
         object.__setattr__(self, "details", MappingProxyType(json_data(self.details)))
 
 
