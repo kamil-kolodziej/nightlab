@@ -140,10 +140,11 @@ def _bring_into(work: Path, source: Path) -> Path:
     """A copy of the RAW in the working folder; darktable only sees this one.
 
     Never a hard link: a new link changes the original's link count and with it its status
-    change time, which the batch guard reports as the tool modifying its input.
+    change time, which the batch guard reports as the tool modifying its input. `copy2` keeps
+    the original's timestamps (it only reads the source), so darktable sees the same file times.
     """
     target = work.absolute() / source.name
-    shutil.copyfile(source.resolve(), target)
+    shutil.copy2(source.resolve(), target)
     return target
 
 

@@ -12,7 +12,7 @@ from nightlab.job import create_job
 from nightlab.plugin import PhotoError
 from nightlab.registry import Registry
 from nightlab.requirements import check_requirements
-from nightlab.tools.develop_darktable import DarktableDevelop
+from nightlab.tools.develop_darktable import DarktableDevelop, _bring_into
 from nightlab.tools.imageio import read_image
 from tests.conftest import make_tiff16
 from tests.fake_programs import DARKTABLE, install_program
@@ -136,14 +136,17 @@ def test_no_xmp_is_written_next_to_the_original(
     assert (env["inbox"] / "IMG 1.ARW").read_bytes() == b"raw-bytes"
 
 
-def test_input_is_copied_when_hard_links_are_impossible(
-    env: dict[str, Path], ctx_factory: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def refuse(*args: object, **kwargs: object) -> None:
-        raise OSError("cross-device link")
-
-    monkeypatch.setattr(os, "link", refuse)
-    assert run(env, ctx_factory).is_file()
+def test_work_copy_is_a_separate_file_with_the_original_times(tmp_path: Path) -> None:
+    source = tmp_path / "IMG_1.ARW"
+    source.write_bytes(b"raw-bytes")
+    os.utime(source, ns=(1_600_000_000_000_000_000, 1_600_000_000_000_000_000))
+    work = tmp_path / "work"
+    work.mkdir()
+    copy = _bring_into(work, source)
+    assert copy.read_bytes() == b"raw-bytes"
+    assert copy.stat().st_ino != source.stat().st_ino
+    assert source.stat().st_nlink == 1
+    assert copy.stat().st_mtime_ns == source.stat().st_mtime_ns
 
 
 def test_failure_reports_stderr(
