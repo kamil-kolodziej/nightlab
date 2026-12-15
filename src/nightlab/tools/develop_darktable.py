@@ -1,8 +1,8 @@
 """`darktable` develop tool: RAW to 16-bit TIFF with `darktable-cli`.
 
-The RAW file is hard-linked (or copied) into a private working folder, darktable's
-configuration, cache and library live there too, and sidecar writing is switched off, so
-neither the original nor the user's darktable installation is touched. Only with
+The RAW file is copied into a private working folder, darktable's configuration, cache and
+library live there too, and sidecar writing is switched off, so neither the original nor the
+user's darktable installation is touched. Only with
 `use_user_config = true` are the user's styles read from `~/.config/darktable`.
 """
 
@@ -137,14 +137,13 @@ def _copy_user_config(target: Path) -> None:
 
 
 def _bring_into(work: Path, source: Path) -> Path:
-    """A hard link (or copy) of the RAW in the working folder; darktable only sees this one."""
-    work = work.absolute()
-    target = work / source.name
-    real = source.resolve()
-    try:
-        os.link(real, target)
-    except OSError:
-        shutil.copyfile(real, target)
+    """A copy of the RAW in the working folder; darktable only sees this one.
+
+    Never a hard link: a new link changes the original's link count and with it its status
+    change time, which the batch guard reports as the tool modifying its input.
+    """
+    target = work.absolute() / source.name
+    shutil.copyfile(source.resolve(), target)
     return target
 
 

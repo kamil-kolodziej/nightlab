@@ -6,7 +6,9 @@ from typing import Any
 
 import pytest
 
-from nightlab.config import parse_config
+from nightlab import engine
+from nightlab.config import load_config, parse_config, validate
+from nightlab.job import create_job
 from nightlab.plugin import PhotoError
 from nightlab.registry import Registry
 from nightlab.requirements import check_requirements
@@ -14,6 +16,8 @@ from nightlab.tools.develop_darktable import DarktableDevelop
 from nightlab.tools.imageio import read_image
 from tests.conftest import make_tiff16
 from tests.fake_programs import DARKTABLE, install_program
+from tests.fakes import make_registry
+from tests.helpers import make_input, write_config
 
 
 @pytest.fixture
@@ -263,3 +267,21 @@ def test_locked_configuration_gets_a_clear_message(
     monkeypatch.setenv("FAKE_MODE", "locked")
     with pytest.raises(PhotoError, match="close darktable"):
         run(env, ctx_factory, style="s", use_user_config=True)
+
+
+def test_the_engine_develops_a_raw_on_the_same_filesystem_and_leaves_it_alone(
+    env: dict[str, Path], tmp_path: Path
+) -> None:
+    """The batch guard compares the RAW's status change time: a hard link to it in the
+    working folder (new link count) would fail every photo as "modified its input"."""
+    inp = make_input(tmp_path / "in", ["A.ARW"])
+    cfg = write_config(tmp_path / "cfg.toml", develop="darktable")
+    config = load_config(cfg)
+    validate(config, make_registry(DarktableDevelop))
+    job = create_job(tmp_path / "job", inp, cfg, config, make_registry(DarktableDevelop))
+    assert os.stat(inp / "A.ARW").st_dev == os.stat(job.root).st_dev  # same filesystem
+    report = engine.run(job, load_config(cfg), make_registry(DarktableDevelop))
+    assert [p.message for p in report.problems] == []
+    assert (job.output / "A.tif").is_file()
+    assert os.stat(inp / "A.ARW").st_nlink == 1
+    assert (inp / "A.ARW").read_bytes() == b"content-of-A.ARW"

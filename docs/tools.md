@@ -111,10 +111,10 @@ correction. The default is a deliberately partial correction that keeps some nat
 vignetting, so the corners are not lifted to the brightness of the centre. Distortion and
 chromatic aberration are always corrected fully.
 
-`darktable` runs `darktable-cli` and needs darktable installed. The RAW is hard-linked (or
-copied) into a private temporary folder, together with darktable's configuration, cache and
-an in-memory library, and sidecar writing is turned off: your originals and your darktable
-library are never touched. Options:
+`darktable` runs `darktable-cli` and needs darktable installed. The RAW is copied into a
+private temporary folder, together with darktable's configuration, cache and an in-memory
+library, and sidecar writing is turned off: your originals and your darktable library are
+never touched. Options:
 
 - `style = "<name>"`: a darktable style; it needs `use_user_config = true`, because styles
   live in your `~/.config/darktable`;
