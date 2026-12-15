@@ -25,8 +25,9 @@ U16 = NDArray[Any]
 F32 = NDArray[Any]
 
 TILE = 512
-#: The AI denoisers hold several full-size float arrays (about 40 bytes per pixel at peak);
-#: larger images are not given to them.
+#: The AI denoisers hold several full-size float arrays: at peak about 65 bytes per pixel for a
+#: Bayer raw (with detail recovery), 85 for the linear variant and up to 110 for `nafnet` (with
+#: its shadow boost). Larger images are not given to them.
 AI_MAX_PIXELS = 60_000_000
 #: A tile whose rescaled model output exceeds this (the input lies in 0..1) is rejected.
 GAIN_SANITY = 1e3
@@ -68,7 +69,7 @@ def check_ai_size(width: int, height: int, what: str) -> None:
     if width * height > AI_MAX_PIXELS:
         raise TooLargeForModel(
             f"{what} has {width * height / 1e6:.0f} MP; the AI denoise handles at most "
-            f"{AI_MAX_PIXELS / 1e6:.0f} MP (about 40 bytes of memory per pixel)"
+            f"{AI_MAX_PIXELS / 1e6:.0f} MP (up to about 120 bytes of memory per pixel)"
         )
 
 

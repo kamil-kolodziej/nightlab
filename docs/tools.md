@@ -146,9 +146,10 @@ being scaled wildly, and a model that returns non-finite values falls back to `n
 strength depends on the ISO (1.0 up to ISO 3200, then 0.9, 0.8 and 0.7 for the highest
 ISOs), because the models can smooth too much at very high ISO. Give a number, or a table
 of ISO limits: `denoise_strength = { "1600" = 1.0, "6400" = 0.7 }`. Expect about one to two
-minutes per 24 MP photo on an 8-core CPU for the AI denoise. The AI denoisers (and `nafnet`) hold
-about 40 bytes per pixel at peak (roughly 1 GB for 24 MP, 2.5 GB for 60 MP); images above 60 MP are not
-given to them: `basic` falls back to `nlm` with a hint, `nafnet` fails the photo with a clear message.
+minutes per 24 MP photo on an 8-core CPU for the AI denoise. At peak the AI raw denoise holds
+about 65 bytes per pixel for a Bayer raw and about 85 for the linear variant, and `nafnet`
+about 70, or 110 when it lifts deep shadows (roughly 1.6-2.6 GB for 24 MP and 4-6.6 GB for
+60 MP, plus the decoded image); images above 60 MP are not given to them: `basic` falls back to `nlm` with a hint, `nafnet` fails the photo with a clear message.
 
 ### `adjust` and `nafnet`
 

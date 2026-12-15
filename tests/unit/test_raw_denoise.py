@@ -1,11 +1,14 @@
 """AI raw denoise maths: packing, tiling, gain matching and re-mosaicing (fake models)."""
 
+import re
+import tracemalloc
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
 import pytest
 
-from nightlab.tools import rawdenoise
+from nightlab.tools import nafnet, rawdenoise
 from nightlab.tools.rawdenoise import (
     BayerInfo,
     bayer_info,
@@ -450,3 +453,41 @@ def test_degenerate_tiles_are_returned_as_the_upsampled_input(
     result = _match_gain_bayer(packed_planes(input_level), out, (0, 1, 1, 2))
     assert result.shape == (3, 16, 16)
     assert np.allclose(result, input_level)  # nothing scaled, nothing inverted
+
+
+def peak_bytes_per_pixel(run: Callable[[], Any], pixels: int) -> float:
+    tracemalloc.start()
+    try:
+        run()
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    return peak / pixels
+
+
+def test_peak_memory_per_pixel_stays_within_the_documented_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(rawdenoise.TooLargeForModel) as refused:
+        rawdenoise.check_ai_size(10_000, 10_000, "big.raw")
+    match = re.search(r"about (\d+) bytes of memory per pixel", str(refused.value))
+    assert match, str(refused.value)
+    budget = int(match.group(1))
+    height, width = 600, 800  # small tiles keep the fixed per-tile memory out of the figure
+    cfa = make_cfa(height, width, noise=0.02)
+    image = np.random.default_rng(0).random((height, width, 3), dtype=np.float32)
+    monkeypatch.setattr(nafnet, "TILE", 64)
+    monkeypatch.setattr(nafnet, "OVERLAP", 8)
+    peaks = {
+        "bayer": peak_bytes_per_pixel(
+            lambda: denoise_bayer(cfa, info(), smoothing_model(), 1.0, **SMALL), height * width
+        ),
+        "linear": peak_bytes_per_pixel(
+            lambda: denoise_linear(image, linear_model(), 1.0, **SMALL), height * width
+        ),
+        "nafnet": peak_bytes_per_pixel(
+            lambda: nafnet.denoise_rgb(image, linear_model(), 1.0, True), height * width
+        ),
+    }
+    assert max(peaks.values()) <= budget, peaks
+    assert budget <= 1.2 * max(peaks.values()), peaks  # and the figure is not far too high
