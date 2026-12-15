@@ -147,7 +147,9 @@ def test_largest_face_without_landmarks_is_never_replaced_by_a_smaller_one(
     install_sessions(
         monkeypatch,
         {
-            "face-landmarks": FakeSession(compute, "input_12", (1, 256, 256, 3)),
+            "face-landmarks": FakeSession(
+                compute, "input_12", (1, 256, 256, 3), [(1, 1, 1, 1434), (1, 1, 1, 1), (1, 1)]
+            ),
             "face-blendshapes": blend_for([(0.95, 0.95)]),  # the smaller face has closed eyes
         },
     )

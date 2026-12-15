@@ -19,4 +19,4 @@ def blend_for(results: Sequence[tuple[float, float]]) -> FakeSession:
         shapes[face_mesh.EYE_BLINK_LEFT], shapes[face_mesh.EYE_BLINK_RIGHT] = left, right
         return [shapes]
 
-    return FakeSession(compute, "points", (1, 146, 2))
+    return FakeSession(compute, "points", (1, 146, 2), [(52,)])

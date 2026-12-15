@@ -45,7 +45,7 @@ def segmentation(has_sky: bool = True, shift: int = 0) -> FakeSession:
             logits[0, SKY_CLASS] = np.where(bright, 10.0, -10.0)
         return [logits]
 
-    return FakeSession(compute, "pixel_values", (1, 3, 512, 512))
+    return FakeSession(compute, "pixel_values", (1, 3, 512, 512), [(1, 150, 128, 128)])
 
 
 def run(tmp_path: Path, image: Any, ctx_factory: Any, **options: Any) -> tuple[Path, Any]:

@@ -144,3 +144,26 @@ def test_member_layouts_are_checked(monkeypatch: pytest.MonkeyPatch) -> None:
 )
 def test_layouts_of_the_heavy_models_are_known(key: str) -> None:
     assert key in onnx_runtime.LAYOUTS
+
+
+class NoInputs(FakeSession):
+    def get_inputs(self) -> list[Any]:
+        return []
+
+
+@pytest.mark.parametrize(
+    "model, session",
+    [
+        ("face-landmarks", FakeSession(lambda f: [], "in", (1, 256, 256, 3), [(1, 1, 1, 1434)])),
+        ("nima-mobilenet", NoInputs(lambda f: [], "in", (1, 224, 224, 3), [(1, 10)])),
+        ("nima-mobilenet", FakeSession(lambda f: [], "in", (1, 224, 224, 3), [])),
+    ],
+    ids=["an output missing", "no input", "no outputs"],
+)
+def test_missing_outputs_or_inputs_fail_the_layout_check(
+    monkeypatch: pytest.MonkeyPatch, model: str, session: FakeSession
+) -> None:
+    install_sessions(monkeypatch, {model: session})
+    with pytest.raises(ModelError, match=f"{model}.*unexpected layout"):
+        onnx_runtime.get_session(model)
+    assert not onnx_runtime._SESSIONS

@@ -30,7 +30,9 @@ def landmark_session(presence: float = 5.0, record: list[Any] | None = None) -> 
         points[..., 1::3] = 2 * np.arange(478)  # y = twice the index
         return [points, np.full((1, 1, 1, 1), presence, np.float32), np.zeros((1, 1), np.float32)]
 
-    return FakeSession(compute, "input_12", (1, SIZE, SIZE, 3))
+    return FakeSession(
+        compute, "input_12", (1, SIZE, SIZE, 3), [(1, 1, 1, 1434), (1, 1, 1, 1), (1, 1)]
+    )
 
 
 def blend_session(left: float, right: float, record: list[Any] | None = None) -> FakeSession:
@@ -42,7 +44,7 @@ def blend_session(left: float, right: float, record: list[Any] | None = None) ->
         shapes[face_mesh.EYE_BLINK_RIGHT] = right
         return [shapes]
 
-    return FakeSession(compute, "points", (1, 146, 2))
+    return FakeSession(compute, "points", (1, 146, 2), [(52,)])
 
 
 def image() -> Any:

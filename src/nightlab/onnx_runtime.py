@@ -9,7 +9,7 @@ from nightlab.models import ModelError, require_model
 _SESSIONS: dict[str, Any] = {}
 
 #: Expected (inputs, outputs) shapes of the built-in models; `None` matches any size.
-#: Only the first input and the listed outputs are checked.
+#: The first input and the listed outputs are checked; more inputs or outputs are allowed.
 _N = None
 LAYOUTS: dict[
     str, tuple[tuple[tuple[int | None, ...], ...], tuple[tuple[int | None, ...], ...]]
@@ -50,9 +50,13 @@ def check_layout(model_name: str, session: Any) -> None:
     inputs, outputs = layout
     problems = []
     declared_inputs = session.get_inputs()
-    if declared_inputs and not _fits(declared_inputs[0].shape, inputs[0]):
+    if not declared_inputs:
+        problems.append(f"no input, expected {list(inputs[0])}")
+    elif not _fits(declared_inputs[0].shape, inputs[0]):
         problems.append(f"input {list(declared_inputs[0].shape)}, expected {list(inputs[0])}")
     declared_outputs = session.get_outputs() if hasattr(session, "get_outputs") else []
+    if len(declared_outputs) < len(outputs):
+        problems.append(f"{len(declared_outputs)} outputs, expected at least {len(outputs)}")
     for index, want in enumerate(outputs[: len(declared_outputs)]):
         if not _fits(declared_outputs[index].shape, want):
             problems.append(

@@ -19,7 +19,7 @@ def distribution(peak: int) -> Any:
 
 
 def setup(monkeypatch: pytest.MonkeyPatch, peak: int = 7) -> FakeSession:
-    session = FakeSession(lambda feeds: [distribution(peak)], "input", (1, 224, 224, 3))
+    session = FakeSession(lambda feeds: [distribution(peak)], "input", (1, 224, 224, 3), [(1, 10)])
     install_sessions(monkeypatch, {"nima-mobilenet": session})
     return session
 
@@ -70,7 +70,7 @@ def test_reject_below(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_unnormalised_output_is_normalised(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    session = FakeSession(lambda feeds: [distribution(4) * 3], "input", (1, 224, 224, 3))
+    session = FakeSession(lambda feeds: [distribution(4) * 3], "input", (1, 224, 224, 3), [(1, 10)])
     install_sessions(monkeypatch, {"nima-mobilenet": session})
     assert judge(tmp_path).scores["aesthetic"] == pytest.approx(4.0)
 
