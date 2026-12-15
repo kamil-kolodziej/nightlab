@@ -68,7 +68,7 @@ earlier tools of the step. A tool (or judge) may declare `requires_packages`,
 `requires_programs` (executables on `PATH`) and `requires_models` (names from the model
 catalogue); needs that depend on the options can be returned by an optional
 `requirements_for(options)` method as a mapping with the keys `packages`, `programs` and
-`models`. Plugins can add models by exposing a `ModelSpec` (or a list of them) under the
+`models`, each a list or tuple of names. Plugins can add models by exposing a `ModelSpec` (or a list of them) under the
 entry point group `nightlab.models`. Call external programs with an argument list (never
 through a shell) and a timeout.
 

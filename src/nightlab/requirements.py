@@ -62,7 +62,7 @@ def _declared(tool: Any, config: PipelineConfig, kind: str, errors: list[str]) -
     from_config = getattr(tool, "requirements_for_config", None)
     if from_config is not None:
         try:
-            needed.extend(n for n in from_config(config).get(kind, ()) if n not in needed)
+            needed.extend(n for n in _names(from_config(config), kind) if n not in needed)
         except Exception as exc:  # a plugin bug is a configuration problem, not a crash
             message = f"tool {tool.name!r}: requirements_for_config() failed: {exc}"
             if message not in errors:
@@ -72,12 +72,21 @@ def _declared(tool: Any, config: PipelineConfig, kind: str, errors: list[str]) -
         options = config.options.get(tool.name, {})
         try:
             extra = dynamic(options if isinstance(options, dict) else {})
-            needed.extend(name for name in extra.get(kind, ()) if name not in needed)
+            needed.extend(name for name in _names(extra, kind) if name not in needed)
         except Exception as exc:  # a plugin bug is a configuration problem, not a crash
             message = f"tool {tool.name!r}: requirements_for() failed: {exc}"
             if message not in errors:
                 errors.append(message)
     return tuple(needed)
+
+
+def _names(declared: Mapping[str, Any], kind: str) -> tuple[str, ...]:
+    """The names a requirements hook returned for `kind`. A bare string is refused: it would
+    be read letter by letter, one requirement per character."""
+    names = declared.get(kind, ())
+    if isinstance(names, str):
+        raise TypeError(f"{kind!r} must be a list or tuple of names, not the string {names!r}")
+    return tuple(names)
 
 
 def required_models(

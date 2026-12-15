@@ -76,3 +76,31 @@ def test_a_failing_requirements_hook_is_a_clean_error() -> None:
     assert "nightlab-static-prog" in texts  # the static needs are still checked
     specs, errors = required_models(parse_config(data), registry, CATALOGUE)
     assert specs == [] and any("plugin bug" in e for e in errors)
+
+
+class StringFromOptions(_Base):
+    name = "stringy"
+    steps = frozenset({"local"})
+
+    def requirements_for(self, options: Mapping[str, Any]) -> Mapping[str, Any]:
+        return {"programs": "nightlab-heavy-prog"}  # a plugin bug: not a tuple
+
+
+class StringFromConfig(_Base):
+    name = "stringy"
+    steps = frozenset({"local"})
+
+    def requirements_for_config(self, config: Any) -> Mapping[str, Any]:
+        return {"programs": "nightlab-heavy-prog"}
+
+
+@pytest.mark.parametrize(
+    ("tool", "hook"),
+    [(StringFromOptions, "requirements_for()"), (StringFromConfig, "requirements_for_config()")],
+)
+def test_a_string_instead_of_a_list_is_one_clear_error(tool: type, hook: str) -> None:
+    data = {"steps": {"import": "link", "local": "stringy"}}
+    errors = check_requirements(parse_config(data), Registry([tool]), CATALOGUE).errors
+    assert len(errors) == 1, errors
+    assert hook in errors[0] and "'stringy'" in errors[0] and "nightlab-heavy-prog" in errors[0]
+    assert "needs the program 'n'" not in " ".join(errors)
