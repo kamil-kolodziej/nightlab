@@ -119,3 +119,13 @@ def test_the_message_names_the_file_without_its_directory(tmp_path: Path) -> Non
     _, report = run_with(tmp_path, SourceDeleter, local="source_deleter")
     assert "A.JPG" in messages(report)[0]
     assert str(tmp_path) not in messages(report)[0]
+
+
+def test_a_deleted_link_input_is_reported_as_disappeared(tmp_path: Path) -> None:
+    # retouch gets the `none` link of 05_style, which points to the real file in 04_local
+    _, report = run_with(
+        tmp_path, InputDeleter, local="fake_a", style="none", retouch="input_deleter"
+    )
+    assert report.error_count == 1
+    assert "source file disappeared during processing" in messages(report)[0]
+    assert str(tmp_path) not in messages(report)[0]

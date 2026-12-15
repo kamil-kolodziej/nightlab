@@ -412,10 +412,13 @@ class BatchRunner:
         before = snapshot(files)
         outcome = call()
         after = snapshot(files)
-        gone = sorted(Path(key).name for key, state in before.items() if state and not after[key])
+        # .get: a deleted symlink resolves to itself, so its key can differ from before
+        gone = sorted(
+            Path(key).name for key, state in before.items() if state and not after.get(key)
+        )
         if gone:  # deleted while the tool ran (say, by the user): not the tool's doing
             raise PhotoError(f"source file disappeared during processing: {', '.join(gone)}")
-        if any(state and state != before[key] for key, state in after.items()):
+        if any(state and state != before.get(key) for key, state in after.items()):
             raise PhotoError(f"tool {name!r} modified its input (tools must write new files)")
         return outcome
 
