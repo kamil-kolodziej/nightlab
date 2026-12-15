@@ -187,6 +187,7 @@ def test_missing_job_snapshot_is_reported_by_dry_run(
 def test_missing_job_snapshot_with_config_runs_and_is_not_recreated(tmp_path: Path) -> None:
     _, out, cfg = make_job_without_snapshot(tmp_path)
     assert main(["run", "--output", str(out), "--config", str(cfg)]) == 0
+    assert visible(out) == []  # the manual cull gate of `cfg` held the photos back
     assert not (out / ".nightlab" / "pipeline.toml").exists()
 
 
@@ -198,7 +199,9 @@ def test_job_snapshot_that_is_a_directory_is_refused(
     before = tree_contents(out)
     capsys.readouterr()
     assert main(["run", "--output", str(out)]) == 1
-    assert "--config" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert str(out / ".nightlab" / "pipeline.toml") in err
+    assert "--config" in err
     assert tree_contents(out) == before
 
 
