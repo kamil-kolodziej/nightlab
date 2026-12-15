@@ -341,3 +341,14 @@ def test_the_report_counts_the_imported_photos(tmp_path: Path) -> None:
     assert new_of(out, "import") == 1
     assert main(["run", "--output", str(out)]) == 0
     assert new_of(out, "import") == 0
+
+
+def test_the_import_count_leaves_out_files_already_in_the_import_folder(tmp_path: Path) -> None:
+    inp, out = first_run(tmp_path, ["A.JPG"])
+    make_input(inp, ["B.JPG", "C.JPG"])
+    # B was imported by a run that was killed before it saved the record
+    make_input(out / ".nightlab" / "01_import", ["B.JPG"])
+    assert main(["run", "--output", str(out)]) == 0
+    assert new_of(out, "import") == 1  # C only
+    assert imported(out) == record_of(out) == ["A.JPG", "B.JPG", "C.JPG"]
+    assert delivered(out) == ["A.JPG", "B.JPG", "C.JPG"]

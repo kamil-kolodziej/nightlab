@@ -161,8 +161,9 @@ def import_new_photos(
     """Import the files added to the job's input folder since it last looked (see
     `nightlab.input_record`); with `dry_run` nothing is written.
 
-    Returns the input stems of the photos imported (or that would be), or None if the import
-    step reads no input folder. `input_dir` (`--input`) may only repeat the job's folder.
+    Returns the stems of the photos imported (their names in the import folder; with `dry_run`
+    the input stems of the photos that would be), or None if the import step reads no input
+    folder. `input_dir` (`--input`) may only repeat the job's folder.
     """
     tools = config.steps["import"].tools
     import_name = tools[0] if tools else None
@@ -214,11 +215,12 @@ def import_new_photos(
         )
     if dry_run or not added:
         return stems
+    created: list[Path] = []
     if fresh:
-        _import_files(job, tool, import_name, folder, fresh, config)
+        created = _import_files(job, tool, import_name, folder, fresh, config)
     record.files |= {p.name for p in added}
     save_record(job.root, record)
-    return stems
+    return {p.stem for p in created}  # an entry already in the import folder is not counted
 
 
 def _refuse_case_variants(added: list[Path], known: set[str]) -> None:
@@ -279,8 +281,9 @@ def _import_files(
     folder: Path,
     files: list[Path],
     config: PipelineConfig,
-) -> None:
-    """Import `files` of `folder`; on any failure remove what this import created."""
+) -> list[Path]:
+    """Import `files` of `folder` and return the created entries; on any failure remove what
+    this import created."""
     import_dir = job.step_dir("import")
     if getattr(tool, "copies_files", False):
         need = sum(p.stat().st_size for p in files)
@@ -299,6 +302,7 @@ def _import_files(
             ) from exc
         raise
     log.info("imported %d new file(s) with %r", len(created), import_name)
+    return list(created)
 
 
 class CleanAborted(JobError):
