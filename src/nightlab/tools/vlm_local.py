@@ -272,23 +272,44 @@ class VlmLocal(VlmToolBase):
         ctx: ToolContext,
     ) -> list[dict[str, Any]]:
         """The edits, with temperature and saturation scaled back if they would turn the skin of
-        the faces in the picture unnatural."""
+        the faces in the picture unnatural. Only the edits whose mask reaches the measured
+        centre of a face are judged and scaled (by one common strength); the others keep theirs."""
         if not any(item["temperature"] or item["saturation"] for item in edits):
             return edits
         guard = SkinGuard.for_image(work)
         if guard is None:
             return edits
 
+        touching = [guard.touches(mask, ROI_MIN) for mask, _ in masks]
+
+        def at(scale: float) -> list[dict[str, Any]]:
+            return [
+                self._scaled_item(item, scale) if touches else item
+                for item, touches in zip(edits, touching, strict=True)
+            ]
+
         def render(scale: float) -> NDArray[Any]:
             shown = guard.small.copy()
-            for item, (mask, _) in zip(edits, masks, strict=True):
-                self._blend(shown, mask, self._scaled_item(item, scale))
+            for item, (mask, _) in zip(at(scale), masks, strict=True):
+                self._blend(shown, mask, item)
             return shown
 
         result = guard.choose(render)
-        warmest = max((float(item["temperature"]) for item in edits), key=abs, default=0.0)
-        record(ctx, result, warmest)
-        return [self._scaled_item(item, result.scale) for item in edits]
+        final = at(result.scale)
+        warmest = max(range(len(edits)), key=lambda i: abs(float(edits[i]["temperature"])))
+        scaled = [
+            item["region"]
+            for item, touches in zip(edits, touching, strict=True)
+            if touches and (item["temperature"] or item["saturation"])
+        ]
+        record(
+            ctx,
+            result,
+            float(edits[warmest]["temperature"]),
+            to=float(final[warmest]["temperature"]),
+            regions=scaled,
+        )
+        return final
 
     @staticmethod
     def _scaled_item(item: dict[str, Any], scale: float) -> dict[str, Any]:

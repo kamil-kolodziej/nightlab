@@ -328,17 +328,22 @@ exposure, contrast and tone edits but no temperature, saturation or vibrance, no
 original (brightening a dark face changes its chroma, which is not a colour problem). If the
 result is not acceptable, temperature, saturation and vibrance of the edit are scaled to
 75 %, 50 %, 25 % and finally 0 until it is; a face that can be measured in the baseline but
-not after the edit fails that strength. Acceptable means:
+not after the edit fails that strength. `vlm_edit` and `adjust` change the whole photo, so
+their edit is scaled as one. `vlm_local` judges and scales only the region edits whose mask
+reaches the measured middle of a face (all of those by the same strength); a region edit that
+does not, such as a sky above the people, keeps its full strength. Acceptable means:
 
 - the skin stays inside a natural range: hue 20-80 degrees and chroma up to 0.13 (typical
   skin is at hue 30-76, chroma 0.05-0.115);
 - the edit raises the chroma by at most 0.015 and pulls the hue towards orange (57 degrees) by at
   most 4 degrees, unless the skin started above 57 degrees and stays in the natural range
   (correcting a yellow cast, 75 to 60 degrees, is allowed);
-- skin that already lay outside the range (lit by warm lamps) may not get worse, and anything
-  that moves it away from orange is fine.
+- skin that already lay outside the range (lit by warm lamps or red stage light) may not get
+  worse: unchanged skin is always fine, and anything that moves it away from orange is fine as
+  long as its hue goes no further out of the range than it was.
 
 Photos without faces are not touched by the guard. The outcome is stored in
 `last_run.applied` as `skin_guard` (faces, `before` and `after` as hue and chroma per face,
-`baseline`, `scaled_temperature_from` and `to`) and a hint says when an edit was reduced. The face
+`baseline`, `scaled_temperature_from` and `to`) and a hint says when an edit was reduced (for
+`vlm_local`: which region edits). The face
 model `yunet` is a requirement of these tools unless `skin_guard = false`.

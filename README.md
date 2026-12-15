@@ -231,7 +231,8 @@ preview_side = 1280            # long side of the previews sent to the model
   `vlm_series` (2), `vlm_edit` (2), `vlm_local` (2), `vlm_crop` (2).
 - **Skin guard:** `vlm_edit`, `vlm_local` (and `adjust` with `skin_guard = true`) measure the
   skin colour of every face before and after the edit and scale the colour edits back if
-  skin would turn orange or leave the natural range. It needs the `yunet` model.
+  skin would turn orange or leave the natural range (`vlm_local` scales only the region edits
+  that reach a face). It needs the `yunet` model.
 - **Time** with an 8 GB GPU and an 8-core CPU: about 10 s to start the model, 5-15 s per
   question, one to two minutes of AI raw denoise per 24 MP RAW. Expect one to three minutes
   per RAW photo, a few hundred photos in a night.

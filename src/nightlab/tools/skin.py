@@ -14,12 +14,13 @@ What acceptable means (`skin_ok`), in OkLCh, conservative on purpose:
 - the edit may raise the skin's chroma by at most 0.015 (about 15 % of a typical value) and
   pull its hue towards orange (57 degrees) by at most 4 degrees. A white balance warming moves
   yellowish skin down in hue and pinkish skin up, both towards 57, and always adds chroma.
-- skin that already lay outside the natural range (warm artificial light) may not get worse
-  and any move away from orange is fine.
+- skin that already lay outside the natural range (warm artificial light, red stage light)
+  may not get worse: it may not move further out of the range, and any other move away from
+  orange is fine.
 """
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -73,17 +74,24 @@ class Skin:
         return {"hue": round(self.hue, 1), "chroma": round(self.chroma, 4)}
 
 
-def measure(image: F32, face: faces.Face) -> Skin | None:
-    """The skin colour in the centre of `face` (BGR float image, sRGB-encoded), or None if
-    the region is too small or does not look like skin."""
-    height, width = image.shape[:2]
+def _centre(face: faces.Face, height: int, width: int) -> tuple[slice, slice] | None:
+    """The part of `face` that is measured, within an image of that size (None if empty)."""
     left = max(0, round(face.x + CENTRE_X[0] * face.w))
     right = min(width, round(face.x + CENTRE_X[1] * face.w))
     top = max(0, round(face.y + CENTRE_Y[0] * face.h))
     bottom = min(height, round(face.y + CENTRE_Y[1] * face.h))
     if right <= left or bottom <= top:
         return None
-    region = image[top:bottom, left:right].reshape(-1, 3)
+    return slice(top, bottom), slice(left, right)
+
+
+def measure(image: F32, face: faces.Face) -> Skin | None:
+    """The skin colour in the centre of `face` (BGR float image, sRGB-encoded), or None if
+    the region is too small or does not look like skin."""
+    window = _centre(face, image.shape[0], image.shape[1])
+    if window is None:
+        return None
+    region = image[window].reshape(-1, 3)
     if region.shape[0] < MIN_PIXELS:
         return None
     lab = _to_oklab(srgb_decode(region[:, ::-1]))
@@ -125,8 +133,8 @@ def skin_ok(before: Skin, after: Skin) -> bool:
     if _natural(after):
         return True
     # outside the natural range (it was already, or the edit took it there): only if it did
-    # not get worse
-    low = NATURAL_HUES[0] - TOLERANCE_HUE
+    # not get worse, that is no further out of the range on either side
+    low = min(NATURAL_HUES[0], before.hue) - TOLERANCE_HUE
     high = max(NATURAL_HUES[1], before.hue) + TOLERANCE_HUE
     return chroma_gain <= TOLERANCE_CHROMA and shift <= TOLERANCE_HUE and low <= after.hue <= high
 
@@ -172,6 +180,17 @@ class SkinGuard:
                 found.append((face, colour))
         return cls(small, found) if found else None
 
+    def touches(self, mask: F32, threshold: float) -> bool:
+        """Does `mask` (at the size of `self.small`) exceed `threshold` anywhere in the measured
+        centre of a face? An edit whose mask does not cannot change what the guard measures."""
+        if mask.shape[:2] != self.small.shape[:2]:
+            raise ValueError("the mask must have the size of the guard's image")
+        for face, _ in self._found:
+            window = _centre(face, mask.shape[0], mask.shape[1])
+            if window is not None and float(mask[window].max()) > threshold:
+                return True
+        return False
+
     def choose(self, render: Callable[[float], F32]) -> GuardResult:
         """The strongest of `SCALES` for which every face keeps natural skin. `render(scale)`
         returns the edited `self.small` at that strength; at scale 0 it has the tone edits
@@ -211,9 +230,18 @@ def scaled(params: AdjustParams, scale: float) -> AdjustParams:
     )
 
 
-def record(ctx: ToolContext, result: GuardResult, temperature: float) -> None:
-    """Put the outcome in the report (`skin_guard`) and, if the edit was reduced, a hint."""
-    to = temperature * result.scale
+def record(
+    ctx: ToolContext,
+    result: GuardResult,
+    temperature: float,
+    to: float | None = None,
+    regions: Sequence[str] = (),
+) -> None:
+    """Put the outcome in the report (`skin_guard`) and, if the edit was reduced, a hint.
+    `to` is the final value of `temperature` (default: scaled by the guard); `regions` names
+    the region edits that were scaled (none for an edit of the whole photo)."""
+    if to is None:
+        to = temperature * result.scale
     ctx.add_applied(
         {
             "skin_guard": {
@@ -227,10 +255,11 @@ def record(ctx: ToolContext, result: GuardResult, temperature: float) -> None:
         }
     )
     if result.scale < 1.0:
-        ctx.add_hint(
-            f"skin guard: reduced the warming and colour boost to {result.scale:.0%} "
-            "to keep skin tones natural"
-        )
+        what = "the warming and colour boost"
+        if regions:
+            names = " and ".join(dict.fromkeys(regions))
+            what += f" of the {names} edit" + ("s" if len(regions) > 1 else "")
+        ctx.add_hint(f"skin guard: reduced {what} to {result.scale:.0%} to keep skin tones natural")
 
 
 def guard_adjust(image: F32, params: AdjustParams, ctx: ToolContext) -> AdjustParams:

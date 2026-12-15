@@ -109,6 +109,14 @@ def test_skin_that_was_already_odd_may_not_get_worse() -> None:
     assert not skin_ok(odd, Skin(57.0, 0.16))  # warmer still
 
 
+def test_unchanged_skin_below_the_natural_range_is_acceptable() -> None:
+    red = Skin(15.0, 0.08)  # red stage light: hue below the natural range
+    assert skin_ok(red, red)
+    assert skin_ok(red, Skin(15.5, 0.081))  # within the slack
+    assert not skin_ok(red, Skin(13.0, 0.08))  # further out of the range
+    assert not skin_ok(red, Skin(15.0, 0.09))  # more colour
+
+
 # -------------------------------------------------------------------- the guard
 def test_no_faces_means_no_guard(no_face: Any) -> None:
     assert SkinGuard.for_image(scene()) is None

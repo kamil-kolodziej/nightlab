@@ -86,6 +86,7 @@ def skin_photo(path: Path, rgb: tuple[int, int, int] = PALE) -> Path:
 
 
 WARM = {"max_temperature": 1.0, "max_other": 1.0}
+RED_LIT = (200, 90, 100)  # a face under red stage light: hue below the natural range
 
 
 def test_vlm_edit_scales_a_warm_edit_that_would_turn_skin_orange(
@@ -172,6 +173,40 @@ def test_vlm_local_leaves_edits_away_from_faces_alone(
     _, ctx, _, _ = run_local(photo, [edits], {"mask": "box", "max_other": 0.4})
     assert ctx.applied["regions"][0]["temperature"] == 0.4
     assert ctx.applied["skin_guard"]["to"] == 0.4 and ctx.hints == []
+
+
+def test_vlm_local_sky_edit_is_kept_next_to_a_red_lit_face(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_detector(monkeypatch, lambda image: [yunet_row(*FACE)])
+    photo = skin_photo(tmp_path / "A.tif", RED_LIT)
+    edits = answer(edit("sky", (0, 0, 1000, 150), temperature=0.4, saturation=0.4))
+    _, ctx, _, _ = run_local(photo, [edits], {"mask": "box", "max_other": 0.4})
+    region = ctx.applied["regions"][0]
+    assert (region["temperature"], region["saturation"]) == (0.4, 0.4)
+    assert ctx.applied["skin_guard"]["to"] == 0.4 and ctx.hints == []
+
+
+def test_vlm_local_scales_only_the_edits_that_reach_a_face(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_detector(monkeypatch, lambda image: [yunet_row(*FACE)])
+    photo = skin_photo(tmp_path / "A.tif")
+    edits = answer(
+        edit("sky", (0, 0, 1000, 150), temperature=0.4, saturation=0.4),
+        edit("faces", (312, 166, 625, 750), saturation=0.4),
+    )
+    _, ctx, _, _ = run_local(photo, [edits], {"mask": "box", "max_other": 0.4})
+    sky, faces = ctx.applied["regions"]
+    assert (sky["region"], faces["region"]) == ("sky", "faces")
+    assert (sky["temperature"], sky["saturation"]) == (0.4, 0.4)  # far from the face: kept
+    assert faces["saturation"] < 0.4  # the face edit alone is scaled
+    record = ctx.applied["skin_guard"]
+    assert record["scaled_temperature_from"] == 0.4 and record["to"] == 0.4
+    assert ctx.hints == [
+        f"skin guard: reduced the warming and colour boost of the faces edit to "
+        f"{faces['saturation'] / 0.4:.0%} to keep skin tones natural"
+    ]
 
 
 def test_vlm_local_without_the_guard_does_not_look_for_faces(
