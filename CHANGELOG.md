@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Missing job pipeline:** `nightlab run` on an existing job whose
+  `OUT/.nightlab/pipeline.toml` is missing now stops with an error (exit code 1, also with
+  `--dry-run`) and changes nothing, instead of silently running the job with the default
+  pipeline and exit code 0. A job set up with a human gate (`cull = "manual"`) was thus
+  processed automatically. Pass `--config FILE` or put the file back; with `--config` the run
+  works as before and the copy is not recreated.
+
 ## 0.5.0 (2026-12-15)
 
 - **Input:** every run imports the photos added to the job's input folder since it last

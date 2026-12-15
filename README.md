@@ -87,6 +87,12 @@ created it is copied to `OUT/.nightlab/pipeline.toml` and used by later runs. A 
 `"none"` (pass through; also what a step left out of `[steps]` means), `"manual"` (a human
 gate), a tool name, or a list of tools run in order.
 
+If that copy is missing from an existing job (deleted by hand, a broken sync), `nightlab run`
+refuses the job (also with `--dry-run`) with an error and exit code 1 and changes nothing,
+instead of running it with the default pipeline. Pass the pipeline with `--config FILE` (it is
+used for that run; the copy is not recreated), or put the file back at
+`OUT/.nightlab/pipeline.toml`.
+
 Options live in `[options.<tool>]`, keyed by tool name only: a tool used in two steps shares
 one table (`import = "copy"` and `deliver = "copy"` both read `[options.copy]`, each only its
 own keys). An unknown key is a configuration error.
