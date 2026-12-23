@@ -429,6 +429,22 @@ def test_verification_result_is_cached_per_process(monkeypatch: pytest.MonkeyPat
     assert len(calls) == 2
 
 
+def test_a_replaced_model_file_with_the_same_size_and_time_is_verified_again() -> None:
+    spec = make_spec()
+    ensure_model(spec, fetch=FakeFetch())
+    path = model_path(spec)
+    assert is_cached(spec)
+    old = path.stat()
+    bad = path.with_name("replacement.tmp")
+    bad.write_bytes(b"x" * len(PAYLOAD))  # same size, different content
+    os.replace(bad, path)  # a new inode
+    os.utime(path, ns=(old.st_atime_ns, old.st_mtime_ns))  # the old time put back
+    new = path.stat()
+    assert (new.st_size, new.st_mtime_ns) == (old.st_size, old.st_mtime_ns)
+    assert new.st_ino != old.st_ino
+    assert not is_cached(spec)
+
+
 # ------------------------------------------------------------ downloader hardening
 def test_relative_xdg_cache_home_is_ignored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -41,8 +41,8 @@ PROGRESS_MIN_SIZE = 5 * 1024 * 1024
 
 _SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
-#: (path, mtime_ns, size, expected sha256) of cache files verified in this process
-_VERIFIED: set[tuple[str, int, int, str]] = set()
+#: (path, inode, size, mtime_ns, ctime_ns, expected sha256) of cache files verified in this process
+_VERIFIED: set[tuple[str, int, int, int, int, str]] = set()
 
 
 class ModelError(Exception):
@@ -344,7 +344,7 @@ def _file_matches(path: Path, sha256: str) -> bool:
         if not path.is_file():
             return False
         stat = path.stat()
-        key = (str(path), stat.st_mtime_ns, stat.st_size, sha256)
+        key = (str(path), stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, sha256)
         if key in _VERIFIED:
             return True
         if file_sha256(path) != sha256:
