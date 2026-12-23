@@ -308,3 +308,29 @@ def test_vignetting_strength_keeps_distortion_correction(monkeypatch: pytest.Mon
     assert (
         np.abs(result.image - straight)[inner].mean() < np.abs(distorted - straight)[inner].mean()
     )
+
+
+def test_corrected_image_reports_the_profile_used(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_lensfun(monkeypatch)
+    result = lens.apply_lens_correction(grid(), sample_meta())
+    assert result.hint is None
+    assert result.profile == "Example Zoom 18-55mm"
+
+
+def test_vignetting_only_correction_reports_the_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_lensfun(monkeypatch)
+    FakeModifier.distortion = False
+    result = lens.apply_lens_correction(grid(), sample_meta())
+    assert result.hint is None
+    assert result.profile == "Example Zoom 18-55mm"
+
+
+def test_no_profile_when_nothing_was_corrected(monkeypatch: pytest.MonkeyPatch) -> None:
+    install_lensfun(monkeypatch)
+    unknown_lens = lens.apply_lens_correction(grid(), sample_meta(lens_model="Mystery 85mm"))
+    unknown_camera = lens.apply_lens_correction(grid(), sample_meta(model="ZZ-9"))
+    no_focal = lens.apply_lens_correction(grid(), sample_meta(focal_length=None))
+    FakeModifier.distortion = FakeModifier.vignetting = False
+    no_data = lens.apply_lens_correction(grid(), sample_meta())
+    for result in (unknown_lens, unknown_camera, no_focal, no_data):
+        assert result.hint is not None and result.profile is None

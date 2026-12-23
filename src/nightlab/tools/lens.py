@@ -31,10 +31,11 @@ _DATABASE_ERROR: Exception | None = None
 
 @dataclass
 class LensResult:
-    """The (possibly unchanged) image and a hint explaining why it was not corrected."""
+    """The (possibly unchanged) image, and either the lensfun profile used or a hint why not."""
 
     image: F32
     hint: str | None = None
+    profile: str | None = None
 
 
 def _lensfun() -> Any:
@@ -92,6 +93,7 @@ def apply_lens_correction(image: F32, meta: Metadata, vignetting: float = 1.0) -
 
     height, width = image.shape[:2]
     aperture = float(meta.f_number) if meta.f_number else DEFAULT_APERTURE
+    profile_name = _profile_name(profiles[0], meta.lens_model)
     modifier = _lensfun().Modifier(profiles[0], camera.crop_factor, width, height)
     modifier.initialize(float(meta.focal_length), aperture, pixel_format=np.float32)
 
@@ -103,8 +105,13 @@ def apply_lens_correction(image: F32, meta: Metadata, vignetting: float = 1.0) -
     if geometry is None:
         if not vignetted:
             return LensResult(image, f"no lens calibration data for {meta.lens_model}")
-        return LensResult(work)
-    return LensResult(geometry)
+        return LensResult(work, profile=profile_name)
+    return LensResult(geometry, profile=profile_name)
+
+
+def _profile_name(profile: Any, fallback: str) -> str:
+    """The lensfun profile's model name (its maker, then the EXIF lens name, if that is empty)."""
+    return str(profile.model or getattr(profile, "maker", "") or fallback)
 
 
 def _find_camera(database: Any, make: str, model: str) -> Any:
