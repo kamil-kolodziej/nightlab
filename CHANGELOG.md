@@ -8,6 +8,8 @@
   pipeline and exit code 0. A job set up with a human gate (`cull = "manual"`) was thus
   processed automatically. Pass `--config FILE` or put the file back; with `--config` the run
   works as before and the copy is not recreated.
+- **Tests:** process tests no longer fail now and then under load: a killed process that is
+  not reaped yet (a zombie) counts as gone, and the check waits a few seconds.
 
 ## 0.5.0 (2026-12-15)
 
