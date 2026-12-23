@@ -7,12 +7,16 @@ from pathlib import Path
 
 import pytest
 
-from tests.processes import alive, assert_gone
+from tests.processes import alive, assert_gone, state
+
+pytestmark = pytest.mark.skipif(
+    not Path("/proc/self/stat").exists(), reason="needs /proc to tell a zombie from a live process"
+)
 
 
 def wait_for_zombie(pid: int) -> None:
     for _ in range(200):
-        if Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":
+        if state(pid) == "Z":
             return
         time.sleep(0.01)
     raise AssertionError("the child never became a zombie")
