@@ -98,6 +98,8 @@ class FakeModifier:
 class FakeDatabase:
     def __init__(self, lenses: tuple[str, ...], cameras: tuple[str, ...] = ("EX-100",)) -> None:
         self.lenses, self.cameras = lenses, cameras
+        #: lensfun's own name for a lens found by its EXIF name (default: the same name)
+        self.profile_names: dict[str, str] = {}
         self.lens_queries: list[tuple[str | None, bool]] = []
 
     def find_cameras(self, maker: str, model: str, loose_search: bool = False) -> list[FakeCamera]:
@@ -110,7 +112,7 @@ class FakeDatabase:
         loose_search: bool = False,
     ) -> list[FakeLens]:  # fmt: skip
         self.lens_queries.append((model, loose_search))
-        return [FakeLens(m) for m in self.lenses if m == model]
+        return [FakeLens(self.profile_names.get(m, m)) for m in self.lenses if m == model]
 
 
 class FakeLensfun:

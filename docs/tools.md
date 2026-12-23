@@ -107,9 +107,10 @@ A lens that is not in the database leaves the photo as it is and adds the hint
 The report (`applied`, `develop.basic`) records what really happened: `lens_correction` is
 `true` only when a correction was applied, and then `lens_profile` holds the name of the
 lensfun profile used. When the option is on but nothing was corrected (lens or camera not in
-the database, focal length unknown, `lensfunpy` missing, no calibration data),
-`lens_correction` is `false` and `lens_correction_reason` holds the hint text. With
-`lens_correction = false` there are no further keys.
+the database, lens not named in the EXIF data, focal length unknown, `lensfunpy` missing or
+the lensfun database unusable, no calibration data, or a profile with vignetting data only
+while `vignetting = 0`), `lens_correction` is `false` and `lens_correction_reason` holds the
+hint text. With `lens_correction = false` there are no further keys.
 
 `vignetting` (a number from 0 to 1, default `0.5`) sets the strength of the vignetting
 correction: each pixel is multiplied by `1 + vignetting * (gain - 1)`, where `gain` is the

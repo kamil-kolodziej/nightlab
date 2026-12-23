@@ -281,7 +281,6 @@ def test_vignetting_strength_zero_changes_nothing(monkeypatch: pytest.MonkeyPatc
     FakeModifier.distortion = False
     image = _vignetted()
     result = lens.apply_lens_correction(image, sample_meta(), vignetting=0.0)
-    assert result.hint is None
     assert np.allclose(result.image, image, atol=1e-6)
 
 
@@ -311,18 +310,42 @@ def test_vignetting_strength_keeps_distortion_correction(monkeypatch: pytest.Mon
 
 
 def test_corrected_image_reports_the_profile_used(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_lensfun(monkeypatch)
+    database = install_lensfun(monkeypatch)
+    database.profile_names = {"Example Zoom 18-55mm": "Example Corp Zoom 18-55mm II"}
     result = lens.apply_lens_correction(grid(), sample_meta())
     assert result.hint is None
-    assert result.profile == "Example Zoom 18-55mm"
+    assert result.profile == "Example Corp Zoom 18-55mm II"
 
 
 def test_vignetting_only_correction_reports_the_profile(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_lensfun(monkeypatch)
+    database = install_lensfun(monkeypatch)
+    database.profile_names = {"Example Zoom 18-55mm": "Example Corp Zoom 18-55mm II"}
     FakeModifier.distortion = False
     result = lens.apply_lens_correction(grid(), sample_meta())
     assert result.hint is None
+    assert result.profile == "Example Corp Zoom 18-55mm II"
+
+
+def test_profile_without_a_model_is_named_after_the_exif_lens(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database = install_lensfun(monkeypatch)
+    database.profile_names = {"Example Zoom 18-55mm": ""}
+    result = lens.apply_lens_correction(grid(), sample_meta())
+    assert result.hint is None
     assert result.profile == "Example Zoom 18-55mm"
+
+
+def test_vignetting_data_alone_with_the_correction_off_is_not_a_correction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_lensfun(monkeypatch)
+    FakeModifier.distortion = False
+    image = grid()
+    result = lens.apply_lens_correction(image, sample_meta(), vignetting=0.0)
+    assert np.array_equal(result.image, image)
+    assert result.profile is None
+    assert result.hint is not None and "vignetting correction is off" in result.hint
 
 
 def test_no_profile_when_nothing_was_corrected(monkeypatch: pytest.MonkeyPatch) -> None:

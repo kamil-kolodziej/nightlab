@@ -67,11 +67,12 @@ def test_known_lens_is_corrected(
     plain, _ = develop(*setup, tmp_path, ctx_factory, lens_correction=False)
     database = install_lensfun(monkeypatch, lenses=("Test Lens 50mm",))
     database.cameras = ("TC-1",)
+    database.profile_names = {"Test Lens 50mm": "Testcorp Test Lens 50mm Mk II"}
     corrected, ctx = develop(*setup, tmp_path, ctx_factory, lens_correction=True)
     assert ctx.hints == [] and FakeModifier.instances
     assert not np.allclose(corrected, plain, atol=0.01)
     assert ctx.applied["lens_correction"] is True
-    assert ctx.applied["lens_profile"] == "Test Lens 50mm"
+    assert ctx.applied["lens_profile"] == "Testcorp Test Lens 50mm Mk II"
     assert "lens_correction_reason" not in ctx.applied
 
 

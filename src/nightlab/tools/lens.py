@@ -105,13 +105,19 @@ def apply_lens_correction(image: F32, meta: Metadata, vignetting: float = 1.0) -
     if geometry is None:
         if not vignetted:
             return LensResult(image, f"no lens calibration data for {meta.lens_model}")
+        if vignetting <= 0.0:
+            return LensResult(
+                image,
+                "lens correction skipped: profile has no distortion data "
+                "and vignetting correction is off",
+            )
         return LensResult(work, profile=profile_name)
     return LensResult(geometry, profile=profile_name)
 
 
 def _profile_name(profile: Any, fallback: str) -> str:
-    """The lensfun profile's model name (its maker, then the EXIF lens name, if that is empty)."""
-    return str(profile.model or getattr(profile, "maker", "") or fallback)
+    """The lensfun profile's model name, or the EXIF lens name if the profile has none."""
+    return str(profile.model or fallback)
 
 
 def _find_camera(database: Any, make: str, model: str) -> Any:
