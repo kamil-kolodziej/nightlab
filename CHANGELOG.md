@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-26)
 
 - **Lens correction in the report:** `lens_correction` in the `basic` develop report is now
   `true` only when a correction was really applied (it used to repeat the option, so it said
