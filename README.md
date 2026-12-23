@@ -239,7 +239,7 @@ preview_side = 1280            # long side of the previews sent to the model
   with the model's reasons.
 - **Cache:** valid answers are stored in `OUT/.nightlab/vlm-cache/`, so a re-run never asks
   again. Prompts are versioned and the version is part of the cache key: `vlm_judge` (1),
-  `vlm_series` (2), `vlm_edit` (2), `vlm_local` (2), `vlm_crop` (2).
+  `vlm_series` (3), `vlm_edit` (2), `vlm_local` (2), `vlm_crop` (2).
 - **Skin guard:** `vlm_edit`, `vlm_local` (and `adjust` with `skin_guard = true`) measure the
   skin colour of every face before and after the edit and scale the colour edits back if
   skin would turn orange or leave the natural range (`vlm_local` scales only the region edits

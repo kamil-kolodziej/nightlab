@@ -33,6 +33,9 @@
   strictly below N; a score equal to N is kept (it used to be rejected), consistent with
   `judge_aesthetic`'s `reject_below`. With `reject_technical_below = 3`, photos scored 3 are now
   kept; raise N by one to keep the old behaviour. The default pipeline does not set the option.
+- **`vlm_series` reasons:** the prompt (now version 3) tells the model not to refer to photos by
+  number or position in its reason but to describe the difference. Cached `vlm_series` answers
+  are not reused, so the model is asked again on the next run; other tools' caches are unchanged.
 - **Missing job pipeline:** `nightlab run` on an existing job whose
   `OUT/.nightlab/pipeline.toml` is missing now stops with an error (exit code 1, also with
   `--dry-run`) and changes nothing, instead of silently running the job with the default

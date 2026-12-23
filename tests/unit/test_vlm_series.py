@@ -177,6 +177,13 @@ def test_the_prompt_explains_scenes_and_is_a_new_version() -> None:
     assert "same_scene" in prompt.text and "also_keep" in prompt.text
 
 
+def test_the_prompt_forbids_photo_numbers_in_the_reason_and_has_a_new_version() -> None:
+    prompt = vlm.load_prompt("vlm_series")
+    assert prompt.version == 3  # 2 asked for reasons that could cite numbers
+    assert "do not refer to photos by number or position" in prompt.text
+    assert "eyes open, sharper face" in prompt.text
+
+
 def test_shots_of_another_scene_are_kept(tmp_path: Path) -> None:
     verdicts, _, _ = run(burst(tmp_path, 4), [best(2, "sharp", same_scene=False, also_keep=[4])])
     assert kept(verdicts) == ["S2", "S4"]
