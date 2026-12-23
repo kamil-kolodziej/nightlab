@@ -347,3 +347,19 @@ def test_only_subject_and_face_masks_are_taken_out_of_the_background(photo: Path
     ratio = linear(result)[20, 100] / linear(photo)[20, 100]
     assert ratio[1] == pytest.approx(2**-0.5, abs=0.06)  # the sky is part of the background
     assert ctx.applied["regions"][1]["mask"] == "box"
+
+
+# ------------------------------------------------------------------- large photos
+def test_masks_are_placed_correctly_on_a_large_photo(tmp_path: Path) -> None:
+    # Larger than WORK_SIDE: masks are made on a downscaled copy and applied at full size.
+    height, width = 2999, 4001
+    path = tmp_path / "A.tif"
+    write_tiff16(path, np.full((height, width, 3), 0.3 * 65535, dtype=np.uint16))
+    top = edit(box=(0.0, 0.0, 1.0, 0.3), exposure_ev=0.5)
+    result, ctx, _, _ = run_tool(path, [answer(top)], {"mask": "box"})
+    before, after = read_image(path), read_image(result)
+    assert after.shape == before.shape
+    edge = round(0.3 * height)  # the soft edge spreads over about 100 rows
+    assert (after[: edge - 150].astype(np.int32) > before[: edge - 150] * 1.08).all()
+    assert np.array_equal(after[edge + 150 :], before[edge + 150 :])
+    assert ctx.applied["regions"][0]["mask"] == "box"
