@@ -1,6 +1,5 @@
 """Running external programs: no shell, timeouts, no orphans."""
 
-import os
 import stat
 import subprocess
 from pathlib import Path
@@ -10,6 +9,7 @@ import pytest
 
 from nightlab.plugin import PhotoError
 from nightlab.tools import external
+from tests.processes import assert_gone
 
 SLEEPER = """#!/bin/sh
 echo $$ > "$1"
@@ -17,14 +17,6 @@ sleep 30 &
 echo $! > "$1.child"
 wait
 """
-
-
-def alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 def make_sleeper(tmp_path: Path) -> Path:
@@ -59,11 +51,11 @@ def test_interrupt_kills_the_whole_process_group_and_reraises(
         external.run_program([str(script), str(pidfile)], timeout=60)
     parent = int(pidfile.read_text())
     child = int((tmp_path / "pid.child").read_text())
-    assert not alive(parent) and not alive(child)
+    assert_gone(parent, child)
 
 
 def test_timeout_still_raises_a_photo_error(tmp_path: Path) -> None:
     script = make_sleeper(tmp_path)
     with pytest.raises(PhotoError, match="timed out"):
         external.run_program([str(script), str(tmp_path / "p")], timeout=2.0)
-    assert not alive(int((tmp_path / "p.child").read_text()))
+    assert_gone(int((tmp_path / "p.child").read_text()))

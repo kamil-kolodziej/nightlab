@@ -1,7 +1,5 @@
 """The llama-server process: arguments, health wait, shutdown, external endpoint."""
 
-import os
-import time
 from pathlib import Path
 
 import pytest
@@ -18,14 +16,7 @@ from nightlab.vlm import (
     external_server,
 )
 from tests.conftest import FAKE_ANSWER
-
-
-def alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
+from tests.processes import alive, assert_gone
 
 
 def make_server(paths: dict[str, Path], tmp_path: Path, **settings: object) -> LlamaServer:
@@ -77,11 +68,7 @@ def test_stop_kills_the_whole_process_group(fake_server: dict[str, Path], tmp_pa
     parent, child = (int(x) for x in fake_server["pids"].read_text().split())
     assert alive(parent) and alive(child)
     server.stop()
-    for _ in range(50):
-        if not alive(child):
-            break
-        time.sleep(0.05)
-    assert not alive(child)
+    assert_gone(child)
     server.stop()  # idempotent
 
 
@@ -108,8 +95,7 @@ def test_a_server_that_never_becomes_healthy_times_out_and_is_killed(
     with pytest.raises(VlmStartError, match="did not become ready"):
         server.start()
     _parent, child = (int(x) for x in fake_server["pids"].read_text().split())
-    time.sleep(0.2)
-    assert not alive(child)
+    assert_gone(child)
 
 
 def test_a_missing_program_is_a_start_error(

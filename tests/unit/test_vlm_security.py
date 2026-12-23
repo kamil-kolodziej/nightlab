@@ -25,7 +25,8 @@ from nightlab.vlm import (
 )
 from nightlab.vlm.safeio import read_small_file, write_private_file
 from tests.fake_programs import install_llama_server
-from tests.unit.test_vlm_server import alive, make_server
+from tests.processes import assert_gone
+from tests.unit.test_vlm_server import make_server
 from tests.vlm_fakes import make_runtime
 
 
@@ -98,11 +99,7 @@ def test_a_stale_group_leader_takes_its_group_with_it(
         write_pidfile(tmp_path / "pid", process)
         assert server.kill_stale_server(tmp_path / "pid") is True
         assert wait_gone(process)
-        for _ in range(40):
-            if not alive(child):
-                break
-            time.sleep(0.05)
-        assert not alive(child)
+        assert_gone(child)
     finally:
         process.kill()
 

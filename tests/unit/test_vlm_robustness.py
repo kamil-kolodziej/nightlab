@@ -25,7 +25,8 @@ from nightlab.vlm import (
     server,
 )
 from tests.fake_programs import install_llama_server
-from tests.unit.test_vlm_server import alive, make_server
+from tests.processes import alive, assert_gone
+from tests.unit.test_vlm_server import make_server
 from tests.vlm_fakes import FakeServer, FakeTransport, make_runtime
 
 SCHEMA = {
@@ -236,11 +237,7 @@ def test_children_that_survive_the_leader_are_killed_too(
     instance.start()
     _, child = (int(x) for x in fake_server["pids"].read_text().split())
     instance.stop()
-    for _ in range(40):
-        if not alive(child):
-            break
-        time.sleep(0.05)
-    assert not alive(child)
+    assert_gone(child)
 
 
 def test_stop_finishes_its_cleanup_even_when_interrupted(
@@ -275,7 +272,8 @@ def _interrupted_stop(
 
     monkeypatch.setattr(server, "_terminate_group", interrupted)
     instance.stop()  # raises nothing
-    assert not alive(child) and not instance.pid_path.exists() and instance._log is None
+    assert_gone(child)
+    assert not instance.pid_path.exists() and instance._log is None
     assert signal.getsignal(signal.SIGINT) is signal.default_int_handler
 
 
@@ -331,11 +329,7 @@ def test_the_server_dies_with_nightlab_even_after_sigkill(
         check=False, timeout=60, env=os.environ.copy(),
     )  # fmt: skip
     parent, child = (int(x) for x in fake_server["pids"].read_text().split())
-    for _ in range(60):
-        if not alive(parent):
-            break
-        time.sleep(0.1)
-    assert not alive(parent)
+    assert_gone(parent, timeout=6)
     os.kill(child, signal.SIGKILL) if alive(child) else None
 
 
