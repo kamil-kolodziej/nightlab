@@ -259,7 +259,10 @@ def test_a_useless_sam_mask_falls_back_to_the_box_and_says_so(
         },
     )
     result, ctx, _, report = run_tool(photo, [answer(edit(exposure_ev=-0.5))])
-    assert ctx.applied["regions"][0]["mask"] == "box (sam mask unusable)"
+    region = ctx.applied["regions"][0]
+    assert region["mask"] == "box (sam mask unusable)"
+    assert region["sam_coverage"] == 0.0  # the rejected SAM mask covered nothing
+    assert region["coverage"] == pytest.approx(0.5, abs=0.05)  # the box that was used instead
     assert report.problems[0].kind == "bad_mask" and report.problems[0].fallback
     assert linear(result)[20, 100, 0] < linear(photo)[20, 100, 0]
 

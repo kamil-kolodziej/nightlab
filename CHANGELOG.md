@@ -6,6 +6,9 @@
   `true` only when a correction was really applied (it used to repeat the option, so it said
   `true` for an unknown lens). New optional keys: `lens_profile` (the lensfun profile used) and
   `lens_correction_reason` (why nothing was corrected).
+- **`vlm_local` report:** every region now has `coverage`, the share of the image the mask
+  used for the edit covers, and a region whose SAM mask was rejected also has `sam_coverage`,
+  the share the rejected mask covered, so masks that cover nothing can be found in the report.
 - **Missing job pipeline:** `nightlab run` on an existing job whose
   `OUT/.nightlab/pipeline.toml` is missing now stops with an error (exit code 1, also with
   `--dry-run`) and changes nothing, instead of silently running the job with the default

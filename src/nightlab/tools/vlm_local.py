@@ -45,6 +45,8 @@ MIN_COVER = 0.002
 MAX_COVER = 0.97
 
 Mask = NDArray[Any]
+#: A region's mask, how it was made, and the coverage of a rejected SAM mask (else None).
+RegionMask = tuple[Mask, str, float | None]
 
 
 def _schema(max_regions: int) -> dict[str, Any]:
@@ -251,25 +253,26 @@ class VlmLocal(VlmToolBase):
         if ctx.options.get("skin_guard", True) is True:
             edits = self._guarded(work, edits, masks, ctx)
         applied = []
-        for item, (mask, method) in zip(edits, masks, strict=True):
+        for item, (mask, method, sam_cover) in zip(edits, masks, strict=True):
             self._blend(image, mask, item)
-            applied.append(
-                {
-                    "region": item["region"],
-                    "box": [float(v) for v in item["box"]],
-                    "mask": method,
-                    "coverage": round(float((mask > 0.5).mean()), 4),
-                    **{action: float(item[action]) for action in ACTIONS},
-                    "reason": item["reason"],
-                }
-            )
+            entry = {
+                "region": item["region"],
+                "box": [float(v) for v in item["box"]],
+                "mask": method,
+                "coverage": round(float((mask > 0.5).mean()), 4),
+                **{action: float(item[action]) for action in ACTIONS},
+                "reason": item["reason"],
+            }
+            if sam_cover is not None:
+                entry["sam_coverage"] = round(sam_cover, 4)
+            applied.append(entry)
         return applied
 
     def _guarded(
         self,
         work: NDArray[Any],
         edits: list[dict[str, Any]],
-        masks: list[tuple[Mask, str]],
+        masks: list[RegionMask],
         ctx: ToolContext,
     ) -> list[dict[str, Any]]:
         """The edits, with temperature and saturation scaled back if they would turn the skin of
@@ -281,7 +284,7 @@ class VlmLocal(VlmToolBase):
         if guard is None:
             return edits
 
-        touching = [guard.touches(mask, ROI_MIN) for mask, _ in masks]
+        touching = [guard.touches(mask, ROI_MIN) for mask, *_ in masks]
 
         def at(scale: float) -> list[dict[str, Any]]:
             return [
@@ -291,7 +294,7 @@ class VlmLocal(VlmToolBase):
 
         def render(scale: float) -> NDArray[Any]:
             shown = guard.small.copy()
-            for item, (mask, _) in zip(at(scale), masks, strict=True):
+            for item, (mask, *_) in zip(at(scale), masks, strict=True):
                 self._blend(shown, mask, item)
             return shown
 
@@ -333,10 +336,11 @@ class VlmLocal(VlmToolBase):
         edits: list[dict[str, Any]],
         sam: SamSegmenter | None,
         ctx: ToolContext,
-    ) -> list[tuple[Mask, str]]:
-        """A mask (at working size) and a description of how it was made, per edit."""
+    ) -> list[RegionMask]:
+        """A mask (at working size), a description of how it was made and, if a SAM mask was
+        rejected, its coverage, per edit."""
         height, width = work.shape[:2]
-        results: list[tuple[Mask, str] | None] = [None] * len(edits)
+        results: list[RegionMask | None] = [None] * len(edits)
         for index, item in enumerate(edits):
             if item["region"] != "background":
                 results[index] = self._region_mask(work, item, sam, ctx)
@@ -353,37 +357,42 @@ class VlmLocal(VlmToolBase):
             area = box_mask((height, width), box, False)
             if subjects:
                 union = np.maximum.reduce(subjects)
-                results[index] = (area * (1.0 - union), "inverse of the subject masks")
+                results[index] = (area * (1.0 - union), "inverse of the subject masks", None)
             else:
-                results[index] = (area, "box")
+                results[index] = (area, "box", None)
         return [r for r in results if r is not None]
 
     def _region_mask(
         self, work: NDArray[Any], item: dict[str, Any], sam: SamSegmenter | None, ctx: ToolContext
-    ) -> tuple[Mask, str]:
+    ) -> RegionMask:
         height, width = work.shape[:2]
         x0, y0, x1, y1 = (float(v) for v in item["box"])
         box = (x0 * width, y0 * height, x1 * width, y1 * height)
         ellipse = item["region"] in ("main_subject", "faces")
         soft = box_mask((height, width), box, ellipse)
         if sam is None:
-            return soft, "box"
+            return soft, "box", None
         try:
             probability = sam.box_mask(box)
         except ValueError as exc:
-            return self._unusable_mask(soft, item, ctx, str(exc))
+            return self._unusable_mask(soft, item, ctx, str(exc), None)
         mask = refined_mask(work, probability)
         cover = float((mask > 0.5).mean())
         box_cover = (x1 - x0) * (y1 - y0)
         if cover < MIN_COVER or (cover > MAX_COVER and box_cover < 0.8):
             return self._unusable_mask(
-                soft, item, ctx, f"the SAM mask covers {cover:.1%} of the image"
+                soft, item, ctx, f"the SAM mask covers {cover:.1%} of the image", cover
             )
-        return mask, "sam"
+        return mask, "sam", None
 
     def _unusable_mask(
-        self, soft: Mask, item: dict[str, Any], ctx: ToolContext, why: str
-    ) -> tuple[Mask, str]:
+        self,
+        soft: Mask,
+        item: dict[str, Any],
+        ctx: ToolContext,
+        why: str,
+        sam_cover: float | None,
+    ) -> RegionMask:
         vlm.active_runtime().note_problem(
             ctx.photo_id,
             self.name,
@@ -393,7 +402,7 @@ class VlmLocal(VlmToolBase):
             "used a soft box mask instead",
             fallback=True,
         )
-        return soft, "box (sam mask unusable)"
+        return soft, "box (sam mask unusable)", sam_cover
 
     @staticmethod
     def _blend(image: NDArray[Any], mask_small: Mask, item: dict[str, Any]) -> None:
