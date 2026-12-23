@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 def usable_rank_keys(
     tool: str, rank_by: Sequence[str], scores: Mapping[str, Mapping[str, float]]
 ) -> tuple[list[str], str | None]:
-    """Helper: the `rank_by` keys that every photo (stem -> scores) has, and a short hint
+    """The `rank_by` keys that every photo (stem -> scores) has, and a short hint
     naming the keys dropped because only some photos lack them, with those photos. A key that
     no photo has (no earlier tool scores it) is dropped without a hint."""
     keys = [key for key in rank_by if all(key in own for own in scores.values())]

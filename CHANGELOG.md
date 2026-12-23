@@ -25,6 +25,10 @@
 - **`duplicates` and `series`:** when a `rank_by` key is not used because some, but not all, photos
   of the group or moment have no such score, the best photo now gets a hint naming the key
   and the photos that lack it. Ranking is unchanged. `series` gives no hint when it keeps every photo of the moment.
+- **`duplicates` and `series`:** when a `rank_by` key is not used because some, but not all,
+  photos of the group or moment have no such score, the best photo now gets a hint naming the
+  key and the photos that lack it. Ranking is unchanged. `series` gives no hint when it keeps
+  every photo of the moment.
 - **`vlm_judge` boundary:** `reject_technical_below = N` now rejects only a technical score
   strictly below N; a score equal to N is kept (it used to be rejected), consistent with
   `judge_aesthetic`'s `reject_below`. With `reject_technical_below = 3`, photos scored 3 are now
