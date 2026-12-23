@@ -95,7 +95,7 @@ What nightlab enforces while a step runs:
   input"; for a group judge this fails every photo of the batch.
 - An exception from a tool or a single judge fails only that photo: it is reported and stays at
   its step for the next run (the traceback is in `run.log` with `-v`). Only a full disk or a
-  model server that cannot start or stops stop the whole run.
+  model server that cannot start or stops running ends the whole run.
 - A tool whose `accepts` does not include the kind of the photo's file is skipped for that
   photo with a warning. A judge in that case keeps the photo with a warning.
 - Judges of a step run in order, each over the photos the previous ones kept.

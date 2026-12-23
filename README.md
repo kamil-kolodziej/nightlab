@@ -34,7 +34,8 @@ from your system package manager, for example `sudo apt install libimage-exiftoo
 darktable` or `brew install exiftool`. `exiftool` must be 12.38 or newer: check with
 `exiftool -ver`. `llama-server` is part of [llama.cpp](https://github.com/ggml-org/llama.cpp)
 (a release build or `brew install llama.cpp`). nightlab looks `darktable-cli` and
-`llama-server` up on the `PATH`; install darktable so that `darktable-cli` is there.
+`llama-server` up on the `PATH` (`llama-server` is not needed with a `[vlm] endpoint`);
+install darktable so that `darktable-cli` is there.
 
 ## Quick start
 
@@ -100,8 +101,9 @@ created it is copied to `OUT/.nightlab/pipeline.toml` and used by later runs. A 
 gate), a tool name, or a list of tools run in order.
 
 - **`none`** does no work and does no conversion: the photo's working file is passed on to the
-  next step unchanged. It follows that `develop = "none"` is refused before the run, even for
-  JPEG-only input: the kind check below assumes a RAW photo, which `export` could not take.
+  next step unchanged. It follows that `develop = "none"` is refused before the run when an export tool
+  follows and no manual step comes before it, even for JPEG-only input: the kind check below
+  assumes a RAW photo, which `export` could not take.
 - **A list** runs its tools in order, each on the output of the previous one (judges pass the
   file on and only add scores).
 - **Configuration errors** stop `nightlab run` before anything changes (exit code 1), for
