@@ -16,7 +16,7 @@
 - **`level` hint:** the hint names the rotation direction in words (`level: rotated 3.0
   degrees counter-clockwise (levelled)`) instead of a signed number in the opposite
   convention.
-- **Step folder symlinked outside the job:** opening a job (`run`, `status`, ...) now refuses
+- **Step folder symlinked outside the job:** `run` (also `--dry-run`) now refuses
   a step folder that is a symlink or resolves outside the job, as `clean` already did,
   instead of working in the folder it points to.
 - **Optional packages that fail to import:** when `onnxruntime` or `lensfunpy` is installed
