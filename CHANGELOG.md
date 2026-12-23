@@ -12,7 +12,6 @@
 - **Durability:** `report.json` is flushed to disk before it replaces the previous one, so a
   power loss cannot leave an empty report. The model verification cache now also notices a
   model file that was replaced by another file of the same size and modification time.
-
 - **`level` hint:** the hint names the rotation direction in words (`level: rotated 3.0
   degrees counter-clockwise (levelled)`) instead of a signed number in the opposite
   convention.
@@ -22,9 +21,6 @@
 - **Optional packages that fail to import:** when `onnxruntime` or `lensfunpy` is installed
   but cannot be imported (for example a missing system library), the error now says it could
   not be imported and shows the import error, instead of claiming it is not installed.
-- **`duplicates` and `series`:** when a `rank_by` key is not used because some, but not all, photos
-  of the group or moment have no such score, the best photo now gets a hint naming the key
-  and the photos that lack it. Ranking is unchanged. `series` gives no hint when it keeps every photo of the moment.
 - **`duplicates` and `series`:** when a `rank_by` key is not used because some, but not all,
   photos of the group or moment have no such score, the best photo now gets a hint naming the
   key and the photos that lack it. Ranking is unchanged. `series` gives no hint when it keeps
@@ -36,8 +32,9 @@
 - **`vlm_series` reasons:** the prompt (now version 3) tells the model not to refer to photos by
   number or position in its reason but to describe the difference. Cached `vlm_series` answers
   are not reused, so the model is asked again on the next run; other tools' caches are unchanged.
-- **Tests:** a regression test checks that `vlm_local` masks land in the right place on photos larger than the working size; coverage is measured with branches and must stay at 94 % (`pytest --cov`).
-- **Tests:** a regression test checks that `vlm_local` masks land in the right place on photos larger than the working size; coverage is measured with branches and `pytest --cov` fails below 94 % (CI does not run it).
+- **Tests:** a regression test checks that `vlm_local` masks land in the right place on photos
+  larger than the working size; coverage is measured with branches and `pytest --cov` fails
+  below 94 % (CI does not run it).
 - **Documentation:** semantics of `none`, tool lists and configuration errors, per-photo versus
   run-level errors, `--config` on an existing job, the plugin runtime contract, what `clean`
   ends, install hints for external programs, the 60 MP limit of the AI denoise.
