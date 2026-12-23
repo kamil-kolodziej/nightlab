@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Lens correction in the report:** `lens_correction` in the `basic` develop report is now
+  `true` only when a correction was really applied (it used to repeat the option, so it said
+  `true` for an unknown lens). New optional keys: `lens_profile` (the lensfun profile used) and
+  `lens_correction_reason` (why nothing was corrected).
 - **Missing job pipeline:** `nightlab run` on an existing job whose
   `OUT/.nightlab/pipeline.toml` is missing now stops with an error (exit code 1, also with
   `--dry-run`) and changes nothing, instead of silently running the job with the default
