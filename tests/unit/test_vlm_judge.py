@@ -131,10 +131,15 @@ def test_low_technical_score_does_not_reject_by_default(tmp_path: Path) -> None:
 
 def test_low_technical_score_rejects_when_configured(tmp_path: Path) -> None:
     options = {"reject_technical_below": 3}
-    verdict, _, _, _ = judge(photo(tmp_path), [answer(technical=3, reason="blurry")], options)
-    assert not verdict.keep and verdict.reason.startswith("vlm: ") and "3/10" in verdict.reason
+    verdict, _, _, _ = judge(photo(tmp_path), [answer(technical=2, reason="blurry")], options)
+    assert not verdict.keep and verdict.reason.startswith("vlm: ") and "2/10" in verdict.reason
     assert "blurry" in verdict.reason
     assert judge(photo(tmp_path), [answer(technical=4)], options)[0].keep
+
+
+def test_a_score_equal_to_the_threshold_is_kept(tmp_path: Path) -> None:
+    options = {"reject_technical_below": 3}
+    assert judge(photo(tmp_path), [answer(technical=3)], options)[0].keep
 
 
 def test_keep_recommendation_alone_never_rejects(tmp_path: Path) -> None:

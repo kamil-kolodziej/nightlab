@@ -121,6 +121,6 @@ class VlmJudge(VlmToolBase):
         if options.get("reject_eyes", True) and eyes and eyes >= threshold:
             return f"vlm: eyes closed (confidence {eyes:.2f}){suffix}"
         below = int(options.get("reject_technical_below", 0))
-        if below and int(answer["technical"]) <= below:
+        if below and int(answer["technical"]) < below:
             return f"vlm: technical quality {answer['technical']}/10{suffix}"
         return None

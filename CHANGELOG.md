@@ -22,6 +22,10 @@
 - **Optional packages that fail to import:** when `onnxruntime` or `lensfunpy` is installed
   but cannot be imported (for example a missing system library), the error now says it could
   not be imported and shows the import error, instead of claiming it is not installed.
+- **`vlm_judge` boundary:** `reject_technical_below = N` now rejects only a technical score
+  strictly below N; a score equal to N is kept (it used to be rejected), consistent with
+  `judge_aesthetic`'s `reject_below`. With `reject_technical_below = 3`, photos scored 3 are now
+  kept; raise N by one to keep the old behaviour. The default pipeline does not set the option.
 - **Missing job pipeline:** `nightlab run` on an existing job whose
   `OUT/.nightlab/pipeline.toml` is missing now stops with an error (exit code 1, also with
   `--dry-run`) and changes nothing, instead of silently running the job with the default
