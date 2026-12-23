@@ -150,7 +150,8 @@ class LevelTool:
         if abs(angle) < MIN_CORRECTION:
             return save_unchanged(input_path, out_dir)
         result = rotate_and_crop(image, angle)
-        ctx.add_hint(f"level: rotated {-angle:+.1f} degrees (levelled)")
+        direction = "counter-clockwise" if angle > 0 else "clockwise"
+        ctx.add_hint(f"level: rotated {abs(angle):.1f} degrees {direction} (levelled)")
         return save_array(input_path, out_dir, result, read_icc_profile(input_path))
 
 

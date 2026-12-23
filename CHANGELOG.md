@@ -13,6 +13,9 @@
   power loss cannot leave an empty report. The model verification cache now also notices a
   model file that was replaced by another file of the same size and modification time.
 
+- **`level` hint:** the hint names the rotation direction in words (`level: rotated 3.0
+  degrees counter-clockwise (levelled)`) instead of a signed number in the opposite
+  convention.
 - **Missing job pipeline:** `nightlab run` on an existing job whose
   `OUT/.nightlab/pipeline.toml` is missing now stops with an error (exit code 1, also with
   `--dry-run`) and changes nothing, instead of silently running the job with the default

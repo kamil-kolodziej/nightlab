@@ -212,8 +212,9 @@ on a reduced copy), within `max_angle` degrees (default 5) of horizontal. If the
 well enough (`min_confidence`, default 0.5, relative to the image width) it rotates by the
 median angle and crops to the largest rectangle of the original aspect ratio that has no
 empty borders. The agreeing lines must form one dominant line: parallel stripes (floorboards,
-fences) are not mistaken for a horizon. Otherwise the file is unchanged with the hint
-`horizon not detected`.
+fences) are not mistaken for a horizon. A rotated photo gets the hint
+`level: rotated 3.0 degrees counter-clockwise (levelled)` (or `clockwise`); otherwise the file
+is unchanged with the hint `horizon not detected`.
 
 ### `jpeg`, `webp`, `avif`
 

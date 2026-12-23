@@ -144,3 +144,13 @@ def test_line_angle_is_independent_of_endpoint_order() -> None:
     assert line_angle(0, 0, 100, 5) == pytest.approx(math.degrees(math.atan2(5, 100)))
     assert line_angle(100, 0, 0, -5) == pytest.approx(line_angle(0, -5, 100, 0))
     assert -90 < line_angle(10, 10, 10, 0) <= 90
+
+
+@pytest.mark.parametrize(("tilt", "direction"), [(3.0, "counter-clockwise"), (-2.0, "clockwise")])
+def test_the_hint_names_the_direction(
+    tmp_path: Path, ctx_factory: Any, tilt: float, direction: str
+) -> None:
+    # A border running down to the right (positive tilt) is levelled by turning the picture
+    # counter-clockwise; test_a_tilted_horizon_is_levelled_without_borders checks the result.
+    _, ctx = run(tmp_path, horizon_scene(tilt), ctx_factory)
+    assert ctx.hints[0].startswith(f"level: rotated {abs(tilt):.1f} degrees {direction}")
