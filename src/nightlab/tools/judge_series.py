@@ -16,7 +16,6 @@ from nightlab.tools.base import (
     ToolContext,
     Verdict,
     check_unknown_options,
-    usable_rank_keys,
 )
 from nightlab.tools.exif import (
     EXIFTOOL,
@@ -27,6 +26,7 @@ from nightlab.tools.exif import (
 )
 from nightlab.tools.external import version_problem
 from nightlab.tools.judge_blur import sharpness_score
+from nightlab.tools.ranking import usable_rank_keys
 
 log = logging.getLogger(__name__)
 
