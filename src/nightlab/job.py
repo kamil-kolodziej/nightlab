@@ -80,7 +80,19 @@ def open_job(output: Path) -> Job:
         if not folder.exists() and not folder.is_symlink():
             log.warning("step folder %s was missing; recreated it", name)
             folder.mkdir()
+        else:
+            _check_step_folder(job, name, "open the job")
     return job
+
+
+def _check_step_folder(job: Job, name: str, action: str) -> Path:
+    """The step folder `name` of `job`, refused unless it is a regular folder inside the job."""
+    folder = job.root / name
+    if folder.is_symlink() or not folder.is_dir():
+        raise JobError(f"refusing to {action}: {folder} is not a regular folder")
+    if Path(os.path.realpath(folder)) != Path(os.path.realpath(job.root)) / name:
+        raise JobError(f"refusing to {action}: {folder} resolves outside the job")
+    return folder
 
 
 def create_job(
@@ -453,16 +465,7 @@ def clean_job(
             "clean aborted: confirmation required (use --yes): " + "; ".join(reasons)
         )
 
-    root_real = Path(os.path.realpath(job.root))
-    folders = []
-    for name in STEP_FOLDERS.values():
-        folder = job.root / name
-        if folder.is_symlink() or not folder.is_dir():
-            raise JobError(f"refusing to clean: {folder} is not a regular folder")
-        folder_real = Path(os.path.realpath(folder))
-        if folder_real != root_real / name:
-            raise JobError(f"refusing to clean: {folder} resolves outside the job")
-        folders.append(folder)
+    folders = [_check_step_folder(job, name, "clean") for name in STEP_FOLDERS.values()]
 
     removed = 0
     for folder in folders:

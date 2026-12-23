@@ -87,6 +87,17 @@ def test_open_job_recreates_missing_step_folders(
         assert (job.root / name).is_dir()
 
 
+def test_open_job_refuses_step_folder_symlinked_outside(tmp_path: Path) -> None:
+    job, _, _ = make_job(tmp_path, ["A.JPG"])
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    folder(job, "style").rmdir()
+    os.symlink(outside, folder(job, "style"))
+    with pytest.raises(JobError, match="05_style"):
+        open_job(job.output)
+    assert list(outside.iterdir()) == []
+
+
 def test_clean_with_broken_config(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

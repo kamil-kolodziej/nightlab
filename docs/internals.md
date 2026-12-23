@@ -97,6 +97,10 @@ confirmation (or requires `--yes` without a terminal) when photos are waiting at
 `_rejected/`) holds real files of photos that have not been delivered yet (hand-edited
 files and materialised copies may be your only copy of an edit).
 
+Every command that opens a job (and `clean`) refuses a step folder that is a symlink or
+resolves outside the job, with an error naming the folder; a missing step folder is recreated
+with a warning.
+
 ## Model downloads
 
 Only HTTPS (also after redirects), a size limit of 1.1 times the pinned size, a pinned SHA-256
