@@ -38,6 +38,9 @@
   are not reused, so the model is asked again on the next run; other tools' caches are unchanged.
 - **Tests:** a regression test checks that `vlm_local` masks land in the right place on photos larger than the working size; coverage is measured with branches and must stay at 94 % (`pytest --cov`).
 - **Tests:** a regression test checks that `vlm_local` masks land in the right place on photos larger than the working size; coverage is measured with branches and `pytest --cov` fails below 94 % (CI does not run it).
+- **Documentation:** semantics of `none`, tool lists and configuration errors, per-photo versus
+  run-level errors, `--config` on an existing job, the plugin runtime contract, what `clean`
+  ends, install hints for external programs, the 60 MP limit of the AI denoise.
 - **Missing job pipeline:** `nightlab run` on an existing job whose
   `OUT/.nightlab/pipeline.toml` is missing now stops with an error (exit code 1, also with
   `--dry-run`) and changes nothing, instead of silently running the job with the default
