@@ -124,12 +124,37 @@ def test_a_sky_edit_with_a_sam_mask_changes_only_the_sky(
     assert result.parent == photo.parent / "out"
 
 
+def test_the_report_gives_the_share_of_the_image_a_sam_mask_covers(
+    photo: Path, sam: tuple[FakeEncoder, FakeDecoder]
+) -> None:
+    _, ctx, _, _ = run_tool(photo, [answer(edit(exposure_ev=-0.5))])
+    region = ctx.applied["regions"][0]
+    assert region["mask"] == "sam"
+    assert region["coverage"] == pytest.approx(0.5, abs=0.05)
+    assert "sam_coverage" not in region
+
+
 def test_the_box_mask_needs_no_models(photo: Path) -> None:
     result, ctx, _, _ = run_tool(photo, [answer(edit(exposure_ev=-0.5))], {"mask": "box"})
     ratio = linear(result)[20, 100] / linear(photo)[20, 100]
     assert ratio == pytest.approx(2**-0.5, abs=0.04)
     assert ctx.applied["regions"][0]["mask"] == "box"
     assert np.array_equal(read_image(result)[120:], read_image(photo)[120:])
+
+
+def test_the_report_gives_the_coverage_of_box_and_inverse_masks(photo: Path) -> None:
+    edits = answer(
+        edit("sky", (0, 0, 1, 0.5), saturation=0.2),
+        edit("main_subject", (0.0, 0.5, 1.0, 1.0), saturation=0.2),
+        edit("background", (0, 0, 1, 1), exposure_ev=-0.5),
+    )
+    _, ctx, _, _ = run_tool(photo, [edits], {"mask": "box"})
+    sky, subject, background = ctx.applied["regions"]
+    assert sky["coverage"] == pytest.approx(0.5, abs=0.05)
+    assert 0.2 < subject["coverage"] < 0.5  # an ellipse inside the lower half
+    assert background["mask"] == "inverse of the subject masks"
+    assert 0.5 < background["coverage"] < 0.8
+    assert all("sam_coverage" not in r for r in (sky, subject, background))
 
 
 def test_two_edits_apply_one_after_the_other(photo: Path) -> None:

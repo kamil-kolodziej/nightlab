@@ -258,6 +258,7 @@ class VlmLocal(VlmToolBase):
                     "region": item["region"],
                     "box": [float(v) for v in item["box"]],
                     "mask": method,
+                    "coverage": round(float((mask > 0.5).mean()), 4),
                     **{action: float(item[action]) for action in ACTIONS},
                     "reason": item["reason"],
                 }
