@@ -328,10 +328,13 @@ def test_clean_check_does_not_print_report_warnings(
 
 def test_write_json_fsyncs_before_replace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     events: list[str] = []
+    synced: list[tuple[int, int]] = []  # (inode, size) of the file at the moment of fsync
     real_fsync, real_replace = os.fsync, os.replace
 
     def fsync(fd: int) -> None:
         events.append("fsync")
+        info = os.fstat(fd)
+        synced.append((info.st_ino, info.st_size))
         real_fsync(fd)
 
     def replace(src: Any, dst: Any) -> None:
@@ -343,4 +346,7 @@ def test_write_json_fsyncs_before_replace(tmp_path: Path, monkeypatch: pytest.Mo
     path = tmp_path / "report.json"
     RunReport().write_json(path)
     assert events == ["fsync", "replace"]
+    final = path.stat()
+    assert final.st_size > 0
+    assert synced == [(final.st_ino, final.st_size)]  # the finished file itself was synced
     assert "last_run" in json.loads(path.read_text())
