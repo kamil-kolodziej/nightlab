@@ -281,6 +281,8 @@ def test_vignetting_strength_zero_changes_nothing(monkeypatch: pytest.MonkeyPatc
     FakeModifier.distortion = False
     image = _vignetted()
     result = lens.apply_lens_correction(image, sample_meta(), vignetting=0.0)
+    assert result.hint is not None and "vignetting correction is off" in result.hint
+    assert result.profile is None
     assert np.allclose(result.image, image, atol=1e-6)
 
 
