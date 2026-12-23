@@ -232,6 +232,21 @@ def test_missing_package_gives_a_hint(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.image is image and result.hint is not None and "lensfunpy" in result.hint
 
 
+def test_a_package_that_fails_to_import_says_so_with_the_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken() -> object:
+        raise ImportError("liblensfun.so.0: cannot open shared object file")
+
+    lens.clear_database()
+    monkeypatch.setattr(lens, "_lensfun", broken)
+    result = lens.apply_lens_correction(grid(), sample_meta())
+    assert result.hint is not None
+    assert "could not be imported" in result.hint
+    assert "liblensfun.so.0: cannot open shared object file" in result.hint
+    assert "missing" not in result.hint
+
+
 def test_the_database_is_loaded_once(monkeypatch: pytest.MonkeyPatch) -> None:
     database = install_lensfun(monkeypatch)
     loaded = {"n": 0}

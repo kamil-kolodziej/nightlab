@@ -79,8 +79,11 @@ def apply_lens_correction(image: F32, meta: Metadata, vignetting: float = 1.0) -
         return LensResult(image, "lens correction skipped: focal length unknown")
     try:
         database = _database()
-    except ImportError:
-        return LensResult(image, "lens correction skipped: the Python package lensfunpy is missing")
+    except ImportError as exc:
+        return LensResult(
+            image,
+            f"lens correction skipped: the Python package lensfunpy could not be imported ({exc})",
+        )
     except Exception as exc:
         return LensResult(image, f"lens correction skipped: lensfun database not usable ({exc})")
 

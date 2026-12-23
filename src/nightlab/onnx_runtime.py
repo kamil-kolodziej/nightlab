@@ -75,8 +75,9 @@ def _create_session(path: Path) -> Any:
         import onnxruntime as ort
     except ImportError as exc:
         raise ModelError(
-            "the Python package 'onnxruntime' is not installed; "
-            'install it with: uv sync --extra ai   or: pip install "nightlab[ai]"'
+            f"the Python package 'onnxruntime' could not be imported ({exc}); "
+            "if it is missing, install it with: uv sync --extra ai   "
+            'or: pip install "nightlab[ai]"'
         ) from exc
     options = ort.SessionOptions()
     options.intra_op_num_threads = max(1, (os.cpu_count() or 1))

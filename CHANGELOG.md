@@ -19,6 +19,9 @@
 - **Step folder symlinked outside the job:** opening a job (`run`, `status`, ...) now refuses
   a step folder that is a symlink or resolves outside the job, as `clean` already did,
   instead of working in the folder it points to.
+- **Optional packages that fail to import:** when `onnxruntime` or `lensfunpy` is installed
+  but cannot be imported (for example a missing system library), the error now says it could
+  not be imported and shows the import error, instead of claiming it is not installed.
 - **Missing job pipeline:** `nightlab run` on an existing job whose
   `OUT/.nightlab/pipeline.toml` is missing now stops with an error (exit code 1, also with
   `--dry-run`) and changes nothing, instead of silently running the job with the default

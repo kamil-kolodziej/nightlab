@@ -63,6 +63,23 @@ def test_missing_package_gives_a_clear_error(monkeypatch: pytest.MonkeyPatch) ->
         onnx_runtime._create_session(Path("/some/model.onnx"))
 
 
+def test_a_package_that_fails_to_import_says_so_with_the_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_import = builtins.__import__
+
+    def broken(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name == "onnxruntime":
+            raise ImportError("libgomp.so.1: cannot open shared object file")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", broken)
+    with pytest.raises(ModelError, match="could not be imported") as caught:
+        onnx_runtime._create_session(Path("/some/model.onnx"))
+    assert "libgomp.so.1: cannot open shared object file" in str(caught.value)
+    assert "is not installed" not in str(caught.value)
+
+
 @pytest.mark.parametrize(
     ("model", "input_shape", "output_shapes"),
     [
