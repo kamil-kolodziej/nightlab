@@ -11,7 +11,7 @@ import pytest
 from nightlab.tools.base import ToolContext
 from nightlab.tools.colour import srgb_decode
 from nightlab.tools.imageio import read_image, write_tiff16
-from nightlab.tools.vlm_local import VlmLocal, box_mask
+from nightlab.tools.vlm_local import FEATHER, VlmLocal, box_mask
 from nightlab.vlm import VlmSettings
 from tests.onnx_fakes import install_sessions
 from tests.sam_fakes import FakeDecoder, FakeEncoder
@@ -351,15 +351,17 @@ def test_only_subject_and_face_masks_are_taken_out_of_the_background(photo: Path
 
 # ------------------------------------------------------------------- large photos
 def test_masks_are_placed_correctly_on_a_large_photo(tmp_path: Path) -> None:
-    # Larger than WORK_SIDE: masks are made on a downscaled copy and applied at full size.
-    height, width = 2999, 4001
+    # Larger than WORK_SIDE: the mask is made on a downscaled copy and applied at full size.
+    height, width = 1600, 2100
     path = tmp_path / "A.tif"
     write_tiff16(path, np.full((height, width, 3), 0.3 * 65535, dtype=np.uint16))
-    top = edit(box=(0.0, 0.0, 1.0, 0.3), exposure_ev=0.5)
+    top = edit(box=(0, 0, 1000, 300), exposure_ev=0.5)  # the model's 0-1000 grid: top 30 %
     result, ctx, _, _ = run_tool(path, [answer(top)], {"mask": "box"})
     before, after = read_image(path), read_image(result)
     assert after.shape == before.shape
-    edge = round(0.3 * height)  # the soft edge spreads over about 100 rows
-    assert (after[: edge - 150].astype(np.int32) > before[: edge - 150] * 1.08).all()
-    assert np.array_equal(after[edge + 150 :], before[edge + 150 :])
+    edge = round(0.3 * height)
+    # The soft edge fades inwards only, over FEATHER of the box's smaller side.
+    fade = round(FEATHER * min(width, edge))
+    assert (after[: edge - fade - 3].astype(np.int32) > before[: edge - fade - 3] * 1.08).all()
+    assert np.array_equal(after[edge + 5 :], before[edge + 5 :])
     assert ctx.applied["regions"][0]["mask"] == "box"
