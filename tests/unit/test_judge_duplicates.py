@@ -131,6 +131,20 @@ def test_dropped_rank_key_is_reported(tmp_path: Path) -> None:
     assert len(hints) == 1
     assert "eyes_open" in hints[0] and "D2" in hints[0] and "D3" in hints[0]
     assert "D1" not in hints[0]
+    assert verdicts["D2"].hints == tuple(hints)  # the hint sits on the best (kept) photo
+
+
+def test_the_hint_lists_three_names_and_counts_the_rest(tmp_path: Path) -> None:
+    base = scene(4)
+    paths = [
+        save(tmp_path / f"G{i}.jpg", sharpen_noise(base, seed=i) if i else base) for i in range(5)
+    ]
+    scores = {"G0": {"eyes_open": 0.9, "sharpness": 1.0}} | {
+        f"G{i}": {"sharpness": float(i)} for i in range(1, 5)
+    }
+    verdicts = run(photos(paths, scores))
+    hints = [hint for verdict in verdicts.values() for hint in verdict.hints]
+    assert hints == ["duplicates: rank_by not used: eyes_open (missing for G1, G2, G3 and 1 more)"]
 
 
 def test_no_hint_when_every_rank_key_is_available(tmp_path: Path) -> None:

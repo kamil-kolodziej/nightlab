@@ -226,6 +226,7 @@ def test_dropped_rank_key_is_reported(tmp_path: Path) -> None:
     assert len(hints) == 1
     assert "eyes_open" in hints[0] and "S1" in hints[0] and "S2" in hints[0]
     assert "S0" not in hints[0]
+    assert verdicts["S1"].keep and verdicts["S1"].hints == tuple(hints)  # on the best photo
 
 
 def test_ties_keep_the_earlier_shot(tmp_path: Path) -> None:
