@@ -190,7 +190,7 @@ class SeriesJudge:
             if computed:
                 scores["sharpness"] = member.scores["sharpness"]
             hints = tuple(member.hints)
-            if dropped and position == 0:
+            if dropped and position == 0 and len(members) > keep:
                 hints += (dropped,)
             if position < keep:
                 verdicts[member.photo.stem] = Verdict(keep=True, scores=scores, hints=hints)

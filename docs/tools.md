@@ -84,8 +84,8 @@ photos (default 1) stay; the others are rejected with the reason
 `series: alternative to <best photo>`. The ranking is lexicographic over `rank_by`
 (default `["eyes_open", "sharpness"]`) using the scores of earlier tools; a score missing
 for any photo of the moment is not used, and if nothing is left `series` measures the
-sharpness itself (if only some photos of the moment lack a key, the best photo gets one hint
-naming the unused key and those photos). It reports `series_id` and `series_size` for photos
+sharpness itself (if only some photos of a moment with more than `keep` photos lack a key, the best
+photo gets one hint naming the unused key and those photos). It reports `series_id` and `series_size` for photos
 in a series.
 
 If `exiftool` 12.38 or newer is installed, burst information of the camera is used as well

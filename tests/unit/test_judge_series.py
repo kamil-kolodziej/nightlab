@@ -229,6 +229,18 @@ def test_dropped_rank_key_is_reported(tmp_path: Path) -> None:
     assert verdicts["S1"].keep and verdicts["S1"].hints == tuple(hints)  # on the best photo
 
 
+def test_no_hint_when_every_photo_of_the_moment_is_kept(tmp_path: Path) -> None:
+    photos = [
+        shot(
+            write(tmp_path / "S0.jpg", scene("A"), sub="00"), {"eyes_open": 1.0, "sharpness": 100.0}
+        ),
+        shot(write(tmp_path / "S1.jpg", scene("A"), sub="20"), {"sharpness": 300.0}),
+    ]
+    verdicts = run(photos, {"keep": 2})
+    assert all(v.keep for v in verdicts.values())
+    assert not any(v.hints for v in verdicts.values())
+
+
 def test_ties_keep_the_earlier_shot(tmp_path: Path) -> None:
     photos = [
         shot(write(tmp_path / "S1.jpg", scene("A"), sub="00"), {"sharpness": 5.0}),
