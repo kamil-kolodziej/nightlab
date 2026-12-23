@@ -125,12 +125,20 @@ def test_a_sky_edit_with_a_sam_mask_changes_only_the_sky(
 
 
 def test_the_report_gives_the_share_of_the_image_a_sam_mask_covers(
-    photo: Path, sam: tuple[FakeEncoder, FakeDecoder]
+    photo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # the SAM mask is the middle quarter of the sky box (an eighth of the image), not the box
+    install_sessions(
+        monkeypatch,
+        {
+            "sam21-small/encoder.onnx": FakeEncoder(),
+            "sam21-small/decoder.onnx": FakeDecoder(scale=0.5),
+        },
+    )
     _, ctx, _, _ = run_tool(photo, [answer(edit(exposure_ev=-0.5))])
     region = ctx.applied["regions"][0]
     assert region["mask"] == "sam"
-    assert region["coverage"] == pytest.approx(0.5, abs=0.05)
+    assert region["coverage"] == pytest.approx(0.125, abs=0.03)
     assert "sam_coverage" not in region
 
 
@@ -265,6 +273,24 @@ def test_a_useless_sam_mask_falls_back_to_the_box_and_says_so(
     assert region["coverage"] == pytest.approx(0.5, abs=0.05)  # the box that was used instead
     assert report.problems[0].kind == "bad_mask" and report.problems[0].fallback
     assert linear(result)[20, 100, 0] < linear(photo)[20, 100, 0]
+
+
+def test_a_sam_mask_that_covers_nearly_everything_is_rejected_with_its_coverage(
+    photo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_sessions(
+        monkeypatch,
+        {
+            "sam21-small/encoder.onnx": FakeEncoder(),
+            "sam21-small/decoder.onnx": FakeDecoder(scale=100.0),
+        },
+    )
+    _, ctx, _, report = run_tool(photo, [answer(edit(exposure_ev=-0.5))])
+    region = ctx.applied["regions"][0]
+    assert region["mask"] == "box (sam mask unusable)"
+    assert region["sam_coverage"] > 0.97  # the rejected mask filled the picture
+    assert region["coverage"] == pytest.approx(0.5, abs=0.05)  # the box used instead
+    assert report.problems[0].kind == "bad_mask"
 
 
 def test_sam_is_prompted_with_the_box_in_image_pixels(

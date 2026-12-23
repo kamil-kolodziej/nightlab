@@ -36,7 +36,8 @@ class FakeEncoder(FakeSession):
 class FakeDecoder(FakeSession):
     """Draws, for a box prompt, a rectangle of positive logits at the box's place on the
     256x256 mask grid (which covers the padded 1024x1024 input); else a disc around the first
-    point. `ious` ranks the three masks; the other two are empty (negative)."""
+    point. `ious` ranks the three masks; the other two are empty (negative). `scale` grows or
+    shrinks that rectangle about its centre (clipped to the grid)."""
 
     NAMES = (
         "image_embed",
@@ -49,13 +50,17 @@ class FakeDecoder(FakeSession):
     )
 
     def __init__(
-        self, ious: tuple[float, float, float] = (0.2, 0.9, 0.4), empty: bool = False
+        self,
+        ious: tuple[float, float, float] = (0.2, 0.9, 0.4),
+        empty: bool = False,
+        scale: float = 1.0,
     ) -> None:
         super().__init__(
             self._decode, "image_embed", (1, 256, 64, 64), output_shapes=[(1, 3, 256, 256), (1, 3)]
         )
         self.ious = ious
         self.empty = empty
+        self.scale = scale
         self._inputs = [_Meta(name, ()) for name in self.NAMES]
         self._inputs[0].shape = [1, 256, 64, 64]
 
@@ -69,7 +74,11 @@ class FakeDecoder(FakeSession):
             if 2.0 in labels:
                 x0, y0 = coords[list(labels).index(2.0)] / 4.0
                 x1, y1 = coords[list(labels).index(3.0)] / 4.0
-                masks[0, best, round(y0) : round(y1), round(x0) : round(x1)] = 10.0
+                cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+                hx, hy = (x1 - x0) / 2 * self.scale, (y1 - y0) / 2 * self.scale
+                rows = slice(max(round(cy - hy), 0), round(cy + hy))
+                cols = slice(max(round(cx - hx), 0), round(cx + hx))
+                masks[0, best, rows, cols] = 10.0
             else:
                 cx, cy = coords[0] / 4.0
                 yy, xx = np.mgrid[0:256, 0:256]
