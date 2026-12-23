@@ -31,9 +31,10 @@ uv sync --extra ai           # add onnxruntime for the AI tools
 
 Optional programs, only for the tools that need them (see the "Needs" column below), come
 from your system package manager, for example `sudo apt install libimage-exiftool-perl
-darktable` or `brew install exiftool darktable`. `exiftool` must be 12.38 or newer: check with
+darktable` or `brew install exiftool`. `exiftool` must be 12.38 or newer: check with
 `exiftool -ver`. `llama-server` is part of [llama.cpp](https://github.com/ggml-org/llama.cpp)
-(a release build or `brew install llama.cpp`); `darktable-cli` comes with darktable.
+(a release build or `brew install llama.cpp`). nightlab looks `darktable-cli` and
+`llama-server` up on the `PATH`; install darktable so that `darktable-cli` is there.
 
 ## Quick start
 
@@ -76,7 +77,7 @@ SIGTERM). An interrupted run cleans up and writes a partial report.
 A failure of one photo (a tool raises, a file is unreadable) is reported, counted in the
 `errors` column and gives exit code 1, but the run goes on with the other photos. The failed
 photo stays at its step and is tried again by the next run. Only a full disk, a `llama-server`
-that cannot be started and an interrupt stop the whole run.
+that cannot be started or stops running during the run, and an interrupt stop the whole run.
 
 ## Configuration
 
@@ -99,16 +100,17 @@ created it is copied to `OUT/.nightlab/pipeline.toml` and used by later runs. A 
 gate), a tool name, or a list of tools run in order.
 
 - **`none`** does no work and does no conversion: the photo's working file is passed on to the
-  next step unchanged. It follows that `develop = "none"` cannot lead to JPEGs from RAW input:
-  the configuration is refused before the run, because `export` would receive a RAW file.
+  next step unchanged. It follows that `develop = "none"` is refused before the run, even for
+  JPEG-only input: the kind check below assumes a RAW photo, which `export` could not take.
 - **A list** runs its tools in order, each on the output of the previous one (judges pass the
   file on and only add scores).
-- **Configuration errors**, which stop `nightlab run` before anything changes (exit code 1): an
-  empty list, `"none"` or `"manual"` inside a list, `import` as a list or `"none"`, `deliver`
-  as `"none"` or `"manual"`, and a file kind that `export` or `deliver` cannot take (see the
-  `develop` example above). Elsewhere a mismatch is found only at run time: a processing tool
-  that does not accept the kind of the photo's file is skipped with a warning, and a judge that
-  does not accept it keeps the photo with a warning.
+- **Configuration errors** stop `nightlab run` before anything changes (exit code 1), for
+  example: an empty list, `"none"` or `"manual"` inside a list, `import` as a list or
+  `"none"`, `deliver` as `"none"` or `"manual"`, and a file kind that `export` or `deliver`
+  cannot take. That kind is checked for a RAW photo, unless a manual step comes before it (see
+  the `develop` example above). Elsewhere a mismatch is found only at run time: a processing
+  tool that does not accept the kind of the photo's file is skipped with a warning, and a
+  judge that does not accept it keeps the photo with a warning.
 
 If that copy is missing from an existing job (deleted by hand, a broken sync), `nightlab run`
 refuses the job (also with `--dry-run`) with an error and exit code 1 and changes nothing,
@@ -117,9 +119,8 @@ used for that run; the copy is not recreated), or put the file back at
 `OUT/.nightlab/pipeline.toml`.
 
 `--config FILE` on an existing job applies to that run only; the copy in the job is not
-updated. Editing the copy changes how photos are handled that have not yet passed a step;
-photos that already have a file in a later step folder are not processed again by the steps
-before it.
+updated. Editing the copy affects only photos that have not yet passed a step; photos that
+already have a file in a later step folder are not processed again by the steps before it.
 
 Options live in `[options.<tool>]`, keyed by tool name only: a tool used in two steps shares
 one table (`import = "copy"` and `deliver = "copy"` both read `[options.copy]`, each only its
@@ -345,7 +346,8 @@ min_free_gb = 5              # stop the run when less is free (0: no minimum)
 
 Only files that nightlab itself wrote are deleted, never files you placed or restored,
 anything in `01_import` or `02_cull`, or originals, and it never follows symlinks. The only
-links it removes are its own dangling ones (see [docs/internals.md](docs/internals.md)). A disk that runs out of space
+links it removes are those left dangling by its own deletions (see
+[docs/internals.md](docs/internals.md#storage-cleanup)). A disk that runs out of space
 stops the run with a partial report; run again after freeing space.
 
 To get an earlier result back, put a file with the same stem into the step folder you want
@@ -384,10 +386,11 @@ More: [docs/internals.md](docs/internals.md).
 
 The default pipeline takes about 20-30 s per 24 MP photo on an 8-core CPU, mostly the
 denoise above ISO 400, with about 2 GB peak memory (one photo at a time). The AI raw
-denoise adds one to two minutes per photo on the CPU and about 65-85 bytes of memory per pixel
-(1.6-2 GB for 24 MP); the other model tools take a few seconds. Files above 60 MP are not
-given to the AI denoise: `basic` falls back to the built-in `nlm` denoise with a hint (this
-includes 61 MP files such as those of the Sony A7R IV).
+denoise adds one to two minutes per photo on the CPU; the other model tools take a few
+seconds. The AI raw denoise of `basic` holds about 65-85 bytes per pixel at peak (1.6-2 GB
+for 24 MP). Files above 60 MP are not given to the AI denoisers: `basic` falls back to the
+built-in `nlm` denoise with a hint (this includes 61 MP files such as those of the Sony A7R
+IV), and `nafnet` fails the photo.
 
 ## Dependencies & licences
 
