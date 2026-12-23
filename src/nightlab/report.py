@@ -153,13 +153,15 @@ class RunReport:
         return data
 
     def write_json(self, path: Path) -> None:
-        """Write the report atomically."""
+        """Write the report atomically (the content is fsynced before the rename)."""
         fd, tmp_name = tempfile.mkstemp(prefix=".report-", dir=path.parent)
         try:
             os.fchmod(fd, umask_mode())  # mkstemp creates 0600
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 json.dump(self.to_dict(), handle, indent=2, ensure_ascii=False, allow_nan=False)
                 handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
             os.replace(tmp_name, path)
         except BaseException:
             Path(tmp_name).unlink(missing_ok=True)

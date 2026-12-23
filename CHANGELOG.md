@@ -9,6 +9,10 @@
 - **`vlm_local` report:** every region now has `coverage`, the share of the image the mask
   used for the edit covers, and a region whose SAM mask was rejected also has `sam_coverage`,
   the share the rejected mask covered, so masks that cover nothing can be found in the report.
+- **Durability:** `report.json` is flushed to disk before it replaces the previous one, so a
+  power loss cannot leave an empty report. The model verification cache now also notices a
+  model file that was replaced by another file of the same size and modification time.
+
 - **Missing job pipeline:** `nightlab run` on an existing job whose
   `OUT/.nightlab/pipeline.toml` is missing now stops with an error (exit code 1, also with
   `--dry-run`) and changes nothing, instead of silently running the job with the default

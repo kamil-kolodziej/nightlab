@@ -324,3 +324,23 @@ def test_clean_check_does_not_print_report_warnings(
     capsys.readouterr()
     assert main(["clean", "-o", str(out), "--yes"]) == 0
     assert "report.json" not in capsys.readouterr().err
+
+
+def test_write_json_fsyncs_before_replace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    events: list[str] = []
+    real_fsync, real_replace = os.fsync, os.replace
+
+    def fsync(fd: int) -> None:
+        events.append("fsync")
+        real_fsync(fd)
+
+    def replace(src: Any, dst: Any) -> None:
+        events.append("replace")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "replace", replace)
+    path = tmp_path / "report.json"
+    RunReport().write_json(path)
+    assert events == ["fsync", "replace"]
+    assert "last_run" in json.loads(path.read_text())
