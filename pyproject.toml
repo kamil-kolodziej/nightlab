@@ -80,3 +80,10 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+branch = true
+source = ["nightlab"]
+
+[tool.coverage.report]
+fail_under = 94
