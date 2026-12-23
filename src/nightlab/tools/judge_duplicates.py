@@ -15,6 +15,7 @@ from nightlab.tools.base import (
     ToolContext,
     Verdict,
     check_unknown_options,
+    usable_rank_keys,
 )
 from nightlab.tools.judge_blur import sharpness_score
 
@@ -99,7 +100,9 @@ class DuplicatesJudge:
     def _judge_group(
         members: list[_Entry], rank_by: tuple[str, ...], group_id: int, verdicts: dict[str, Verdict]
     ) -> None:
-        keys = [key for key in rank_by if all(key in m.scores for m in members)]
+        keys, dropped = usable_rank_keys(
+            "duplicates", rank_by, {m.photo.stem: m.scores for m in members}
+        )
         computed = not keys
         if computed:
             keys = ["sharpness"]
@@ -115,7 +118,8 @@ class DuplicatesJudge:
             if computed:
                 scores["sharpness"] = member.scores["sharpness"]
             if position == 0:
-                verdicts[member.photo.stem] = Verdict(True, scores=scores, hints=member.hints)
+                hints = [*member.hints, dropped] if dropped else member.hints
+                verdicts[member.photo.stem] = Verdict(True, scores=scores, hints=hints)
             else:
                 verdicts[member.photo.stem] = Verdict(
                     False, f"duplicate of {best}", scores=scores, hints=member.hints

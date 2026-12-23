@@ -65,6 +65,8 @@ Frames whose perceptual hash is within `hash_distance` (default 4) of the first 
 group (names in alphabetical order), whatever their capture times, form a group. The best
 frame by `rank_by` (default `["eyes_open", "sharpness"]`, like `series`) stays; the others
 are rejected as `duplicate of <best photo>`. It reports `duplicate_group` and `duplicate_size`.
+A `rank_by` key that only some frames of a group have is not used for that group; the best
+frame of the group then gets one hint naming the key and the frames that lack it.
 
 ### `series`
 
@@ -82,7 +84,9 @@ photos (default 1) stay; the others are rejected with the reason
 `series: alternative to <best photo>`. The ranking is lexicographic over `rank_by`
 (default `["eyes_open", "sharpness"]`) using the scores of earlier tools; a score missing
 for any photo of the moment is not used, and if nothing is left `series` measures the
-sharpness itself. It reports `series_id` and `series_size` for photos in a series.
+sharpness itself (if only some photos of the moment lack a key, the best photo gets one hint
+naming the unused key and those photos). It reports `series_id` and `series_size` for photos
+in a series.
 
 If `exiftool` 12.38 or newer is installed, burst information of the camera is used as well
 (`use_exiftool = "auto"`, the default; `"no"` never runs it): shots with the same burst

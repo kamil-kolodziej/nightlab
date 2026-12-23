@@ -16,6 +16,7 @@ from nightlab.tools.base import (
     ToolContext,
     Verdict,
     check_unknown_options,
+    usable_rank_keys,
 )
 from nightlab.tools.exif import (
     EXIFTOOL,
@@ -170,7 +171,9 @@ class SeriesJudge:
         ctx: ToolContext,
     ) -> None:
         """Decide one series (more than one shot) and add a verdict per member."""
-        keys = [key for key in rank_by if all(key in m.scores for m in members)]
+        keys, dropped = usable_rank_keys(
+            "series", rank_by, {m.photo.stem: m.scores for m in members}
+        )
         computed = False
         if not keys:
             computed = True
@@ -187,6 +190,8 @@ class SeriesJudge:
             if computed:
                 scores["sharpness"] = member.scores["sharpness"]
             hints = tuple(member.hints)
+            if dropped and position == 0:
+                hints += (dropped,)
             if position < keep:
                 verdicts[member.photo.stem] = Verdict(keep=True, scores=scores, hints=hints)
             else:

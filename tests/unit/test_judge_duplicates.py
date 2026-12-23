@@ -111,3 +111,36 @@ def test_option_validation() -> None:
     assert check({"hash_distance": 4, "rank_by": ["eyes_open"]}) == []
     assert check({"hash_distance": -1}) and check({"hash_distance": 65})
     assert check({"rank_by": []}) and check({"rank_by": [3]}) and check({"x": 1})
+
+
+def test_dropped_rank_key_is_reported(tmp_path: Path) -> None:
+    base = scene(4)
+    paths = [
+        save(tmp_path / "D1.jpg", base),
+        save(tmp_path / "D2.jpg", sharpen_noise(base)),
+        save(tmp_path / "D3.jpg", cv2.GaussianBlur(base, (0, 0), 2)),
+    ]
+    scores = {
+        "D1": {"eyes_open": 0.9, "sharpness": 10.0},
+        "D2": {"sharpness": 99.0},
+        "D3": {"sharpness": 20.0},
+    }
+    verdicts = run(photos(paths, scores))
+    assert verdicts["D2"].keep  # ranked by sharpness alone
+    hints = [hint for verdict in verdicts.values() for hint in verdict.hints]
+    assert len(hints) == 1
+    assert "eyes_open" in hints[0] and "D2" in hints[0] and "D3" in hints[0]
+    assert "D1" not in hints[0]
+
+
+def test_no_hint_when_every_rank_key_is_available(tmp_path: Path) -> None:
+    base = scene(4)
+    paths = [save(tmp_path / "E1.jpg", base), save(tmp_path / "E2.jpg", sharpen_noise(base))]
+    scores = {"E1": {"eyes_open": 0.9, "sharpness": 10.0}, "E2": {"eyes_open": 1, "sharpness": 9}}
+    assert not any(v.hints for v in run(photos(paths, scores)).values())
+
+
+def test_a_rank_key_nobody_has_gives_no_hint(tmp_path: Path) -> None:
+    base = scene(4)
+    paths = [save(tmp_path / "F1.jpg", base), save(tmp_path / "F2.jpg", sharpen_noise(base))]
+    assert not any(v.hints for v in run(photos(paths)).values())
