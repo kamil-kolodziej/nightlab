@@ -318,14 +318,17 @@ class BasicDevelop:
                     f"denoise_strength has no effect with denoise = {mode!r} "
                     "(it applies to the AI models)"
                 )
-        lens = bool(ctx.options.get("lens_correction", True))
-        applied["lens_correction"] = lens
-        if lens:
+        applied["lens_correction"] = False
+        if ctx.options.get("lens_correction", True):
             corrected = apply_lens_correction(
                 lin, meta, vignetting=float(ctx.options.get("vignetting", DEFAULT_VIGNETTING))
             )
             if corrected.hint:
                 ctx.add_hint(corrected.hint)
+                applied["lens_correction_reason"] = corrected.hint
+            if corrected.profile:
+                applied["lens_correction"] = True
+                applied["lens_profile"] = corrected.profile
             lin = corrected.image
         exposed, gain = auto_exposure(lin, target_key)
         del lin
