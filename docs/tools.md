@@ -268,8 +268,9 @@ Setup, the `[vlm]` table and an overview are in the [README](../README.md#local-
   (`mask = "sam"`), refined at the edges with a guided filter, or soft boxes (`mask = "box"`,
   no SAM model); an unusable SAM mask falls back to the box and is reported.
   The report lists each region with `coverage`, the share of the image (0-1) where the mask
-  used is above 0.5, so a mask that covers nothing shows; when a SAM mask was rejected,
-  `sam_coverage` is the share it covered.
+  used is above 0.5, so a mask that covers nothing shows; when SAM returned a mask that was
+  rejected, `sam_coverage` is the share it covered (it is absent when SAM could not produce
+  a mask at all, for example for a box outside the picture).
 - `vlm_crop` (crop, off by default): proposes a crop (at most `max_crop` = 15 % per side, keeping
   the aspect ratio unless `free_aspect = true`) and confirms or vetoes the level correction that
   `level` would apply (the answer `none` while a tilt was found counts as a veto, that is no
