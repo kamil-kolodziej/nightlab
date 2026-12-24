@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+import logging.handlers
 import os
 import signal
 import sys
@@ -46,6 +47,9 @@ from nightlab.storage import DiskSpaceError
 from nightlab.vlm import VlmError
 
 log = logging.getLogger("nightlab")
+
+#: Daily `run.log` files kept besides the current one.
+RUN_LOG_DAYS = 30
 
 
 def _absolute(text: str) -> Path:
@@ -174,7 +178,11 @@ def _setup_logging(verbose: bool) -> list[logging.Handler]:
 
 
 def _attach_log_file(job: Job, handlers: list[logging.Handler], verbose: bool) -> None:
-    file_handler = logging.FileHandler(job.log_path, encoding="utf-8")
+    # The handler works out from the file's modification time whether the log belongs to an
+    # earlier day, so it rotates across separate runs too (each run is a new process).
+    file_handler = logging.handlers.TimedRotatingFileHandler(
+        job.log_path, when="midnight", backupCount=RUN_LOG_DAYS, encoding="utf-8"
+    )
     file_handler.setLevel(logging.DEBUG if verbose else logging.INFO)
     file_handler.setFormatter(
         _SafeFormatter("%(asctime)s %(levelname)s %(name)s: %(message)s", escape_newlines=True)

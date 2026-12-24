@@ -363,6 +363,13 @@ you placed in a step folder, and run again. With `clean_delivered = false` or
 files and links of the photo in `03_develop` to `08_export` as well, otherwise the kept
 result is delivered again and no step runs.
 
+## The run log
+
+`OUT/.nightlab/run.log` collects what every run logged (`-v` adds debug lines). The log is
+rotated daily: the first run on a new day moves the old file to `run.log.YYYY-MM-DD`, and the
+30 newest of these files are kept, so about 30 days of logs. Days on which nothing was logged
+count as no file, so a job that is rarely run keeps its logs longer. `clean` leaves all of them.
+
 ## Clean
 
 `nightlab clean --output OUT` empties the step folders and the model answer cache; it keeps
