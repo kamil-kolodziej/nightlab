@@ -7,8 +7,6 @@ from nightlab.preview import load_preview
 from nightlab.tools.base import JudgeInput, ToolContext, Verdict, check_unknown_options
 
 DEFAULT_MAX_FACES = 5
-#: Faces narrower than this (pixels of the preview) are too small to read the eyes.
-MIN_FACE_SIDE = 40
 BLINK_THRESHOLDS = {"low": 0.6, "medium": 0.5, "high": 0.4}
 
 
@@ -49,9 +47,9 @@ class EyesJudge:
         )
         preview = load_preview(photo)
         detected = faces.detect(preview)
-        if not detected or min(detected[0].w, detected[0].h) < MIN_FACE_SIDE:
+        if not detected or not faces.EYES.accepts(detected[0], preview.shape):
             return Verdict(keep=True)  # no face worth judging (the largest one decides)
-        found = [f for f in detected if min(f.w, f.h) >= MIN_FACE_SIDE]
+        found = faces.usable(detected, preview.shape, faces.EYES)
         found = found[: int(options.get("max_faces", DEFAULT_MAX_FACES))]
 
         main_blinks = face_mesh.blink_scores(preview, found[0])
