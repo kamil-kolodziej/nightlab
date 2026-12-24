@@ -167,12 +167,20 @@ def read_image(path: Path) -> Image3:
             raise ValueError(f"cannot decode TIFF {path.name}")
         if decoded.ndim == 2:
             decoded = cv2.cvtColor(decoded, cv2.COLOR_GRAY2BGR)
-        elif decoded.shape[2] == 4:
-            decoded = decoded[:, :, :3]
         if decoded.dtype not in (np.uint8, np.uint16):
             raise ValueError(f"unsupported TIFF sample type {decoded.dtype} in {path.name}")
+        if decoded.ndim == 3 and decoded.shape[2] == 4:
+            decoded = _composite_on_white(decoded)
         return np.ascontiguousarray(decoded)
     raise ValueError(f"cannot read {path.name}: unsupported kind {kind!r}")
+
+
+def _composite_on_white(bgra: Image3) -> Image3:
+    """Drop the alpha channel of a BGRA image by compositing it on white (straight alpha)."""
+    top = np.float32(np.iinfo(bgra.dtype).max)
+    alpha = bgra[:, :, 3:4].astype(np.float32) / top
+    blended = bgra[:, :, :3].astype(np.float32) * alpha + top * (1 - alpha)
+    return np.ascontiguousarray(np.rint(blended).astype(bgra.dtype))
 
 
 def to_float(img: Image3) -> F32:

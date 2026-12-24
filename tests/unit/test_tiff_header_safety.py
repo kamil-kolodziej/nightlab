@@ -123,6 +123,23 @@ def test_an_eight_bit_tiff_and_a_grey_one_still_load(tmp_path: Path) -> None:
         assert read_image(path).shape[:2] == (20, 30)
 
 
+@pytest.mark.parametrize("dtype, white", [(np.uint8, 255), (np.uint16, 65535)])
+def test_transparent_rgba_tiff_is_composited_on_white(
+    tmp_path: Path, dtype: type, white: int
+) -> None:
+    import cv2
+
+    rgba = np.zeros((10, 12, 4), dtype)  # BGRA: black everywhere, fully transparent
+    rgba[:5, :, 3] = white  # the top half is opaque black
+    rgba[5:, 6:, :3] = white // 2  # bottom right: grey, still transparent
+    path = tmp_path / "A.tif"
+    assert cv2.imwrite(str(path), rgba)
+    image = read_image(path)
+    assert image.shape == (10, 12, 3) and image.dtype == dtype
+    assert (image[:5] == 0).all()  # opaque pixels keep their colour
+    assert (image[5:] == white).all()  # transparent pixels become white
+
+
 def test_the_decoder_pixel_cap_is_set_before_opencv_is_imported() -> None:
     code = (
         "import nightlab.tools.imageio as m, os, sys\n"

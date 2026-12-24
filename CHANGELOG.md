@@ -11,6 +11,8 @@
 - **TIFF read-back:** every 16-bit TIFF the built-in tools write is read back once; if it does
   not decode, the tool runs once more, and a second failure fails the photo with `output TIFF
   unreadable after retry`.
+- **TIFF with transparency:** an RGBA TIFF is now composited on white when its alpha channel
+  is dropped (the transparent areas used to turn black).
 
 ## 0.6.0 (2026-12-26)
 
