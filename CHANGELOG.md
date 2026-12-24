@@ -24,9 +24,9 @@
 - **Invalid ICC tag in a TIFF:** an ICC tag whose bytes are not an ICC profile (no `acsp`
   signature) is now ignored like other corrupt profiles, instead of being copied to the output.
 - **AVIF without support:** a Pillow build that cannot write AVIF is now refused before the
-  run, naming the command that checks it, instead of failing every photo at export.
-- **`run.log` rotation:** `run.log` is rotated daily (`run.log.YYYY-MM-DD`) and the 30 newest
-  daily files are kept, so the log no longer grows forever.
+  run, naming the command that checks it (with the Python that runs nightlab), instead of failing every photo at export.
+- **`run.log` rotation:** `run.log` is rotated daily (`run.log.YYYY-MM-DD`) and rotated files
+  older than 30 days are deleted at the start of a run, so the log no longer grows forever.
 - **Documentation:** the plugin API is no longer called "stable" (it has no version number);
   archive (`.dtmodel`) models are not part of it. `report.json` is documented as internal.
   New notes on an external `[vlm] endpoint` (only `/health` is checked; changing the model

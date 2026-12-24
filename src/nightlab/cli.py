@@ -1,12 +1,15 @@
 """Command-line interface."""
 
 import argparse
+import contextlib
+import glob
 import logging
 import logging.handlers
 import os
 import signal
 import sys
 from collections.abc import Sequence
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import FrameType
 from typing import Any
@@ -48,8 +51,8 @@ from nightlab.vlm import VlmError
 
 log = logging.getLogger("nightlab")
 
-#: Daily `run.log` files kept besides the current one.
-RUN_LOG_DAYS = 30
+#: Rotated `run.log.YYYY-MM-DD` files older than this many days are deleted.
+RUN_LOG_KEEP_DAYS = 30
 
 
 def _absolute(text: str) -> Path:
@@ -177,11 +180,26 @@ def _setup_logging(verbose: bool) -> list[logging.Handler]:
     return [console]
 
 
+def _delete_old_run_logs(log_path: Path) -> None:
+    """Delete rotated logs (`run.log.YYYY-MM-DD`) older than `RUN_LOG_KEEP_DAYS`; other names
+    and `run.log` itself are never touched."""
+    oldest = date.today() - timedelta(days=RUN_LOG_KEEP_DAYS)
+    for path in log_path.parent.glob(glob.escape(log_path.name) + ".*"):
+        try:
+            day = datetime.strptime(path.name[len(log_path.name) + 1 :], "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        if day < oldest:
+            with contextlib.suppress(OSError):
+                path.unlink()
+
+
 def _attach_log_file(job: Job, handlers: list[logging.Handler], verbose: bool) -> None:
+    _delete_old_run_logs(job.log_path)
     # The handler works out from the file's modification time whether the log belongs to an
     # earlier day, so it rotates across separate runs too (each run is a new process).
     file_handler = logging.handlers.TimedRotatingFileHandler(
-        job.log_path, when="midnight", backupCount=RUN_LOG_DAYS, encoding="utf-8"
+        job.log_path, when="midnight", encoding="utf-8"
     )
     file_handler.setLevel(logging.DEBUG if verbose else logging.INFO)
     file_handler.setFormatter(

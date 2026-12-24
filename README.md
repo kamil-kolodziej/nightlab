@@ -366,9 +366,10 @@ result is delivered again and no step runs.
 ## The run log
 
 `OUT/.nightlab/run.log` collects what every run logged (`-v` adds debug lines). The log is
-rotated daily: the first run on a new day moves the old file to `run.log.YYYY-MM-DD`, and the
-30 newest of these files are kept, so about 30 days of logs. Days on which nothing was logged
-count as no file, so a job that is rarely run keeps its logs longer. `clean` leaves all of them.
+rotated daily: the first run on a new day moves the old file to `run.log.YYYY-MM-DD`, and
+the start of every run deletes those files whose date is more than 30 days ago, so about 30
+days of logs are kept. A file of an idle job is deleted at the start of its next run. `clean`
+leaves all of them.
 
 ## Clean
 

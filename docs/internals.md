@@ -42,10 +42,11 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
 
 - One run or clean at a time per job (`.nightlab/run.lock`); a second process exits with
   an error.
-- `run.log` is a `logging.handlers.TimedRotatingFileHandler` (midnight, local time, 30
-  backups named `run.log.YYYY-MM-DD`). The handler takes the day of an existing file from its
+- `run.log` is a `logging.handlers.TimedRotatingFileHandler` (midnight, local time, rotated
+  files named `run.log.YYYY-MM-DD`). The handler takes the day of an existing file from its
   modification time, so the first run of a new day rotates it although each run is a new
-  process. New files get the permissions of your umask.
+  process. The start of each run deletes rotated files dated more than 30 days ago (names
+  that are not a date are left alone). New files get the permissions of your umask.
 - `report.json` is internal: its layout may change between versions, so there is no table
   of its keys.
 - Ctrl+C or SIGTERM stops cleanly (exit 130 / 143), removes temporary files and writes a

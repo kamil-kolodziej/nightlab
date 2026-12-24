@@ -55,6 +55,7 @@ def test_sweep_stale_temp_entries_by_name_only(tmp_path: Path) -> None:
         job.output / ".other",
         job.output / "keep.jpg",
         job.root / "run.log",
+        job.root / "run.log.2026-12-25",
     ]
     for path in keep:
         path.write_bytes(b"k")

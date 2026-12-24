@@ -24,6 +24,7 @@ def test_clean_removes_step_contents_keeps_rest(tmp_path: Path) -> None:
     job, inp, cfg = make_job(tmp_path, ["A.JPG", "B.ARW"], develop="fake_develop")
     do_run(job, cfg)
     (job.root / "run.log").write_text("log")
+    (job.root / "run.log.2026-12-25").write_text("older log")
     assert step_contents(job)
     removed = clean_job(job, reasons=[], assume_yes=False, confirm=None)
     assert removed > 0
@@ -33,6 +34,7 @@ def test_clean_removes_step_contents_keeps_rest(tmp_path: Path) -> None:
     assert (job.root / "pipeline.toml").is_file()
     assert (job.root / "report.json").is_file()
     assert (job.root / "run.log").read_text() == "log"
+    assert (job.root / "run.log.2026-12-25").read_text() == "older log"
     assert sorted(p.name for p in job.output.iterdir() if p.name != ".nightlab") == [
         "A.JPG",
         "B.tif",

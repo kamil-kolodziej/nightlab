@@ -3,6 +3,7 @@
 import logging
 import os
 import time
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -50,28 +51,40 @@ def test_a_log_from_an_earlier_day_is_set_aside_by_the_next_run(tmp_path: Path) 
     assert backup.read_text() == "old entry\n"
 
 
-def test_a_log_of_the_same_day_is_appended_to(tmp_path: Path) -> None:
+def test_a_log_of_the_same_day_is_appended_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    noon = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
+    monkeypatch.setattr(time, "time", lambda: noon)  # the test cannot straddle midnight
     job = make_job(tmp_path)
-    write_log_line(job, "first run")
+    job.log_path.write_text("earlier run\n")
+    os.utime(job.log_path, (noon - 3600, noon - 3600))
     write_log_line(job, "second run")
     text = job.log_path.read_text()
-    assert "first run" in text and "second run" in text
+    assert "earlier run" in text and "second run" in text
     assert backups(job) == []
 
 
-def test_only_thirty_daily_backups_are_kept(tmp_path: Path) -> None:
+def dated_backup(job: Job, days_ago: int) -> Path:
+    path = job.root / f"run.log.{date.today() - timedelta(days=days_ago):%Y-%m-%d}"
+    path.write_text(f"{days_ago} days ago")
+    return path
+
+
+def test_rotated_logs_older_than_thirty_days_are_deleted(tmp_path: Path) -> None:
     job = make_job(tmp_path)
-    for index in range(1, 36):  # 2026-11-01 ... 2026-12-05, oldest first
-        day = f"2026-{11 + (index - 1) // 30:02d}-{(index - 1) % 30 + 1:02d}"
-        (job.root / f"run.log.{day}").write_text(day)
-    job.log_path.write_text("yesterday\n")
-    age_file(job.log_path, 2)
+    too_old = [dated_backup(job, 31), dated_backup(job, 400)]
+    recent = [dated_backup(job, 29), dated_backup(job, 30), dated_backup(job, 1)]
+    other = [job.root / "run.log.bak", job.root / "run.log.2026-13-45", job.root / "run.logs"]
+    for path in other:
+        path.write_text("not a rotated log")
+    job.log_path.write_text("current\n")
     write_log_line(job, "today")
-    kept = backups(job)
-    assert len(kept) == 30
-    names = [path.name for path in kept]
-    assert "run.log.2026-11-01" not in names and "run.log.2026-11-06" not in names
-    assert "run.log.2026-11-07" in names and "run.log.2026-12-05" in names
+    for path in too_old:
+        assert not path.exists(), path
+    for path in [*recent, *other]:
+        assert path.exists(), path
+    assert "current" in job.log_path.read_text()
 
 
 def test_a_fresh_and_a_rotated_log_use_the_umask_permissions(
