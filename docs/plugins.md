@@ -83,6 +83,9 @@ entries) are not part of the plugin API: `ArchiveMember` is internal and is not 
 `nightlab.plugin`. Call external programs with an argument list (never
 through a shell) and a timeout.
 
+The attribute `requires_pillow_features`, which the built-in `avif` tool uses, is internal and
+not part of the plugin API.
+
 `check_unknown_options(options, allowed)` from `nightlab.plugin` returns one error per unknown
 option key, which is what `validate_options` usually needs first. Built-in tools in
 `src/nightlab/tools/` are complete examples.

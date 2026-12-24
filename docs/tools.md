@@ -237,8 +237,8 @@ flaw, CVE-2022-23935; nightlab checks `exiftool -ver` before the run). WebP and 
 output format: they are delivered like JPEGs but never imported from an input folder.
 WebP is limited to 16383 pixels per side; a larger image is reduced to that, with a hint. AVIF
 needs a Pillow build with AVIF support (the usual wheels have it); a Pillow without it is
-refused before the run, with the command that checks it
-(`python -c "from PIL import features; print(features.check('avif'))"`).
+refused before the run; the message gives the command that checks it, run with the Python
+that runs nightlab (`<python> -c "from PIL import features; print(features.check('avif'))"`).
 
 ## Local vision-language model
 
@@ -321,8 +321,10 @@ Each run gives its `llama-server` a random API key through the environment
 answers without it is refused as foreign. For an external `endpoint` set `api_key_env` to the name of
 an environment variable that holds its key. An external `endpoint` is checked only through
 its `/health` (which needs no key): nightlab does not verify the key, the model or the model
-file behind it. A wrong key shows up as `HTTP 401` errors in the `vlm problems` list, after
-which the tools fall back as described above. The answer cache is keyed by the model name in
+file behind it. A wrong key shows up as `HTTP 401` errors in the `vlm problems` list. It does not lead
+to the usual fallback: every failed request is retried, a question whose three attempts all
+fail counts as dead, and after three dead questions in a row the run stops with "the VLM
+server stopped answering (3 questions in a row failed)". The answer cache is keyed by the model name in
 `[vlm] model`, not by what the external server really runs: after changing the model behind
 an endpoint, run `nightlab clean`, otherwise the answers of the old model are reused. The server's log (`OUT/.nightlab/vlm-server.log`, the
 previous one is kept as `.log.1`) and pidfile are created without following symlinks (mode 0600);

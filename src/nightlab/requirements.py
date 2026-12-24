@@ -2,6 +2,7 @@
 
 import importlib.util
 import shutil
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -62,6 +63,8 @@ def _declared(tool: Any, config: PipelineConfig, kind: str, errors: list[str]) -
     `requirements_for(options)`, returning a mapping with the same keys, for needs that
     depend on its options (for example a program that is only used by one setting), and
     `requirements_for_config(config)` for needs that depend on the whole configuration.
+    `requires_pillow_features` (names for `PIL.features.check`) is internal, used by the
+    built-in `avif` tool; it is not part of the plugin API.
     """
     needed = list(getattr(tool, f"requires_{kind}", ()))
     from_config = getattr(tool, "requirements_for_config", None)
@@ -158,7 +161,7 @@ def _package_message(tool_name: str, package: str) -> str:
 def _pillow_feature_message(tool_name: str, feature: str) -> str:
     return (
         f"tool {tool_name!r} needs a Pillow build with {feature.upper()} support, and this "
-        f'Pillow has none; check with: python -c "from PIL import features; '
+        f'Pillow has none; check with: {sys.executable} -c "from PIL import features; '
         f"print(features.check('{feature}'))\" (it must print True)"
     )
 

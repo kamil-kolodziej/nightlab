@@ -3,6 +3,7 @@
 import hashlib
 import os
 import stat
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -201,6 +202,7 @@ def test_avif_without_pillow_support_fails_before_the_run(
     message = result.errors[0]
     assert "'avif'" in message and "AVIF" in message
     assert "features.check('avif')" in message
+    assert f"{sys.executable} -c" in message  # the Python that runs nightlab
 
 
 def test_avif_with_pillow_support_passes_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
