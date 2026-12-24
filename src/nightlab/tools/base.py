@@ -20,8 +20,9 @@ class PhotoError(Exception):
 
 
 class ImportInputError(Exception):
-    """Raise from an import tool when the input files cannot be imported as a whole (for
-    example, two of them would get the same name). The run stops with the message and exit 1."""
+    """Internal to the built-in importers: the input files cannot be imported as a whole (for
+    example, two of them would get the same name). `job.py` converts it to `JobError`, so the
+    run stops with the message and exit 1. Not part of the plugin API."""
 
 
 class CorruptOutputError(PhotoError):
