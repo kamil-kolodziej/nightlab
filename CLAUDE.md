@@ -11,7 +11,8 @@ plugin API: [docs/plugins.md](docs/plugins.md).
 
 - `src/nightlab/`: `cli.py` (entry point `main`), `engine.py` (runs steps 2-9 over a job),
   `batch.py` (tools and judges of one step), `config.py` (pipeline TOML), `job.py` (creation,
-  import of new input files, lock, `clean`), `steps.py`, `kinds.py`, `registry.py`,
+  import of new input files, lock), `clean.py` (`clean`, its confirmation check, sweep of stale
+  temporary entries), `steps.py`, `kinds.py`, `registry.py`,
   `models.py` (pinned model catalogue, downloads), `requirements.py`, `storage.py`,
   `published.py`, `report.py`, `limits.py`; `plugin.py` is the stable public plugin API.
 - `src/nightlab/tools/`: built-in tools, `base.py` (protocols, `ToolContext`, `Verdict`) and
@@ -71,7 +72,7 @@ CI (`.github/workflows/ci.yml`) runs `uv sync --locked`, the checks above, `pyte
   `deliver` strictly; elsewhere a tool that does not accept the arriving kind is skipped at
   run time with a warning.
 - **Files:** write to a temp file and `os.replace`. Temp names must match the sweep patterns
-  in `job.py` (`.tmp-*`, `.report-*`, ...), which remove leftovers by exact name only.
+  in `clean.py` (`.tmp-*`, `.report-*`, ...), which remove leftovers by exact name only.
   Intermediate cleanup deletes only files that still match their `published.json` record,
   never links, originals, `01_import`/`02_cull` or user-placed files. User-facing files are
   created with `umask_mode()`.
