@@ -29,9 +29,9 @@ import numpy as np
 from numpy.typing import NDArray
 
 from nightlab import faces
-from nightlab.tools.adjust import AdjustParams, _to_oklab, adjust_image
+from nightlab.tools.adjust import AdjustParams, adjust_image
 from nightlab.tools.base import ToolContext
-from nightlab.tools.colour import srgb_decode
+from nightlab.tools.colour import srgb_decode, to_oklab
 
 F32 = NDArray[Any]
 
@@ -94,7 +94,7 @@ def measure(image: F32, face: faces.Face) -> Skin | None:
     region = image[window].reshape(-1, 3)
     if region.shape[0] < MIN_PIXELS:
         return None
-    lab = _to_oklab(srgb_decode(region[:, ::-1]))
+    lab = to_oklab(srgb_decode(region[:, ::-1]))
     chroma = np.hypot(lab[:, 1], lab[:, 2])
     hue = np.degrees(np.arctan2(lab[:, 2], lab[:, 1])) % 360.0
     keep = (

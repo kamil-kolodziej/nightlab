@@ -14,7 +14,14 @@ from typing import Any
 import numpy as np
 
 from nightlab.tools.base import ToolContext, check_unknown_options, is_nan
-from nightlab.tools.colour import F32, LUMA_RGB, srgb_decode, srgb_encode
+from nightlab.tools.colour import (
+    F32,
+    LUMA_RGB,
+    from_oklab,
+    srgb_decode,
+    srgb_encode,
+    to_oklab,
+)
 from nightlab.tools.editio import load_edit, save_edit, save_unchanged
 
 #: Allowed range of every control.
@@ -42,28 +49,6 @@ BLACKS_STOPS = 1.0
 VIBRANCE_REFERENCE = 0.3
 STRIP_PIXELS = 1 << 20
 _EPS = 1e-6
-
-# Ottosson's OkLab matrices (linear sRGB <-> LMS <-> Lab)
-_M1 = np.array(
-    [
-        [0.4122214708, 0.5363325363, 0.0514459929],
-        [0.2119034982, 0.6806995451, 0.1073969566],
-        [0.0883024619, 0.2817188376, 0.6299787005],
-    ],
-    dtype=np.float64,
-)
-_M2 = np.array(
-    [
-        [0.2104542553, 0.7936177850, -0.0040720468],
-        [1.9779984951, -2.4285922050, 0.4505937099],
-        [0.0259040371, 0.7827717662, -0.8086757660],
-    ],
-    dtype=np.float64,
-)
-_M1_INV = np.linalg.inv(_M1).astype(np.float32)
-_M2_INV = np.linalg.inv(_M2).astype(np.float32)
-_M1_F = _M1.astype(np.float32)
-_M2_F = _M2.astype(np.float32)
 
 
 @dataclass(frozen=True)
@@ -138,19 +123,9 @@ def _tone(lin: F32, params: AdjustParams) -> F32:
     return np.asarray(lin * gain[..., None], dtype=np.float32)
 
 
-def _to_oklab(lin: F32) -> F32:
-    lms = np.cbrt(lin @ _M1_F.T)
-    return np.asarray(lms @ _M2_F.T, dtype=np.float32)
-
-
-def _from_oklab(lab: F32) -> F32:
-    lms = lab @ _M2_INV.T
-    return np.asarray((lms * lms * lms) @ _M1_INV.T, dtype=np.float32)
-
-
 def _colour(lin: F32, params: AdjustParams) -> F32:
     """Saturation and vibrance: scale the OkLCh chroma, keep lightness and hue."""
-    lab = _to_oklab(lin)
+    lab = to_oklab(lin)
     chroma = np.hypot(lab[..., 1], lab[..., 2])
     factor = np.full_like(chroma, 1.0 + params.saturation)
     if params.vibrance:
@@ -160,7 +135,7 @@ def _colour(lin: F32, params: AdjustParams) -> F32:
     factor = np.maximum(factor, 0.0)
     lab[..., 1] *= factor
     lab[..., 2] *= factor
-    return _from_oklab(lab)
+    return from_oklab(lab)
 
 
 def _fit_gamut(lin: F32) -> F32:
@@ -195,7 +170,7 @@ def adjust_image(image: F32, params: AdjustParams, strip_pixels: int = STRIP_PIX
 
 def oklch_chroma(image: F32) -> float:
     """Mean OkLCh chroma of a BGR sRGB-encoded image (a measure of colourfulness)."""
-    lab = _to_oklab(srgb_decode(image[..., ::-1]))
+    lab = to_oklab(srgb_decode(image[..., ::-1]))
     return float(np.hypot(lab[..., 1], lab[..., 2]).mean())
 
 
