@@ -32,6 +32,12 @@ class Photo:
         return working.is_symlink() and not working.exists()
 
 
+def delivery_key(stem: str) -> str:
+    """The stem as compared with the names in the output folder: without regard to letter
+    case, so `img_1.jpg` there is the delivery of photo `IMG_1`."""
+    return stem.casefold()
+
+
 def scan_folder(folder: Path) -> dict[str, Photo]:
     """Group supported files in `folder` (non-recursive) by stem, sorted by stem."""
     photos: dict[str, Photo] = {}

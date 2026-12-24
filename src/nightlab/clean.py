@@ -19,7 +19,7 @@ from nightlab.job import (
     check_step_folder,
     remove_entry,
 )
-from nightlab.photos import scan_folder
+from nightlab.photos import delivery_key, scan_folder
 from nightlab.registry import Registry
 from nightlab.rejection import REJECTED_DIR
 from nightlab.steps import README_NAME, STEP_FOLDERS
@@ -67,7 +67,7 @@ def _unsaved_edit_reasons(job: Job) -> list[str]:
     """Real files in step folders 02-08 and their `_rejected/` folders whose photo has not
     been delivered: hand-edited files, materialised copies, restored originals. Cleaning
     would delete them, and they may be the only copy of an edit."""
-    delivered = set(scan_folder(job.output))
+    delivered = {delivery_key(stem) for stem in scan_folder(job.output)}
     found: dict[str, int] = {}
     for step, name in STEP_FOLDERS.items():
         if step == "import":
@@ -78,7 +78,11 @@ def _unsaved_edit_reasons(job: Job) -> list[str]:
             for entry in folder.iterdir():
                 if entry.name.startswith(".") or entry.name == README_NAME:
                     continue
-                if entry.is_symlink() or not entry.is_file() or entry.stem in delivered:
+                if (
+                    entry.is_symlink()
+                    or not entry.is_file()
+                    or delivery_key(entry.stem) in delivered
+                ):
                     continue
                 label = f"{name}/{REJECTED_DIR}" if folder.name == REJECTED_DIR else name
                 found[label] = found.get(label, 0) + 1

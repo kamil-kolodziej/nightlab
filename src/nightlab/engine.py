@@ -15,7 +15,7 @@ from nightlab.config import PipelineConfig, StepSpec
 from nightlab.fileops import link_no_overwrite, replace_with_copy, same_content, symlink_to_real
 from nightlab.job import PUBLISHED_FILE, Job
 from nightlab.kinds import KIND_PRIORITY
-from nightlab.photos import Photo, scan_folder
+from nightlab.photos import Photo, delivery_key, scan_folder
 from nightlab.published import PublishedLog
 from nightlab.registry import Registry
 from nightlab.rejection import (
@@ -267,11 +267,11 @@ class _Engine:
         """Photos that are delivered: a file in the output root with the photo's name (the
         stem compared without regard to letter case, as a file system may merge such names)
         counts as its delivery, and is never overwritten."""
-        delivered = {stem.casefold() for stem in self.scans["deliver"]}
+        delivered = {delivery_key(stem) for stem in self.scans["deliver"]}
         stems = {stem for step in FOLDER_STEPS for stem in self.scans[step]}
         stems |= set(self.virtual_positions)
         stems |= {stem for step in FOLDER_STEPS[1:] for stem in self.rejected_scans[step]}
-        return {s for s in stems if s.casefold() in delivered} | self.virtual_done
+        return {s for s in stems if delivery_key(s) in delivered} | self.virtual_done
 
     def _positions(self) -> dict[str, int]:
         """Highest step-folder index (1-8) per photo that is not done."""

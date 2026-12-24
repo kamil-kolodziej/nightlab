@@ -162,6 +162,18 @@ def test_needs_confirmation_ignores_delivered_symlinks_dotfiles_and_readmes(
     assert needs_confirmation(job, load_config(job.config_path), make_registry())
 
 
+def test_needs_confirmation_counts_a_letter_case_variant_in_the_output_as_delivered(
+    tmp_path: Path,
+) -> None:
+    job, _, cfg = make_job(tmp_path, ["IMG_1.JPG"], develop="fake_develop")
+    do_run(job, cfg)
+    (job.output / "IMG_1.JPG").rename(job.output / "img_1.jpg")  # delivered, spelled differently
+    (job.step_dir("retouch") / "IMG_1.JPG").unlink(missing_ok=True)
+    real_edit(job, "retouch", "IMG_1.JPG")  # a real file, not a link into the originals
+    assert (job.step_dir("retouch") / "IMG_1.JPG").is_file()
+    assert needs_confirmation(job, load_config(job.config_path), make_registry()) == []
+
+
 def test_clean_aborts_without_yes_when_a_real_file_would_be_lost(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
