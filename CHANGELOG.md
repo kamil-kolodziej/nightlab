@@ -10,6 +10,9 @@
   no longer drops that key for the whole group. Photos without it rank below the others on that
   key, and the best photo gets a hint such as "eyes_open missing for S2, ranked last on it"
   (replacing "rank_by not used"). A key that no photo has is still ignored.
+- **Rescan warnings in the report:** warnings logged while the run looks for new input files
+  (a new file of a photo already in the job, a missing input folder, ...) are now also in
+  `report.json` `last_run.warnings`; they used to appear only on the console and in the log.
 - **Delivery with a different letter case:** a file in the output folder whose name differs
   from a photo's only in letter case (`img_1.jpg` for `IMG_1`) now counts as that photo's
   delivery, so the photo is not delivered again (and no "already exists ... not overwritten"

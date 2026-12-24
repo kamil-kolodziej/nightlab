@@ -23,7 +23,7 @@ from nightlab.config import (
     resolve_config_path,
     validate,
 )
-from nightlab.engine import run
+from nightlab.engine import collect_warnings, run
 from nightlab.job import (
     Job,
     JobError,
@@ -262,8 +262,12 @@ def _cmd_run(args: argparse.Namespace, handlers: list[logging.Handler]) -> int:
                 sweep_stale(job)
                 _attach_log_file(job, handlers, args.verbose)
                 log.info("run started (output %s, config %s)", output, config_path)
-                imported = _import(job, args, config, registry, exists)
-                report = run(job, config, registry, imported=imported)
+                rescan_warnings: list[str] = []
+                with collect_warnings(rescan_warnings):
+                    imported = _import(job, args, config, registry, exists)
+                report = run(
+                    job, config, registry, imported=imported, earlier_warnings=rescan_warnings
+                )
                 log.info("run finished: %d error(s)", report.error_count)
     except JobError as exc:
         return _fail(str(exc))

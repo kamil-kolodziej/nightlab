@@ -50,15 +50,18 @@ def run(
     dry_run: bool = False,
     initial_positions: dict[str, int] | None = None,
     imported: int | None = None,
+    earlier_warnings: list[str] | None = None,
 ) -> RunReport:
     """Reconcile steps 2-9 of a job. With `dry_run` nothing is written to disk.
 
     `initial_positions` (dry run) seeds virtual photos that sit in the import folder.
     `imported` is the number of photos imported in this run, for the report (None: the
-    import step reads no input folder).
+    import step reads no input folder). `earlier_warnings` are warnings logged before the run
+    (collected with `collect_warnings`); they come first in the report.
     """
     engine = _Engine(job, config, registry, dry_run, initial_positions or {}, imported)
-    collector = _WarningCollector(engine.report)
+    engine.report.warnings.extend(earlier_warnings or ())
+    collector = _WarningCollector(engine.report.warnings)
     logger = logging.getLogger("nightlab")
     logger.addHandler(collector)
     try:
@@ -110,15 +113,27 @@ def _vlm_session(
 
 
 class _WarningCollector(logging.Handler):
-    """Collects WARNING records of the run into `report.warnings`."""
+    """Collects the WARNING records of the `nightlab` loggers into a list."""
 
-    def __init__(self, report: RunReport) -> None:
+    def __init__(self, into: list[str]) -> None:
         super().__init__(level=logging.WARNING)
-        self.report = report
+        self.into = into
 
     def emit(self, record: logging.LogRecord) -> None:
         if record.levelno == logging.WARNING:
-            self.report.warnings.append(record.getMessage())
+            self.into.append(record.getMessage())
+
+
+@contextmanager
+def collect_warnings(into: list[str]) -> Iterator[None]:
+    """Collect the warnings logged inside the block into `into`."""
+    collector = _WarningCollector(into)
+    logger = logging.getLogger("nightlab")
+    logger.addHandler(collector)
+    try:
+        yield
+    finally:
+        logger.removeHandler(collector)
 
 
 @dataclass

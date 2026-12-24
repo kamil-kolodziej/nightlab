@@ -69,6 +69,21 @@ def test_a_file_added_while_the_job_is_created_is_imported_once_and_recorded(
     assert delivered(out) == ["A.JPG", "B.JPG"]
 
 
+def test_warnings_of_the_input_rescan_are_in_the_report(tmp_path: Path) -> None:
+    inp, out = first_run(tmp_path, ["A.JPG"])
+    (inp / "A.ARW").write_bytes(b"raw of a photo already in the job")
+    assert main(["run", "--output", str(out)]) == 0
+    report = json.loads((out / ".nightlab" / "report.json").read_text())
+    warnings = report["last_run"]["warnings"]
+    assert [w for w in warnings if "already in the job" in w] == [
+        "A.ARW: photo A is already in the job; this new file is not imported"
+    ]
+    # nothing new on the next run: the warning does not come back
+    assert main(["run", "--output", str(out)]) == 0
+    report = json.loads((out / ".nightlab" / "report.json").read_text())
+    assert report["last_run"]["warnings"] == []
+
+
 class WholeFolderImport:
     """An import tool of the older interface: no `imports_selected`, no `only`."""
 

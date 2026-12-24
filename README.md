@@ -288,7 +288,7 @@ Details of each tool, the skin guard and the server handling:
 ## Report and hints
 
 Every run rewrites `OUT/.nightlab/report.json`: `last_run` (times, the step table, errors,
-warnings, hints, scores of every evaluated photo, applied parameters, VLM statistics) and
+warnings (including those of the input rescan), hints, scores of every evaluated photo, applied parameters, VLM statistics) and
 `rejected` (the current set of rejected photos, kept in step with the `_rejected/` folders).
 The layout of `report.json` is internal and may change between versions; do not build scripts
 on its keys.
