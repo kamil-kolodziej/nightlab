@@ -204,7 +204,7 @@ def test_missing_program_is_a_requirement_error(
 def test_work_folder_name_is_covered_by_the_stale_sweep(
     env: dict[str, Path], ctx_factory: Any, tmp_path: Path
 ) -> None:
-    from nightlab.job import _STEP_TEMP
+    from nightlab.clean import _STEP_TEMP
 
     run(env, ctx_factory)
     work = Path(Path(f"{env['args']}.cwd").read_text().strip())

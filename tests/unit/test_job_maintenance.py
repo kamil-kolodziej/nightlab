@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from nightlab.clean import sweep_stale
 from nightlab.cli import main
-from nightlab.job import JobError, job_lock, open_job, sweep_stale
+from nightlab.job import JobError, job_lock, open_job
 from nightlab.steps import STEP_FOLDERS
 from tests.unit.test_engine import folder, listing, make_job
 

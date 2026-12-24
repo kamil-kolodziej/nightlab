@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from nightlab import vlm
-from nightlab.job import sweep_stale
+from nightlab.clean import sweep_stale
 from nightlab.vlm import (
     HttpTransport,
     Prompt,

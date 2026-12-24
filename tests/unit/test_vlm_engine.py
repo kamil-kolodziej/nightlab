@@ -7,10 +7,10 @@ from typing import Any
 import pytest
 
 from nightlab import vlm
-from nightlab.clean import clean_job
+from nightlab.clean import clean_job, sweep_stale
 from nightlab.config import load_config, validate
 from nightlab.engine import run
-from nightlab.job import Job, create_job, sweep_stale
+from nightlab.job import Job, create_job
 from nightlab.vlm import VlmStartError
 from tests.fakes import make_registry
 from tests.helpers import make_input, write_config

@@ -1,16 +1,18 @@
-"""Cleaning a job: `nightlab clean` (empty the step folders, drop the VLM cache) and the
-check that asks the user to confirm it."""
+"""Cleaning a job: `nightlab clean` (empty the step folders, drop the VLM cache), the check that
+asks the user to confirm it, and the sweep of leftovers of interrupted runs."""
 
 import contextlib
 import logging
+import os
+import re
 import shutil
 from collections.abc import Callable
+from pathlib import Path
 
 from nightlab.config import PipelineConfig
 from nightlab.engine import run
 from nightlab.job import (
     PUBLISHED_FILE,
-    VLM_PID_FILE,
     Job,
     JobError,
     check_step_folder,
@@ -20,8 +22,11 @@ from nightlab.photos import scan_folder
 from nightlab.registry import Registry
 from nightlab.rejection import REJECTED_DIR
 from nightlab.steps import README_NAME, STEP_FOLDERS
+from nightlab.vlm.server import kill_stale_server
 
 log = logging.getLogger(__name__)
+
+VLM_PID_FILE = "vlm-server.pid"
 
 
 class CleanAborted(JobError):
@@ -124,3 +129,57 @@ def _remove_vlm_cache(job: Job) -> None:
         cache.unlink()
     elif cache.is_dir():
         shutil.rmtree(cache)
+
+
+#: Names of the temporary entries nightlab creates (prefix + the random suffix of
+#: `tempfile.mkstemp`/`mkdtemp` or `secrets.token_hex`). Nothing else is ever swept.
+_TEMP_SUFFIX = r"[a-z0-9_]{8}"
+_STEP_TEMP = re.compile(
+    rf"\.tmp-{_TEMP_SUFFIX}|\.tmp-materialise-{_TEMP_SUFFIX}|\.tmp-reject-[0-9a-f]{{12}}"
+)
+_ROOT_TEMP = re.compile(
+    rf"\.tmp-deliver-{_TEMP_SUFFIX}|\.report-{_TEMP_SUFFIX}|\.published-{_TEMP_SUFFIX}"
+    rf"|\.input-{_TEMP_SUFFIX}"
+)
+_OUTPUT_TEMP = re.compile(rf"\.nightlab\.tmp-{_TEMP_SUFFIX}|\.tmp-deliver-{_TEMP_SUFFIX}")
+
+
+def sweep_stale(job: Job) -> int:
+    """Remove leftovers of interrupted runs, strictly by name pattern, never via symlinks.
+
+    Only the exact temporary names nightlab creates match (see the patterns above):
+    - `.nightlab/`: `.tmp-deliver-*`, `.report-*`, `.published-*`, `.input-*`
+    - each step folder: `.tmp-*`, `.tmp-materialise-*`, `.tmp-reject-*`
+    - output root: `.nightlab.tmp-*`, `.tmp-deliver-*`
+    A user's own files that merely start with such a prefix are left alone.
+    """
+    removed = _sweep(job.root, _ROOT_TEMP)
+    if kill_stale_server(job.root / VLM_PID_FILE):
+        log.warning("stopped a llama-server left behind by an earlier run")
+    cache = job.vlm_cache_path
+    if cache.is_dir() and not cache.is_symlink():
+        removed += _sweep(cache, _STEP_TEMP)
+    for name in STEP_FOLDERS.values():
+        folder = job.root / name
+        if folder.is_dir() and not folder.is_symlink():
+            removed += _sweep(folder, _STEP_TEMP)
+    removed += _sweep(job.output, _OUTPUT_TEMP)
+    if removed:
+        log.info("removed %d stale temporary entr(ies)", removed)
+    return removed
+
+
+def _sweep(folder: Path, pattern: re.Pattern[str]) -> int:
+    removed = 0
+    with os.scandir(folder) as it:
+        entries = list(it)
+    for entry in entries:
+        if not pattern.fullmatch(entry.name):
+            continue
+        path = Path(entry.path)
+        if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+            path.unlink(missing_ok=True)
+        else:
+            shutil.rmtree(path, ignore_errors=True)
+        removed += 1
+    return removed
