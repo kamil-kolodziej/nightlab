@@ -10,7 +10,7 @@ import pytest
 
 from nightlab import cli
 from nightlab.job import Job
-from nightlab.tools.base import umask_mode
+from nightlab.fileops import umask_mode
 
 DAY = 24 * 60 * 60
 
