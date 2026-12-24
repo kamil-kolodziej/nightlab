@@ -17,7 +17,7 @@ from nightlab.tools.base import (
     check_unknown_options,
 )
 from nightlab.tools.judge_blur import sharpness_score
-from nightlab.tools.ranking import rank_tuple, usable_rank_keys
+from nightlab.tools.ranking import present_rank_keys, rank_tuple
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +36,8 @@ class _Entry:
 class DuplicatesJudge:
     """Groups frames whose perceptual hash is within `hash_distance` of the group's first
     frame (sorted by name), keeps the best of each group and rejects those of the others that
-    are also within `hash_distance` of the best one."""
+    are also within `hash_distance` of the best one; the rest are grouped again among
+    themselves."""
 
     name = "duplicates"
     steps = frozenset({"cull"})
@@ -62,27 +63,16 @@ class DuplicatesJudge:
         rank_by = tuple(ctx.options.get("rank_by", DEFAULT_RANK_BY))
         entries = sorted((self._describe(photo) for photo in photos), key=lambda e: e.photo.stem)
 
-        groups: list[list[_Entry]] = []
-        for entry in entries:
-            for members in groups:
-                anchor = members[0].phash
-                if (
-                    anchor is not None
-                    and entry.phash is not None
-                    and int(anchor - entry.phash) <= max_distance
-                ):
-                    members.append(entry)
-                    break
-            else:
-                groups.append([entry])
-
         verdicts: dict[str, Verdict] = {}
+        pending = _cluster(entries, max_distance)
         group_id = 0
-        for members in groups:
-            if len(members) > 1 and self._judge_group(
-                members, rank_by, max_distance, group_id + 1, verdicts
-            ):
-                group_id += 1
+        while pending:
+            members = pending.pop(0)
+            if len(members) == 1:
+                continue
+            group_id += 1
+            leftover = self._judge_group(members, rank_by, max_distance, group_id, verdicts)
+            pending.extend(_cluster(leftover, max_distance))
         for entry in entries:
             verdicts.setdefault(entry.photo.stem, Verdict(keep=True, hints=tuple(entry.hints)))
         return verdicts
@@ -105,38 +95,37 @@ class DuplicatesJudge:
         max_distance: int,
         group_id: int,
         verdicts: dict[str, Verdict],
-    ) -> bool:
-        """Judge one group of frames that are all within `max_distance` of its first frame.
-        Only frames within `max_distance` of the best frame are rejected as its twins; the
-        others stay unjudged (kept). Returns whether any twin was found."""
-        keys, hint = usable_rank_keys(
+    ) -> list[_Entry]:
+        """Judge one group (all within `max_distance` of its first frame): keep the best frame
+        and reject its twins, the frames within `max_distance` of it. Returns the other frames
+        (close to the first frame, not to the best one) to be grouped again."""
+        keys, _ = present_rank_keys(
             "duplicates", rank_by, {m.photo.stem: m.scores for m in members}
         )
-        computed = not keys
-        if computed:
-            keys = ["sharpness"]
+        sharpness: dict[str, float] = {}
+        if not keys:
             for member in members:
                 try:
-                    member.scores["sharpness"] = sharpness_score(load_preview(member.photo))
+                    sharpness[member.photo.stem] = sharpness_score(load_preview(member.photo))
                 except PhotoError:
-                    member.scores["sharpness"] = 0.0
-        ranked = sorted(members, key=lambda m: (rank_tuple(m.scores, keys), m.photo.stem))
+                    sharpness[member.photo.stem] = 0.0
+        ranked = sorted(
+            members,
+            key=lambda m: (
+                (-sharpness[m.photo.stem],) if sharpness else rank_tuple(m.scores, keys),
+                m.photo.stem,
+            ),
+        )
         best = ranked[0]
-        best_hash = best.phash
-        twins = [
-            m
-            for m in ranked[1:]
-            if best_hash is not None
-            and m.phash is not None
-            and int(best_hash - m.phash) <= max_distance
-        ]
-        if not twins:
-            return False
+        twins = [m for m in ranked[1:] if _close(best, m, max_distance)]
+        _, hint = present_rank_keys(
+            "duplicates", rank_by, {m.photo.stem: m.scores for m in [best, *twins]}
+        )
         scores = {"duplicate_group": float(group_id), "duplicate_size": float(len(twins) + 1)}
         for member in [best, *twins]:
             own = dict(scores)
-            if computed:
-                own["sharpness"] = member.scores["sharpness"]
+            if sharpness:
+                own["sharpness"] = sharpness[member.photo.stem]
             if member is best:
                 hints = [*member.hints, hint] if hint else member.hints
                 verdicts[member.photo.stem] = Verdict(True, scores=own, hints=hints)
@@ -144,4 +133,24 @@ class DuplicatesJudge:
                 verdicts[member.photo.stem] = Verdict(
                     False, f"duplicate of {best.photo.stem}", scores=own, hints=member.hints
                 )
-        return True
+        return [m for m in ranked[1:] if all(m is not twin for twin in twins)]
+
+
+def _close(first: _Entry, second: _Entry, max_distance: int) -> bool:
+    """Are both hashes known and at most `max_distance` apart?"""
+    if first.phash is None or second.phash is None:
+        return False
+    return int(first.phash - second.phash) <= max_distance
+
+
+def _cluster(entries: Sequence[_Entry], max_distance: int) -> list[list[_Entry]]:
+    """Group frames (in name order) that are close to the first frame of their group."""
+    groups: list[list[_Entry]] = []
+    for entry in sorted(entries, key=lambda e: e.photo.stem):
+        for members in groups:
+            if _close(members[0], entry, max_distance):
+                members.append(entry)
+                break
+        else:
+            groups.append([entry])
+    return groups

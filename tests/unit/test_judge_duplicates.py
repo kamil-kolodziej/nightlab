@@ -177,3 +177,30 @@ def test_members_farther_apart_than_hash_distance_are_not_rejected_against_each_
     assert not verdicts["A1"].keep and verdicts["A1"].reason == "duplicate of B1"
     assert verdicts["C1"].keep  # a twin of A1, but not of B1, the frame it would be rejected for
     assert verdicts["B1"].scores["duplicate_size"] == 2  # B1 and A1 only
+
+
+def test_frames_left_over_from_a_group_are_grouped_among_themselves(tmp_path: Path) -> None:
+    # Like the star layout, but C1 and D1 are identical: far from the best frame B1, they are
+    # twins of each other, so one of them is rejected.
+    base = scene(7)
+    near_b, near_c = base.copy(), base.copy()
+    near_b[:150, :200] = 255 - near_b[:150, :200]
+    near_c[:150, 600:] = 255 - near_c[:150, 600:]
+    paths = [
+        save(tmp_path / "A1.jpg", base),
+        save(tmp_path / "B1.jpg", near_b),
+        save(tmp_path / "C1.jpg", near_c),
+        save(tmp_path / "D1.jpg", near_c),
+    ]
+    scores = {
+        "A1": {"sharpness": 1.0},
+        "B1": {"sharpness": 9.0},
+        "C1": {"sharpness": 5.0},
+        "D1": {"sharpness": 4.0},
+    }
+    verdicts = run(photos(paths, scores), hash_distance=6)
+    assert verdicts["A1"].reason == "duplicate of B1" and verdicts["B1"].keep
+    assert verdicts["C1"].keep
+    assert verdicts["D1"].reason == "duplicate of C1"
+    assert verdicts["B1"].scores["duplicate_group"] != verdicts["C1"].scores["duplicate_group"]
+    assert verdicts["C1"].scores["duplicate_size"] == 2

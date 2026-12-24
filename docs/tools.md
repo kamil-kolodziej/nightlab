@@ -65,9 +65,10 @@ Frames whose perceptual hash is within `hash_distance` (default 4) of the first 
 group (names in alphabetical order), whatever their capture times, form a group. The best
 frame by `rank_by` (default `["eyes_open", "sharpness"]`, like `series`) stays; the others
 are rejected as `duplicate of <best photo>`, but only those that are themselves within
-`hash_distance` of the best frame: a frame that is close to the first frame but farther from
-the best one is kept (and gets no group scores). It reports `duplicate_group` and
-`duplicate_size` (the best frame and the frames rejected for it).
+`hash_distance` of the best frame. A frame that is close to the first frame but farther from
+the best one is grouped again with the other such frames (by the same rule) and may be
+rejected for the best of that group. It reports `duplicate_group` and `duplicate_size` (the
+best frame and the frames rejected for it).
 A frame that lacks a `rank_by` key that others of its group have ranks below all of them on
 that key; the best frame of the group then gets one hint naming the key and those frames.
 A key that no frame has is ignored.

@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 
 
-def usable_rank_keys(
+def present_rank_keys(
     tool: str, rank_by: Sequence[str], scores: Mapping[str, Mapping[str, float]]
 ) -> tuple[list[str], str | None]:
     """The `rank_by` keys that at least one photo (stem -> scores) has, and a short hint
