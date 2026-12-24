@@ -234,15 +234,6 @@ def check_unknown_options(options: dict[str, Any], allowed: Collection[str]) -> 
     ]
 
 
-def umask_mode() -> int:
-    """File mode for newly created user-facing files: 0o666 minus the process umask."""
-    import os
-
-    mask = os.umask(0)
-    os.umask(mask)
-    return 0o666 & ~mask
-
-
 def is_nan(value: object) -> bool:
     """Is `value` a float NaN? (`math.isnan` raises OverflowError for huge integers.)"""
     return isinstance(value, float) and math.isnan(value)

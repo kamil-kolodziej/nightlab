@@ -7,7 +7,12 @@ import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 
-from nightlab.tools.base import umask_mode
+
+def umask_mode() -> int:
+    """File mode for newly created user-facing files: 0o666 minus the process umask."""
+    mask = os.umask(0)
+    os.umask(mask)
+    return 0o666 & ~mask
 
 
 def symlink_to_real(working: Path, dest: Path) -> None:

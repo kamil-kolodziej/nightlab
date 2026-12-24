@@ -20,7 +20,7 @@ from pathlib import Path, PurePosixPath
 from typing import IO, Any, Protocol
 from urllib.parse import urlsplit
 
-from nightlab.tools.base import umask_mode
+from nightlab.fileops import umask_mode
 
 log = logging.getLogger(__name__)
 

@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from nightlab.fileops import umask_mode
 from nightlab.models import require_model
-from nightlab.tools.base import umask_mode
 from nightlab.vlm.errors import (
     VlmError,
     VlmStartError,

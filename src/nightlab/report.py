@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from nightlab.tools.base import umask_mode
+from nightlab.fileops import umask_mode
 from nightlab.vlm.records import VlmReport
 
 REPORT_VERSION = 2
