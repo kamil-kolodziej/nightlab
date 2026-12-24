@@ -106,6 +106,8 @@ def _tiff_header(path: Path) -> tuple[int, int, int]:
                     endian + ("Q" if big else "I"), entry[4 : 4 + (8 if big else 4)]
                 )
                 value_at = 12 if big else 8
+                if tag == 338 and items > 1 and items * size > inline:
+                    continue  # a list stored elsewhere: the field is an offset; treat as straight
                 if tag in (256, 257, 277, 338):
                     (found[tag],) = struct.unpack(endian + fmt, entry[value_at : value_at + size])
                     continue
@@ -200,6 +202,7 @@ def _composite_on_white(bgra: Image3, premultiplied: bool) -> Image3:
         out *= alpha
         out += top
     np.rint(out, out=out)
+    np.clip(out, 0, top, out=out)  # invalid premultiplied data (colour above alpha)
     return out.astype(bgra.dtype)
 
 

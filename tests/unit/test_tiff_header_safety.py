@@ -167,12 +167,12 @@ def test_eight_bit_rgba_tiff_from_pillow_is_composited_on_white_once(tmp_path: P
     assert np.abs(image[0, 0].astype(int) - [191, 159, 255]).max() <= 1
 
 
-def _with_extra_samples(data: bytes, value: int) -> bytes:
+def _with_extra_samples(data: bytes, value: int, items: int = 1) -> bytes:
     """Add an ExtraSamples tag (338) to the first IFD of a little-endian TIFF without one."""
     (ifd,) = struct.unpack_from("<I", data, 4)
     (count,) = struct.unpack_from("<H", data, ifd)
     entries = [data[ifd + 2 + 12 * i : ifd + 14 + 12 * i] for i in range(count)]
-    entries.append(struct.pack("<HHIHH", 338, 3, 1, value, 0))
+    entries.append(struct.pack("<HHII", 338, 3, items, value))
     entries.sort(key=lambda entry: struct.unpack_from("<H", entry)[0])
     out = bytearray(data)
     if len(out) % 2:
@@ -219,6 +219,33 @@ def test_sixteen_bit_rgba_tiff_alpha_kind_decides_the_compositing(
     path = tmp_path / "A.tif"
     path.write_bytes(data)
     assert np.abs(read_image(path)[0, 0].astype(int) - expected).max() <= 2
+
+
+def test_invalid_associated_alpha_does_not_wrap_around(tmp_path: Path) -> None:
+    import cv2
+
+    bgra = np.zeros((4, 4, 4), np.uint16)
+    bgra[..., :3] = 65535  # colour at maximum with alpha 0: impossible for premultiplied data
+    ok, buf = cv2.imencode(".tif", bgra)
+    assert ok
+    path = tmp_path / "A.tif"
+    path.write_bytes(_with_extra_samples(buf.tobytes(), 1))
+    assert (read_image(path) == 65535).all()
+
+
+def test_an_extra_samples_list_outside_the_tag_is_treated_as_straight_alpha(
+    tmp_path: Path,
+) -> None:
+    entries = [(256, LONG, 100), (257, LONG, 50), (277, SHORT, 4)]
+    data = bytearray(tiff(entries))
+    # tag 338 with three values stored elsewhere: the field holds an offset whose low bytes
+    # read as 1, which must not be taken for "associated alpha"
+    ifd_end = 8 + 2 + 12 * len(entries)
+    data[8:10] = struct.pack("<H", len(entries) + 1)
+    data[ifd_end:ifd_end] = struct.pack("<HHII", 338, SHORT, 3, 0x10001)
+    path = tmp_path / "A.tif"
+    path.write_bytes(bytes(data))
+    assert imageio._tiff_header(path) == (100, 50, 0)
 
 
 def test_the_decoder_pixel_cap_is_set_before_opencv_is_imported() -> None:
