@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Kind check through a manual cull:** a `"manual"` cull no longer hides a file kind that
+  `export` or `deliver` cannot take, so a configuration such as `cull = "manual"`,
+  `develop = "none"`, `export = "jpeg"` is now refused before the run, as it is without the
+  manual cull. A manual step later in the pipeline still allows any kind.
+
 ## 0.6.0 (2026-12-26)
 
 - **Lens correction in the report:** `lens_correction` in the `basic` develop report is now

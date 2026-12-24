@@ -101,18 +101,20 @@ created it is copied to `OUT/.nightlab/pipeline.toml` and used by later runs. A 
 gate), a tool name, or a list of tools run in order.
 
 - **`none`** does no work and does no conversion: the photo's working file is passed on to the
-  next step unchanged. It follows that `develop = "none"` is refused before the run when an export tool
-  follows and no manual step comes before it, even for JPEG-only input: the kind check below
-  assumes a RAW photo, which `export` could not take.
+  next step unchanged. It follows that `develop = "none"` is refused before the run when an
+  export tool follows, even for JPEG-only input and even after a manual `cull`, unless a
+  later manual step comes before the export: the kind check below assumes a RAW photo, which
+  `export` could not take.
 - **A list** runs its tools in order, each on the output of the previous one (judges pass the
   file on and only add scores).
 - **Configuration errors** stop `nightlab run` before anything changes (exit code 1), for
   example: an empty list, `"none"` or `"manual"` inside a list, `import` as a list or
   `"none"`, `deliver` as `"none"` or `"manual"`, and a file kind that `export` or `deliver`
-  cannot take. That kind is checked for a RAW photo, unless a manual step comes before it (see
-  the `develop` example above). Elsewhere a mismatch is found only at run time: a processing
-  tool that does not accept the kind of the photo's file is skipped with a warning, and a
-  judge that does not accept it keeps the photo with a warning.
+  cannot take. That kind is checked for a RAW photo; a manual `cull` does not change it,
+  while a later manual step may (the file you save there can be of another kind).
+  Elsewhere a mismatch is found only at run time: a processing tool that does not accept the
+  kind of the photo's file is skipped with a warning, and a judge that does not accept it
+  keeps the photo with a warning.
 
 If that copy is missing from an existing job (deleted by hand, a broken sync), `nightlab run`
 refuses the job (also with `--dry-run`) with an error and exit code 1 and changes nothing,

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from nightlab.registry import Registry
-from nightlab.steps import STEPS
+from nightlab.steps import SELECTION_STEPS, STEPS
 from nightlab.storage import StorageSettings, parse_storage_table
 from nightlab.tools.base import is_import_tool, is_judge
 from nightlab.vlm.settings import VlmSettings, parse_vlm_table
@@ -285,15 +285,17 @@ def _is_unknown(key: str, messages: list[str]) -> bool:
 def _check_kind_chain(config: PipelineConfig, registry: Registry) -> list[str]:
     """Simulate the kind of a RAW photo through steps 2-9.
 
-    A manual gate makes the kind unknown (None): the user may place any kind there, so
-    the strict check for `export`/`deliver` is skipped until a tool produces a known kind.
+    A manual `cull` only selects photos, so the kind goes through it unchanged. A manual gate
+    at a later step makes the kind unknown (None): the user may save any kind there, so the
+    strict check for `export`/`deliver` is skipped until a tool produces a known kind.
     """
     errors: list[str] = []
     kind: str | None = "raw"
     for step in STEPS[1:]:
         spec = config.steps[step]
         if spec.kind == "manual":
-            kind = None
+            if step not in SELECTION_STEPS:
+                kind = None
             continue
         for name in spec.tools:
             tool = registry.get(step, name)

@@ -140,6 +140,38 @@ def test_kind_chain_manual_makes_kind_unknown() -> None:
     )
 
 
+def test_a_manual_cull_does_not_hide_a_kind_mismatch() -> None:
+    # a manual cull only selects photos, so the simulated kind goes through it
+    msg = errors_of(
+        cfg(
+            {
+                "import": "link",
+                "deliver": "copy",
+                "cull": "manual",
+                "develop": "none",
+                "export": "jpeg",
+            }
+        )
+    )
+    assert "export" in msg
+    assert "raw" in msg
+
+
+def test_a_manual_cull_with_a_compatible_chain_is_accepted() -> None:
+    validate(
+        cfg(
+            {
+                "import": "link",
+                "deliver": "copy",
+                "cull": "manual",
+                "develop": "basic",
+                "export": "jpeg",
+            }
+        ),
+        stub_registry(),
+    )
+
+
 def test_kind_chain_known_again_after_producing_tool() -> None:
     # develop=manual (unknown) -> clahe keeps it unknown; plain none steps stay strict
     validate(
