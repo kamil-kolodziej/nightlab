@@ -89,3 +89,5 @@ class AvifExport(_WebExport):
     format = "AVIF"
     extension = "avif"
     default_quality = 75
+    #: checked before the run (`requirements.py`), so a Pillow without AVIF fails early
+    requires_pillow_features = ("avif",)

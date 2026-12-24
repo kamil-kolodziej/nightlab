@@ -13,6 +13,7 @@ from nightlab.config import PipelineConfig, parse_config
 from nightlab.models import ModelSpec, model_path
 from nightlab.registry import Registry
 from nightlab.requirements import check_requirements
+from nightlab.tools.export_web import AvifExport
 from tests.fakes import _Base
 
 PAYLOAD = b"model-bytes"
@@ -185,3 +186,30 @@ def test_missing_model_listed_once_for_several_tools() -> None:
     config = config_with(["needs_model", "needs_model"])
     result = check_requirements(config, REGISTRY, CATALOGUE)
     assert len(result.missing_models) == 1
+
+
+def avif_config() -> PipelineConfig:
+    return parse_config({"steps": {"import": "link", "export": "avif", "deliver": "copy"}})
+
+
+def test_avif_without_pillow_support_fails_before_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("PIL.features.check", lambda name: False)
+    result = check_requirements(avif_config(), Registry([AvifExport]), CATALOGUE)
+    assert len(result.errors) == 1
+    message = result.errors[0]
+    assert "'avif'" in message and "AVIF" in message
+    assert "features.check('avif')" in message
+
+
+def test_avif_with_pillow_support_passes_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[str] = []
+
+    def supported(name: str) -> bool:
+        asked.append(name)
+        return True
+
+    monkeypatch.setattr("PIL.features.check", supported)
+    result = check_requirements(avif_config(), Registry([AvifExport]), CATALOGUE)
+    assert result.errors == [] and asked == ["avif"]

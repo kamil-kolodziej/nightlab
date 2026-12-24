@@ -236,7 +236,9 @@ removes embedded previews; it needs `exiftool` on the `PATH`, version 12.38 or n
 flaw, CVE-2022-23935; nightlab checks `exiftool -ver` before the run). WebP and AVIF files are an
 output format: they are delivered like JPEGs but never imported from an input folder.
 WebP is limited to 16383 pixels per side; a larger image is reduced to that, with a hint. AVIF
-needs a Pillow build with AVIF support (the usual wheels have it).
+needs a Pillow build with AVIF support (the usual wheels have it); a Pillow without it is
+refused before the run, with the command that checks it
+(`python -c "from PIL import features; print(features.check('avif'))"`).
 
 ## Local vision-language model
 

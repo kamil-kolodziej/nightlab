@@ -1,10 +1,12 @@
-"""Checks of the Python packages, programs and models that tools declare."""
+"""Checks of the Python packages, Pillow features, programs and models that tools declare."""
 
 import importlib.util
 import shutil
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
+
+from PIL import features
 
 from nightlab.config import PipelineConfig
 from nightlab.models import ModelSpec, is_cached, is_offline
@@ -38,6 +40,9 @@ def check_requirements(
         for package in _declared(tool, config, "packages", result.errors):
             if not _package_available(package):
                 result.errors.append(_package_message(tool.name, package))
+        for feature in _declared(tool, config, "pillow_features", result.errors):
+            if not features.check(feature):
+                result.errors.append(_pillow_feature_message(tool.name, feature))
         for program in _declared(tool, config, "programs", result.errors):
             if shutil.which(program) is None:
                 result.errors.append(
@@ -147,6 +152,14 @@ def _package_message(tool_name: str, package: str) -> str:
     return (
         f"tool {tool_name!r} needs the Python package {package!r} (extra {extra!r}); install it "
         f'with: uv sync --extra {extra}   or: pip install "nightlab[{extra}]"'
+    )
+
+
+def _pillow_feature_message(tool_name: str, feature: str) -> str:
+    return (
+        f"tool {tool_name!r} needs a Pillow build with {feature.upper()} support, and this "
+        f'Pillow has none; check with: python -c "from PIL import features; '
+        f"print(features.check('{feature}'))\" (it must print True)"
     )
 
 
