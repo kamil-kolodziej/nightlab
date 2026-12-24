@@ -1,4 +1,8 @@
-"""Pure colour maths shared by the tools: Rec.709 luma, sRGB transfer curve, saturation."""
+"""Pure colour maths shared by the tools: Rec.709 luma, sRGB transfer curve, saturation, OkLab.
+
+Channel order: the image helpers `luminance` and `saturate` take BGR (OpenCV order);
+`to_oklab`, `from_oklab` and `LUMA_RGB` work on RGB.
+"""
 
 from typing import Any
 
@@ -8,6 +12,7 @@ from numpy.typing import NDArray
 F32 = NDArray[Any]
 
 __all__ = [
+    "F32",
     "LUMA_BGR",
     "LUMA_RGB",
     "from_oklab",
@@ -43,7 +48,8 @@ def srgb_decode(encoded: F32) -> F32:
 
 
 def saturate(bgr: F32, factor: float) -> F32:
-    """Scale chroma around luminance by `factor`."""
+    """Simple luminance mix: scale each channel's distance from luminance by `factor`, clipped
+    to [0, 1]. The OkLCh chroma scaling used by the edits is in `adjust`."""
     y = luminance(bgr)[..., None]
     return np.clip(y + np.float32(factor) * (bgr - y), 0.0, 1.0).astype(np.float32, copy=False)
 
