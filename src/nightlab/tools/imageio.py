@@ -214,6 +214,7 @@ def write_tiff16(path: Path, bgr16: U16, icc: bytes | None = None) -> None:
     """Write a 16-bit BGR array as a (by default Deflate-compressed) TIFF, optionally
     embedding an ICC profile. The file is read back once; one that does not decode raises
     `CorruptOutputError`."""
+    check_pixels(bgr16.shape[1], bgr16.shape[0], path.name)  # so the read-back cannot trip on it
     code = _TIFF_CODES[_tiff_compression]
     params = [cv2.IMWRITE_TIFF_COMPRESSION, code]
     if code != 1:
@@ -225,8 +226,11 @@ def write_tiff16(path: Path, bgr16: U16, icc: bytes | None = None) -> None:
     if icc:
         data = _embed_icc(data, icc)
     path.write_bytes(data)
+    del buf, data  # the read-back decodes the whole image again: do not hold the encoded copy
     try:
         read_image(path)
+    except MemoryError:
+        raise  # not a damaged file: no retry
     except Exception as exc:
         raise CorruptOutputError(f"{path.name}: the TIFF just written does not read back") from exc
 

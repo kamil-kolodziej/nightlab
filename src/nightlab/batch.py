@@ -177,7 +177,10 @@ class BatchRunner:
         except CorruptOutputError as first:
             log.warning("%s: %s; running tool %r again", stem, first, planned.name)
             for leftover in out_dir.iterdir():  # a fresh start: nothing of the first attempt
-                leftover.unlink()
+                if leftover.is_dir() and not leftover.is_symlink():
+                    shutil.rmtree(leftover)
+                else:
+                    leftover.unlink()
             try:
                 ctx, result = self._call_tool(step, planned, stem, kind, current, out_dir)
             except CorruptOutputError as second:
@@ -433,7 +436,18 @@ class BatchRunner:
         """Run a tool or judge call; fail if it changed any of the files it was given (a
         tool must never write to its input, e.g. through a symlink to an original)."""
         before = snapshot(files)
-        outcome = call()
+        try:
+            outcome = call()
+        except CorruptOutputError:
+            BatchRunner._check_unchanged(
+                name, files, before
+            )  # a retry must not hide a modified input
+            raise
+        BatchRunner._check_unchanged(name, files, before)
+        return outcome
+
+    @staticmethod
+    def _check_unchanged(name: str, files: Sequence[Path], before: Mapping[str, Any]) -> None:
         after = snapshot(files)
         # .get: a deleted symlink resolves to itself, so its key can differ from before
         gone = sorted(
@@ -443,7 +457,6 @@ class BatchRunner:
             raise PhotoError(f"source file disappeared during processing: {', '.join(gone)}")
         if any(state and state != before.get(key) for key, state in after.items()):
             raise PhotoError(f"tool {name!r} modified its input (tools must write new files)")
-        return outcome
 
     # ------------------------------------------------------- context and report
     def _context(self, tool_name: str, stem: str, kind: str, step: str) -> ToolContext:

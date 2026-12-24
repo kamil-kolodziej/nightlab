@@ -11,7 +11,7 @@ from nightlab.engine import run
 from nightlab.job import Job, create_job
 from nightlab.registry import Registry
 from nightlab.report import RunReport
-from nightlab.tools.base import CorruptOutputError, ToolContext
+from nightlab.tools.base import CorruptOutputError, PhotoError, ToolContext
 from nightlab.tools.imageio import read_image, write_tiff16
 from tests.fakes import make_registry
 from tests.helpers import make_input, write_config
@@ -60,19 +60,31 @@ class WritesTiff:
     produces = None
     allowed_options: frozenset[str] = frozenset()
     contexts: ClassVar[list[ToolContext]] = []
+    #: what the tool does besides writing: "" (nothing), "tamper" (appends to its input in
+    #: its first call), "hint" (adds a hint), "subdir" (leaves a folder in `out_dir`)
+    extra: ClassVar[str] = ""
 
     def validate_options(self, options: dict[str, Any]) -> list[str]:
         return []
 
     def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
         self.contexts.append(ctx)
+        if self.extra == "tamper" and len(self.contexts) == 1:
+            with input_path.open("ab") as handle:
+                handle.write(b"tampered")
+        if self.extra == "hint":
+            ctx.add_hint("tried")
+        if self.extra == "subdir":
+            (out_dir / "junk").mkdir()
+            (out_dir / "junk" / "x").write_bytes(b"x")
         out = out_dir / f"{input_path.stem}.tif"
         write_tiff16(out, IMAGE)
         return out
 
 
-def run_job(tmp_path: Path) -> tuple[Job, RunReport]:
+def run_job(tmp_path: Path, extra: str = "") -> tuple[Job, RunReport]:
     WritesTiff.contexts = []
+    WritesTiff.extra = extra
     inp = make_input(tmp_path / "in", ["A.JPG"])
     cfg = write_config(tmp_path / "cfg.toml", local="writes_tiff")
     config = load_config(cfg)
@@ -100,3 +112,41 @@ def test_a_second_corrupt_write_fails_the_photo(tmp_path: Path, damaged_writes: 
     assert "output TIFF unreadable after retry" in report.problems[0].message
     assert len(WritesTiff.contexts) == 2
     assert delivered(job) == []
+
+
+def test_a_first_attempt_that_modified_its_input_still_fails_the_photo(
+    tmp_path: Path, damaged_writes: list[int]
+) -> None:
+    damaged_writes[0] = 1
+    job, report = run_job(tmp_path, "tamper")
+    assert [(p.step, p.photo) for p in report.problems] == [("local", "A")]
+    assert "modified its input" in report.problems[0].message
+    assert len(WritesTiff.contexts) == 1
+    assert delivered(job) == []
+
+
+def test_the_hints_of_the_failed_attempt_are_not_reported(
+    tmp_path: Path, damaged_writes: list[int]
+) -> None:
+    damaged_writes[0] = 1
+    _, report = run_job(tmp_path, "hint")
+    assert report.ok
+    assert [h.text for h in report.hints] == ["tried"]
+
+
+def test_a_folder_left_by_the_failed_attempt_does_not_stop_the_retry(
+    tmp_path: Path, damaged_writes: list[int]
+) -> None:
+    damaged_writes[0] = 1
+    job, report = run_job(tmp_path, "subdir")
+    assert report.ok
+    assert delivered(job) == ["A.tif"]
+
+
+def test_an_image_over_the_pixel_limit_is_not_reported_as_a_corrupt_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("nightlab.tools.imageio.MAX_PIXELS", 10)
+    with pytest.raises(PhotoError, match="too large") as caught:
+        write_tiff16(tmp_path / "a.tif", IMAGE)
+    assert not isinstance(caught.value, CorruptOutputError)
