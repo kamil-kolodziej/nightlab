@@ -170,9 +170,7 @@ class SkinGuard:
             size = (round(width / factor), round(height / factor))
             small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
         found: list[tuple[faces.Face, Skin]] = []
-        for face in faces.usable(
-            faces.detect(small)[:MAX_FACES], small.shape, faces.SKIN_AND_LIGHT
-        ):
+        for face in faces.usable(faces.detect(small)[:MAX_FACES], small.shape, faces.EDITED_FACES):
             colour = measure(small, face)
             if colour is not None:
                 found.append((face, colour))

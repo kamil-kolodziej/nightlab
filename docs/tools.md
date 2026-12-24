@@ -30,7 +30,7 @@ thumbnail, half-size RAW decode. Options:
 - `threshold = <number>` overrides the strictness;
 - `use_faces = "auto" | "yes" | "no"` (default `"auto"`): when a face is found, a photo is
   also kept if the largest face is sharp (`face_sharpness`, the Laplacian variance of the
-  face reduced to 256 px; faces narrower than 48 px of the preview are ignored). `"auto"`
+  face reduced to 256 px; faces whose shorter box side is under 48 px of the preview are ignored). `"auto"`
   does this only if the `yunet` model is already downloaded, `"yes"` requires it (and
   downloads it before the run), `"no"` never looks for faces.
   The report gets a `faces` score (the number of faces found) whenever detection ran; in
@@ -51,7 +51,7 @@ Moderate clipping (highlights above 5 %, shadows above 15 %) only adds a hint su
 ### `eyes`
 
 Detects faces (YuNet), reads the eye blink scores of up to `max_faces` faces (default 5;
-faces narrower than 40 px are skipped) with the MediaPipe face landmark and blendshape models
+faces whose shorter box side is under 40 px are skipped) with the MediaPipe face landmark and blendshape models
 (converted to ONNX, run by onnxruntime; the `mediapipe` package is not used) and reports
 `eyes_open` = 1 minus the larger blink score of the largest face. Only the largest face
 decides: the photo is rejected if both its eyes are closed (blink at least `blink_threshold`,

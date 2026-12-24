@@ -18,6 +18,8 @@ THRESHOLDS = {"low": 50.0, "medium": 80.0, "high": 120.0}
 #: Thresholds for the sharpness of the largest face (same strictness names).
 FACE_THRESHOLDS = {"low": 25.0, "medium": 40.0, "high": 60.0}
 FACE_CROP_SIDE = 256
+#: Faces whose box is shorter than this (pixels of the preview) are too small to judge.
+MIN_FACE = faces.FaceFilter(min_side=48)
 USE_FACES = ("auto", "yes", "no")
 
 
@@ -47,7 +49,7 @@ def face_sharpness_score(preview: NDArray[Any], face: faces.Face) -> float | Non
     left, top = max(0, int(face.x)), max(0, int(face.y))
     right, bottom = min(width, int(face.x + face.w)), min(height, int(face.y + face.h))
     visible = replace(face, x=left, y=top, w=right - left, h=bottom - top)  # the part in frame
-    if not faces.SHARPNESS.accepts(visible, preview.shape):
+    if not MIN_FACE.accepts(visible, preview.shape):
         return None
     crop = preview[top:bottom, left:right]
     gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) if crop.ndim == 3 else crop

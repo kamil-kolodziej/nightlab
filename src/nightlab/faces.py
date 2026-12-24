@@ -73,10 +73,8 @@ class FaceFilter:
         return face.w >= self.min_fraction * shape[1] and min(face.w, face.h) >= self.min_side
 
 
-#: Presets: the skin-colour guard and `face_light` judge the same faces.
-SKIN_AND_LIGHT = FaceFilter(min_fraction=0.03)
-SHARPNESS = FaceFilter(min_side=48)
-EYES = FaceFilter(min_side=40)
+#: The size rule shared by the skin-colour guard and `face_light` (the two use the same rule).
+EDITED_FACES = FaceFilter(min_fraction=0.03)
 
 
 def usable(found: list[Face], shape: tuple[int, ...], rule: FaceFilter) -> list[Face]:

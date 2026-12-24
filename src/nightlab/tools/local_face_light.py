@@ -139,7 +139,7 @@ class FaceLight:
         min_gap = float(ctx.options.get("min_gap", DEFAULT_MIN_GAP))
         edit = load_edit(input_path)
         height, width = edit.image.shape[:2]
-        found = faces.usable(faces.detect(edit.image), edit.image.shape, faces.SKIN_AND_LIGHT)
+        found = faces.usable(faces.detect(edit.image), edit.image.shape, faces.EDITED_FACES)
         found = found[:MAX_FACES]
         if not found:
             return save_unchanged(input_path, out_dir)
