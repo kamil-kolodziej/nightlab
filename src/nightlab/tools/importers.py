@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from nightlab.photos import supported_files
-from nightlab.tools.base import ToolContext, check_unknown_options
+from nightlab.tools.base import ImportInputError, ToolContext, check_unknown_options
 from nightlab.tools.exif import read_metadata
 
 log = logging.getLogger(__name__)
@@ -74,9 +74,7 @@ class _ImportBase:
 
     @staticmethod
     def _target_names(files: list[Path], rename: str) -> dict[Path, str]:
-        """File name in the job for each source file; raises `JobError` on a clash."""
-        from nightlab.job import JobError  # local import: job depends on the tool registry
-
+        """File name in the job for each source file; raises `ImportInputError` on a clash."""
         names = {source: source.name for source in files}
         if rename == "date":
             by_stem: dict[str, list[Path]] = {}
@@ -91,7 +89,7 @@ class _ImportBase:
                     names[source] = f"{prefix}-{source.name}"
         clashes = sorted(name for name, n in Counter(names.values()).items() if n > 1)
         if clashes:
-            raise JobError(
+            raise ImportInputError(
                 "several input files would get the same name after renaming: " + ", ".join(clashes)
             )
         # photos whose names differ only in case are one name on NTFS, exFAT or macOS disks
@@ -105,7 +103,7 @@ class _ImportBase:
             if len(spellings[Path(names[source]).stem.casefold()]) > 1
         )
         if case_clashes:
-            raise JobError(
+            raise ImportInputError(
                 "input photos whose names differ only in letter case: "
                 + ", ".join(case_clashes)
                 + " (on a case-insensitive disk such as NTFS or exFAT they would overwrite each"

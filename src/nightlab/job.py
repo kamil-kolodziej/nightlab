@@ -18,7 +18,7 @@ from nightlab.input_record import InputRecord, InputRecordError, load_record, sa
 from nightlab.photos import scan_folder, supported_files
 from nightlab.registry import Registry
 from nightlab.steps import STEP_FOLDERS
-from nightlab.tools.base import ToolContext
+from nightlab.tools.base import ImportInputError, ToolContext
 
 log = logging.getLogger(__name__)
 
@@ -128,6 +128,8 @@ def create_job(
                     created = tool.run_import(input_dir, import_dir, ctx, only=record.files)
                 else:
                     created = tool.run_import(input_dir, import_dir, ctx)
+            except ImportInputError as exc:
+                raise JobError(str(exc)) from exc
             except OSError as exc:
                 if storage.is_out_of_space(exc):
                     raise storage.DiskSpaceError(
@@ -308,6 +310,8 @@ def _import_files(
             raise storage.DiskSpaceError(
                 f"not enough disk space while copying the input: {exc}"
             ) from exc
+        if isinstance(exc, ImportInputError):
+            raise JobError(str(exc)) from exc
         raise
     log.info("imported %d new file(s) with %r", len(created), import_name)
     return list(created)
