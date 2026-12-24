@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`series` and `duplicates` ranking:** a `rank_by` score that only some photos of a group have
+  no longer drops that key for the whole group. Photos without it rank below the others on that
+  key, and the best photo gets a hint such as "eyes_open missing for S2, ranked last on it"
+  (replacing "rank_by not used"). A key that no photo has is still ignored.
 - **Kind check through a manual cull:** a `"manual"` cull no longer hides a file kind that
   `export` or `deliver` cannot take, so a configuration such as `cull = "manual"`,
   `develop = "none"`, `export = "jpeg"` is now refused before the run, as it is without the

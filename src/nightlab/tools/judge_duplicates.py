@@ -17,7 +17,7 @@ from nightlab.tools.base import (
     check_unknown_options,
 )
 from nightlab.tools.judge_blur import sharpness_score
-from nightlab.tools.ranking import usable_rank_keys
+from nightlab.tools.ranking import rank_tuple, usable_rank_keys
 
 log = logging.getLogger(__name__)
 
@@ -111,7 +111,7 @@ class DuplicatesJudge:
                     member.scores["sharpness"] = sharpness_score(load_preview(member.photo))
                 except PhotoError:
                     member.scores["sharpness"] = 0.0
-        ranked = sorted(members, key=lambda m: (tuple(-m.scores[k] for k in keys), m.photo.stem))
+        ranked = sorted(members, key=lambda m: (rank_tuple(m.scores, keys), m.photo.stem))
         best = ranked[0].photo.stem
         for position, member in enumerate(ranked):
             scores = {"duplicate_group": float(group_id), "duplicate_size": float(len(members))}

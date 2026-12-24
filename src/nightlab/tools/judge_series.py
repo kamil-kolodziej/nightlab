@@ -26,7 +26,7 @@ from nightlab.tools.exif import (
 )
 from nightlab.tools.external import version_problem
 from nightlab.tools.judge_blur import sharpness_score
-from nightlab.tools.ranking import usable_rank_keys
+from nightlab.tools.ranking import rank_tuple, usable_rank_keys
 
 log = logging.getLogger(__name__)
 
@@ -182,7 +182,7 @@ class SeriesJudge:
                 member.scores["sharpness"] = _own_sharpness(member.photo)
         ranked = sorted(
             members,
-            key=lambda m: (tuple(-m.scores[k] for k in keys), m.time or 0.0, m.photo.stem),
+            key=lambda m: (rank_tuple(m.scores, keys), m.time or 0.0, m.photo.stem),
         )
         best = ranked[0].photo.stem
         for position, member in enumerate(ranked):

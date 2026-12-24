@@ -130,6 +130,16 @@ def test_a_failing_model_falls_back_to_score_ranking_and_says_so(tmp_path: Path)
     assert report.fallbacks("cull") == 1
 
 
+def test_the_fallback_ranks_a_photo_without_a_score_last(tmp_path: Path) -> None:
+    photos = burst(tmp_path, 3)
+    for item, value in zip(photos[1:], (9.0, 5.0), strict=True):  # S1 has no sharpness
+        object.__setattr__(item, "scores", {"sharpness": value})
+    object.__setattr__(photos[0], "scores", {})
+    verdicts, _, _ = run(photos, ["x", "y", "z"], {"rank_by": ["sharpness"]})
+    assert kept(verdicts) == ["S2"]
+    assert verdicts["S1"].reason == "series: alternative to S2"
+
+
 def test_the_tournament_falls_back_for_the_whole_series_when_a_round_fails(tmp_path: Path) -> None:
     photos = burst(tmp_path, 6)
     for item in photos:

@@ -202,7 +202,7 @@ def test_rank_by_is_lexicographic(tmp_path: Path) -> None:
     assert kept(run(photos, {"rank_by": ["sharpness", "eyes_open"]})) == ["S0"]
 
 
-def test_keys_missing_for_some_photos_are_ignored(tmp_path: Path) -> None:
+def test_photos_missing_a_key_rank_last_on_it(tmp_path: Path) -> None:
     photos = [
         shot(
             write(tmp_path / "S0.jpg", scene("A"), sub="00"), {"eyes_open": 1.0, "sharpness": 100.0}
@@ -210,10 +210,12 @@ def test_keys_missing_for_some_photos_are_ignored(tmp_path: Path) -> None:
         shot(write(tmp_path / "S1.jpg", scene("A"), sub="20"), {"sharpness": 300.0}),
         shot(write(tmp_path / "S2.jpg", scene("A"), sub="40"), {"sharpness": 200.0}),
     ]
-    assert kept(run(photos)) == ["S1"]  # eyes_open is not available for everyone
+    # S1 and S2 have no eyes_open: they rank below S0 on it, whatever their sharpness
+    assert kept(run(photos)) == ["S0"]
+    assert kept(run(photos, {"rank_by": ["sharpness"]})) == ["S1"]
 
 
-def test_dropped_rank_key_is_reported(tmp_path: Path) -> None:
+def test_a_partly_missing_rank_key_is_reported(tmp_path: Path) -> None:
     photos = [
         shot(
             write(tmp_path / "S0.jpg", scene("A"), sub="00"), {"eyes_open": 1.0, "sharpness": 100.0}
@@ -224,9 +226,8 @@ def test_dropped_rank_key_is_reported(tmp_path: Path) -> None:
     verdicts = run(photos)
     hints = [hint for verdict in verdicts.values() for hint in verdict.hints]
     assert len(hints) == 1
-    assert "eyes_open" in hints[0] and "S1" in hints[0] and "S2" in hints[0]
-    assert "S0" not in hints[0]
-    assert verdicts["S1"].keep and verdicts["S1"].hints == tuple(hints)  # on the best photo
+    assert hints[0] == "series: eyes_open missing for S1, S2, ranked last on it"
+    assert verdicts["S0"].keep and verdicts["S0"].hints == tuple(hints)  # on the best photo
 
 
 def test_no_hint_when_every_photo_of_the_moment_is_kept(tmp_path: Path) -> None:

@@ -113,7 +113,7 @@ def test_option_validation() -> None:
     assert check({"rank_by": []}) and check({"rank_by": [3]}) and check({"x": 1})
 
 
-def test_dropped_rank_key_is_reported(tmp_path: Path) -> None:
+def test_a_partly_missing_rank_key_is_reported(tmp_path: Path) -> None:
     base = scene(4)
     paths = [
         save(tmp_path / "D1.jpg", base),
@@ -126,12 +126,10 @@ def test_dropped_rank_key_is_reported(tmp_path: Path) -> None:
         "D3": {"sharpness": 20.0},
     }
     verdicts = run(photos(paths, scores))
-    assert verdicts["D2"].keep  # ranked by sharpness alone
+    assert verdicts["D1"].keep  # D2 and D3 have no eyes_open: they rank below D1 on it
     hints = [hint for verdict in verdicts.values() for hint in verdict.hints]
-    assert len(hints) == 1
-    assert "eyes_open" in hints[0] and "D2" in hints[0] and "D3" in hints[0]
-    assert "D1" not in hints[0]
-    assert verdicts["D2"].hints == tuple(hints)  # the hint sits on the best (kept) photo
+    assert hints == ["duplicates: eyes_open missing for D2, D3, ranked last on it"]
+    assert verdicts["D1"].hints == tuple(hints)  # the hint sits on the best (kept) photo
 
 
 def test_the_hint_lists_three_names_and_counts_the_rest(tmp_path: Path) -> None:
@@ -144,7 +142,7 @@ def test_the_hint_lists_three_names_and_counts_the_rest(tmp_path: Path) -> None:
     }
     verdicts = run(photos(paths, scores))
     hints = [hint for verdict in verdicts.values() for hint in verdict.hints]
-    assert hints == ["duplicates: rank_by not used: eyes_open (missing for G1, G2, G3 and 1 more)"]
+    assert hints == ["duplicates: eyes_open missing for G1, G2, G3 and 1 more, ranked last on it"]
 
 
 def test_no_hint_when_every_rank_key_is_available(tmp_path: Path) -> None:

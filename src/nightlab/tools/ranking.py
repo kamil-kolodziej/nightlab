@@ -6,16 +6,19 @@ from collections.abc import Mapping, Sequence
 def usable_rank_keys(
     tool: str, rank_by: Sequence[str], scores: Mapping[str, Mapping[str, float]]
 ) -> tuple[list[str], str | None]:
-    """The `rank_by` keys that every photo (stem -> scores) has, and a short hint
-    naming the keys dropped because only some photos lack them, with those photos. A key that
-    no photo has (no earlier tool scores it) is dropped without a hint."""
-    keys = [key for key in rank_by if all(key in own for own in scores.values())]
+    """The `rank_by` keys that at least one photo (stem -> scores) has, and a short hint
+    naming the photos that lack one of them (they rank last on it). A key that no photo has
+    (no earlier tool scores it) is dropped without a hint."""
+    keys = [key for key in rank_by if any(key in own for own in scores.values())]
     parts = []
-    for key in rank_by:
-        if key not in keys and any(key in own for own in scores.values()):
-            names = sorted(stem for stem, own in scores.items() if key not in own)
+    for key in keys:
+        names = sorted(stem for stem, own in scores.items() if key not in own)
+        if names:
             shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
-            parts.append(f"{key} (missing for {shown})")
-    if not parts:
-        return keys, None
-    return keys, f"{tool}: rank_by not used: {'; '.join(parts)}"
+            parts.append(f"{key} missing for {shown}, ranked last on it")
+    return keys, (f"{tool}: {'; '.join(parts)}" if parts else None)
+
+
+def rank_tuple(own: Mapping[str, float], keys: Sequence[str]) -> tuple[float, ...]:
+    """Sort key of one photo: best first on every key, a missing score after all others."""
+    return tuple(-own[key] if key in own else float("inf") for key in keys)
