@@ -14,7 +14,7 @@ plugin API: [docs/plugins.md](docs/plugins.md).
   import of new input files, lock), `clean.py` (`clean`, its confirmation check, sweep of stale
   temporary entries), `steps.py`, `kinds.py`, `registry.py`,
   `models.py` (pinned model catalogue, downloads), `requirements.py`, `storage.py`,
-  `published.py`, `report.py`, `limits.py`; `plugin.py` is the stable public plugin API.
+  `published.py`, `report.py`, `limits.py`; `plugin.py` is the public plugin API.
 - `src/nightlab/tools/`: built-in tools, `base.py` (protocols, `ToolContext`, `Verdict`) and
   shared helpers (`imageio.py`, `external.py`, ...).
 - `src/nightlab/vlm/`: local vision-language model client, server, cache, `prompt_files/`.

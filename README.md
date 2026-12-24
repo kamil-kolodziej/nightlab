@@ -289,6 +289,8 @@ Details of each tool, the skin guard and the server handling:
 Every run rewrites `OUT/.nightlab/report.json`: `last_run` (times, the step table, errors,
 warnings, hints, scores of every evaluated photo, applied parameters, VLM statistics) and
 `rejected` (the current set of rejected photos, kept in step with the `_rejected/` folders).
+The layout of `report.json` is internal and may change between versions; do not build scripts
+on its keys.
 `--dry-run` runs no tools and writes nothing; steps with judges show `?` as rejected.
 
 Tools attach short hints to photos, for example `ISO 6400: strong denoise applied`.

@@ -23,6 +23,10 @@
   is dropped (the transparent areas used to turn black).
 - **Invalid ICC tag in a TIFF:** an ICC tag whose bytes are not an ICC profile (no `acsp`
   signature) is now ignored like other corrupt profiles, instead of being copied to the output.
+- **Documentation:** the plugin API is no longer called "stable" (it has no version number);
+  archive (`.dtmodel`) models are not part of it. `report.json` is documented as internal.
+  New notes on an external `[vlm] endpoint` (only `/health` is checked; changing the model
+  behind it needs `nightlab clean`) and on trimming the server log (best effort).
 
 ## 0.6.0 (2026-12-26)
 

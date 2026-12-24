@@ -12,7 +12,7 @@ Tools are classes registered under the entry point group `nightlab.tools`:
 from pathlib import Path
 from nightlab.plugin import (
     ToolContext,
-)  # the stable plugin API (also: Tool, ImportTool, PhotoError)
+)  # the plugin API (also: Tool, ImportTool, PhotoError)
 
 
 class MyTool:
@@ -78,12 +78,17 @@ earlier tools of the step. A tool (or judge) may declare `requires_packages`,
 catalogue); needs that depend on the options can be returned by an optional
 `requirements_for(options)` method as a mapping with the keys `packages`, `programs` and
 `models`, each a list or tuple of names. Plugins can add models by exposing a `ModelSpec` (or a list of them) under the
-entry point group `nightlab.models`. Call external programs with an argument list (never
+entry point group `nightlab.models`. Archive models (`.dtmodel`, described by `ArchiveMember`
+entries) are not part of the plugin API: `ArchiveMember` is internal and is not exported from
+`nightlab.plugin`. Call external programs with an argument list (never
 through a shell) and a timeout.
 
 `check_unknown_options(options, allowed)` from `nightlab.plugin` returns one error per unknown
 option key, which is what `validate_options` usually needs first. Built-in tools in
 `src/nightlab/tools/` are complete examples.
+
+The plugin API has no version number and may change between releases; the CHANGELOG lists
+such changes.
 
 ## Runtime contract
 

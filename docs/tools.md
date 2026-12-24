@@ -317,7 +317,12 @@ be started or reached stops the run with a clear message.
 Each run gives its `llama-server` a random API key through the environment
 (`LLAMA_API_KEY`, never the command line) and sends it with every request; a server on the port that
 answers without it is refused as foreign. For an external `endpoint` set `api_key_env` to the name of
-an environment variable that holds its key. The server's log (`OUT/.nightlab/vlm-server.log`, the
+an environment variable that holds its key. An external `endpoint` is checked only through
+its `/health` (which needs no key): nightlab does not verify the key, the model or the model
+file behind it. A wrong key shows up as `HTTP 401` errors in the `vlm problems` list, after
+which the tools fall back as described above. The answer cache is keyed by the model name in
+`[vlm] model`, not by what the external server really runs: after changing the model behind
+an endpoint, run `nightlab clean`, otherwise the answers of the old model are reused. The server's log (`OUT/.nightlab/vlm-server.log`, the
 previous one is kept as `.log.1`) and pidfile are created without following symlinks (mode 0600);
 cache entries, notes and the pidfile are read without following symlinks and without blocking on
 special files, and at most 1 MiB. A stale server found through the pidfile is only signalled if its
@@ -327,7 +332,8 @@ nightlab's own. Model notes shown to later prompts are reduced to one line of pl
 
 nightlab checks before every request that the server process is alive; a
 dead server, or a server that does not answer three questions in a row, stops the run with the
-tail of the server's log (`OUT/.nightlab/vlm-server.log`, trimmed to a few MB). A request that
+tail of the server's log (`OUT/.nightlab/vlm-server.log`; trimming it to a few MB is best
+effort and happens only when nightlab checks the server, before a request). A request that
 times out restarts the server, so a generation that never ends cannot block it. A server that
 nightlab started must report the expected model before it is used. The server also dies with
 nightlab if nightlab is killed (`SIGKILL`, out-of-memory): on Linux the kernel is asked to

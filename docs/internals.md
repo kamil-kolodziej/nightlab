@@ -42,6 +42,8 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
 
 - One run or clean at a time per job (`.nightlab/run.lock`); a second process exits with
   an error.
+- `report.json` is internal: its layout may change between versions, so there is no table
+  of its keys.
 - Ctrl+C or SIGTERM stops cleanly (exit 130 / 143), removes temporary files and writes a
   partial `report.json` with `"interrupted": true` (the list of rejected photos is kept).
   Leftovers of killed runs are swept at the start of the next run.
