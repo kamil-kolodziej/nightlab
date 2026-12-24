@@ -193,3 +193,11 @@ def test_a_corrupt_icc_tag_is_ignored(tmp_path: Path, field: int, value: int) ->
         tracemalloc.stop()
     assert profile is None
     assert peak < 1_000_000  # nothing near the claimed length is allocated
+
+
+def test_an_icc_tag_without_the_acsp_signature_is_ignored(tmp_path: Path) -> None:
+    path = tmp_path / "A.tif"
+    write_tiff16(path, np.zeros((8, 8, 3), np.uint16), b"ICC" + bytes(200))
+    assert imageio.read_icc_profile(path) is None
+    write_tiff16(path, np.zeros((8, 8, 3), np.uint16), srgb_profile_bytes())
+    assert imageio.read_icc_profile(path) == srgb_profile_bytes()

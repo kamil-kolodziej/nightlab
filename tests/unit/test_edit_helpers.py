@@ -10,6 +10,7 @@ from nightlab.tools.colour import srgb_decode, srgb_encode
 from nightlab.tools.editio import load_edit, save_edit, save_unchanged
 from nightlab.tools.guided import guided_filter
 from nightlab.tools.imageio import read_image, write_jpeg, write_tiff16
+from tests.conftest import srgb_profile_bytes
 
 
 def test_srgb_decode_inverts_encode() -> None:
@@ -39,11 +40,11 @@ def test_guided_filter_keeps_flat_masks_flat() -> None:
 
 def test_load_edit_reads_depth_and_profile(tmp_path: Path) -> None:
     path = tmp_path / "a.tif"
-    write_tiff16(path, (np.full((8, 10, 3), 40000, dtype=np.uint16)), b"ICC")
+    write_tiff16(path, (np.full((8, 10, 3), 40000, dtype=np.uint16)), srgb_profile_bytes())
     edit = load_edit(path)
     assert edit.image.dtype == np.float32 and edit.image.shape == (8, 10, 3)
     assert edit.image[0, 0, 0] == pytest.approx(40000 / 65535, abs=1e-4)
-    assert edit.dtype == np.uint16 and edit.icc == b"ICC"
+    assert edit.dtype == np.uint16 and edit.icc == srgb_profile_bytes()
 
 
 def test_save_edit_keeps_kind_and_depth(tmp_path: Path) -> None:

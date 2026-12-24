@@ -13,6 +13,8 @@
   unreadable after retry`.
 - **TIFF with transparency:** an RGBA TIFF is now composited on white when its alpha channel
   is dropped (the transparent areas used to turn black).
+- **Invalid ICC tag in a TIFF:** an ICC tag whose bytes are not an ICC profile (no `acsp`
+  signature) is now ignored like other corrupt profiles, instead of being copied to the output.
 
 ## 0.6.0 (2026-12-26)
 

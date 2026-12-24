@@ -299,7 +299,8 @@ def _read_tiff_icc(path: Path) -> bytes | None:
                 if offset + length > fh.seek(0, io.SEEK_END):
                     return None  # a corrupt tag: no huge read and no stray bytes as a profile
                 fh.seek(offset)
-                return fh.read(length)
+                profile = fh.read(length)
+                return profile if profile[36:40] == b"acsp" else None  # not an ICC profile
     return None
 
 
