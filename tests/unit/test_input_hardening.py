@@ -195,7 +195,7 @@ def test_the_linear_path_has_the_same_sanity_check() -> None:
 
 # --------------------------------------------------------------- 11: clean and the cache dir
 def test_clean_removes_pidfile_and_logs_without_following_links(tmp_path: Path) -> None:
-    from nightlab.job import clean_job
+    from nightlab.clean import clean_job
     from tests.unit.test_engine import make_job
 
     job, _, _ = make_job(tmp_path, ["A.JPG"])

@@ -3,15 +3,10 @@ from pathlib import Path
 
 import pytest
 
+from nightlab.clean import CleanAborted, clean_job, needs_confirmation
 from nightlab.config import load_config
 from nightlab.engine import run
-from nightlab.job import (
-    CleanAborted,
-    Job,
-    JobError,
-    clean_job,
-    needs_confirmation,
-)
+from nightlab.job import Job, JobError
 from nightlab.steps import STEP_FOLDERS
 from tests.fakes import make_registry
 from tests.unit.test_engine import do_run, make_job

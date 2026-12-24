@@ -6,9 +6,10 @@ from pathlib import Path
 
 import pytest
 
+from nightlab.clean import clean_job
 from nightlab.config import load_config, validate
 from nightlab.engine import run
-from nightlab.job import Job, clean_job, create_job, sweep_stale
+from nightlab.job import Job, create_job, sweep_stale
 from nightlab.tools.base import JudgeInput, ToolContext, Verdict
 from tests.fakes import (
     EDIT_STEPS,

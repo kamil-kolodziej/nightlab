@@ -11,6 +11,7 @@ from types import FrameType
 from typing import Any
 
 from nightlab import __version__
+from nightlab.clean import clean_job, needs_confirmation
 from nightlab.config import (
     ConfigError,
     PipelineConfig,
@@ -23,12 +24,10 @@ from nightlab.job import (
     Job,
     JobError,
     check_import_input,
-    clean_job,
     create_job,
     import_new_photos,
     job_exists,
     job_lock,
-    needs_confirmation,
     open_job,
     sweep_stale,
 )
