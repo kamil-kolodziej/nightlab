@@ -1,5 +1,6 @@
-"""Cleaning a job: `nightlab clean` (empty the step folders, drop the VLM cache), the check that
-asks the user to confirm it, and the sweep of leftovers of interrupted runs."""
+"""Removing things from a job: `nightlab clean` (empty the step folders, drop the VLM cache)
+with the check that asks the user to confirm it, and the sweep of leftovers of interrupted
+runs, which `run` does before every run."""
 
 import contextlib
 import logging
