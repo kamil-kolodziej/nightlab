@@ -230,7 +230,8 @@ Each gate folder contains `_NIGHTLAB_README.txt` with the number of waiting phot
 A photo is identified by its file name stem: `DSC00034.ARW` and `DSC00034.JPG` are one photo,
 names that differ only in letter case (`IMG_1`, `img_1`) are refused when the job is created
 and when a later run finds such a name among the new input files, and the RAW is preferred
-over a TIFF or JPEG. A photo with a file in the output folder is done; otherwise it continues
+over a TIFF or JPEG. A photo with a file in the output folder is done (a file whose name differs only in letter
+case, `img_1.jpg` for `IMG_1`, counts, and nothing is overwritten); otherwise it continues
 after the highest step folder that holds it.
 
 ## Local vision-language model

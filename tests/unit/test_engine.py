@@ -260,6 +260,26 @@ def test_deliver_never_overwrites(tmp_path: Path) -> None:
     assert report.stats("deliver").new == 1
 
 
+def test_output_file_differing_only_in_letter_case_counts_as_the_delivery(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "img_1.jpg").write_bytes(b"precious")
+    inp = make_input(tmp_path / "in", ["IMG_1.JPG", "Y.JPG"])
+    cfg = write_config(tmp_path / "cfg.toml")
+    config = load_config(cfg)
+    job = create_job(out, inp, cfg, config, make_registry())
+    for _ in range(2):
+        with caplog.at_level(logging.WARNING):
+            report = do_run(job, cfg)
+        assert report.ok and not report.warnings
+        assert "not overwritten" not in caplog.text
+        assert delivered(job) == ["Y.JPG", "img_1.jpg"]
+        assert (out / "img_1.jpg").read_bytes() == b"precious"
+    assert listing(folder(job, "cull")) == ["Y.JPG"]  # IMG_1 never entered the steps
+
+
 def test_deliver_collision_is_not_an_overwrite(tmp_path: Path) -> None:
     """If a file appears in the output root mid-run, it is never replaced."""
     extra = f'[options.saboteur]\ndrop_into = "{tmp_path / "out"}"\n'

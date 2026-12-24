@@ -248,9 +248,19 @@ class _Engine:
         return ",".join(spec.tools) if spec.kind == "tools" else spec.kind
 
     # --------------------------------------------------------------- positions
+    def _done_stems(self) -> set[str]:
+        """Photos that are delivered: a file in the output root with the photo's name (the
+        stem compared without regard to letter case, as a file system may merge such names)
+        counts as its delivery, and is never overwritten."""
+        delivered = {stem.casefold() for stem in self.scans["deliver"]}
+        stems = {stem for step in FOLDER_STEPS for stem in self.scans[step]}
+        stems |= set(self.virtual_positions)
+        stems |= {stem for step in FOLDER_STEPS[1:] for stem in self.rejected_scans[step]}
+        return {s for s in stems if s.casefold() in delivered} | self.virtual_done
+
     def _positions(self) -> dict[str, int]:
         """Highest step-folder index (1-8) per photo that is not done."""
-        done = set(self.scans["deliver"]) | self.virtual_done
+        done = self._done_stems()
         positions: dict[str, int] = {}
         for index, step in enumerate(FOLDER_STEPS, start=1):
             for stem in self.scans[step]:
@@ -266,7 +276,7 @@ class _Engine:
         none is in folder k or later (its position is below k). Restoring a photo means
         putting a file into folder k, which raises its position.
         """
-        done = set(self.scans["deliver"]) | self.virtual_done
+        done = self._done_stems()
         result: dict[str, int] = {}
         for index, step in enumerate(FOLDER_STEPS, start=1):
             if step == "import":
