@@ -25,6 +25,8 @@ from nightlab.vlm.prompts import Prompt
 from nightlab.vlm.records import VlmProblem, VlmReport, now_iso
 from nightlab.vlm.schema import RANGE, STRUCTURE, validate_detailed
 from nightlab.vlm.server import (
+    VLM_LOG_FILE,
+    VLM_PID_FILE,
     LlamaServer,
     Server,
     Transport,
@@ -129,9 +131,9 @@ class VlmRuntime:
         if self._state_dir is None:
             return
         if hasattr(server, "log_path") and server.log_path is None:
-            server.log_path = self._state_dir / "vlm-server.log"
+            server.log_path = self._state_dir / VLM_LOG_FILE
         if hasattr(server, "pid_path") and server.pid_path is None:
-            server.pid_path = self._state_dir / "vlm-server.pid"
+            server.pid_path = self._state_dir / VLM_PID_FILE
 
     def _check_server(self) -> None:
         """Before a request: a server process that has died is a problem of the whole run."""

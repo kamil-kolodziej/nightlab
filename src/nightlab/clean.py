@@ -23,11 +23,9 @@ from nightlab.photos import delivery_key, scan_folder
 from nightlab.registry import Registry
 from nightlab.rejection import REJECTED_DIR
 from nightlab.steps import README_NAME, STEP_FOLDERS
-from nightlab.vlm.server import kill_stale_server
+from nightlab.vlm.server import VLM_LOG_FILE, VLM_PID_FILE, kill_stale_server
 
 log = logging.getLogger(__name__)
-
-VLM_PID_FILE = "vlm-server.pid"
 
 
 class CleanAborted(JobError):
@@ -120,7 +118,7 @@ def clean_job(
             remove_entry(entry, folder)
             removed += 1
     _remove_vlm_cache(job)
-    for name in (VLM_PID_FILE, "vlm-server.log", "vlm-server.log.1", PUBLISHED_FILE):
+    for name in (VLM_PID_FILE, VLM_LOG_FILE, f"{VLM_LOG_FILE}.1", PUBLISHED_FILE):
         with contextlib.suppress(OSError):
             (job.root / name).unlink(missing_ok=True)  # a symlink is removed, not followed
     log.info("clean: removed %d entr(ies)", removed)

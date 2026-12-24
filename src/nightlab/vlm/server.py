@@ -26,6 +26,9 @@ from nightlab.vlm.settings import VlmSettings
 log = logging.getLogger(__name__)
 
 PROGRAM = "llama-server"
+#: Names of the server's pid file and log in the job's `.nightlab` folder (`clean` removes them).
+VLM_PID_FILE = "vlm-server.pid"
+VLM_LOG_FILE = "vlm-server.log"
 LOOPBACK = "127.0.0.1"
 #: How long the model may take to load before the start is given up.
 DEFAULT_START_TIMEOUT = 600.0
