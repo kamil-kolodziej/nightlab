@@ -8,6 +8,9 @@
   manual cull. A manual step later in the pipeline still allows any kind.
 - **`vlm_series` reasons:** a rejected shot of the main scene now carries the model's reason
   from the question it lost, not the reason the best shot won its last question with.
+- **TIFF read-back:** every 16-bit TIFF the built-in tools write is read back once; if it does
+  not decode, the tool runs once more, and a second failure fails the photo with `output TIFF
+  unreadable after retry`.
 
 ## 0.6.0 (2026-12-26)
 

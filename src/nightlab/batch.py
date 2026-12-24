@@ -26,6 +26,7 @@ from nightlab.rejection import publish_rejected
 from nightlab.report import HintEntry, RejectedEntry, RunReport, StepStats
 from nightlab.steps import SELECTION_STEPS
 from nightlab.tools.base import (
+    CorruptOutputError,
     JudgeInput,
     PhotoError,
     ToolContext,
@@ -170,13 +171,17 @@ class BatchRunner:
             )
             out_dir.rmdir()
             return current
-        ctx = self._context(planned.name, stem, kind, step)
         self.guard_space(current)
-        result: Path = self._guarded(
-            planned.name,
-            [current, *self.source_files(stem)],
-            lambda: planned.tool.run(current, out_dir, ctx),
-        )
+        try:
+            ctx, result = self._call_tool(step, planned, stem, kind, current, out_dir)
+        except CorruptOutputError as first:
+            log.warning("%s: %s; running tool %r again", stem, first, planned.name)
+            for leftover in out_dir.iterdir():  # a fresh start: nothing of the first attempt
+                leftover.unlink()
+            try:
+                ctx, result = self._call_tool(step, planned, stem, kind, current, out_dir)
+            except CorruptOutputError as second:
+                raise PhotoError(f"output TIFF unreadable after retry: {second}") from second
         if not result.is_file() or result.resolve().parent != out_dir.resolve():
             raise PhotoError(
                 f"tool {planned.name!r} must return a regular file inside its out_dir "
@@ -186,6 +191,24 @@ class BatchRunner:
             raise PhotoError(f"tool {planned.name!r} produced unsupported file {result.name!r}")
         self._collect(step, planned.name, stem, ctx, scores)
         return result
+
+    def _call_tool(
+        self,
+        step: str,
+        planned: PlannedTool,
+        stem: str,
+        kind: str,
+        current: Path,
+        out_dir: Path,
+    ) -> tuple[ToolContext, Path]:
+        """One guarded call of a processing tool with a new context; returns both."""
+        ctx = self._context(planned.name, stem, kind, step)
+        result: Path = self._guarded(
+            planned.name,
+            [current, *self.source_files(stem)],
+            lambda: planned.tool.run(current, out_dir, ctx),
+        )
+        return ctx, result
 
     def _apply_processor(
         self,

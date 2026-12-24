@@ -19,6 +19,10 @@ class PhotoError(Exception):
     """
 
 
+class CorruptOutputError(PhotoError):
+    """A file a tool wrote does not read back; `batch.py` retries the tool call once."""
+
+
 @dataclass
 class ToolContext:
     """Per-photo information handed to a tool."""

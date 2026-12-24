@@ -18,7 +18,7 @@ from PIL import Image, ImageOps
 
 from nightlab.kinds import kind_of
 from nightlab.limits import MAX_PIXELS
-from nightlab.tools.base import PhotoError
+from nightlab.tools.base import CorruptOutputError, PhotoError
 
 # Aliases document intent; numpy's dtype typing is too strict to be useful here.
 U8 = NDArray[Any]
@@ -212,7 +212,8 @@ def use_tiff_compression(mode: str) -> Iterator[None]:
 
 def write_tiff16(path: Path, bgr16: U16, icc: bytes | None = None) -> None:
     """Write a 16-bit BGR array as a (by default Deflate-compressed) TIFF, optionally
-    embedding an ICC profile."""
+    embedding an ICC profile. The file is read back once; one that does not decode raises
+    `CorruptOutputError`."""
     code = _TIFF_CODES[_tiff_compression]
     params = [cv2.IMWRITE_TIFF_COMPRESSION, code]
     if code != 1:
@@ -224,6 +225,10 @@ def write_tiff16(path: Path, bgr16: U16, icc: bytes | None = None) -> None:
     if icc:
         data = _embed_icc(data, icc)
     path.write_bytes(data)
+    try:
+        read_image(path)
+    except Exception as exc:
+        raise CorruptOutputError(f"{path.name}: the TIFF just written does not read back") from exc
 
 
 def _embed_icc(data: bytes, icc: bytes) -> bytes:

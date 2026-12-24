@@ -52,6 +52,12 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
   and a replacement by another file. Another program that changes only the metadata of a
   source file during the tool call (permissions, a new hard link, extended attributes) causes
   the same error; the photo is tried again on the next run.
+- Every 16-bit TIFF written by `write_tiff16` (all built-in tools except
+  the `darktable` develop tool, whose file comes from an external program) is read back once, which costs one
+  extra decode per TIFF. If it does not decode, the tool raises `CorruptOutputError`; the
+  step then runs that tool once more with a fresh context and an emptied `out_dir`, and a
+  second failure fails the photo with `output TIFF unreadable after retry`. JPEG outputs are
+  not read back.
 - The job keeps its input folder and the names of the input files it has handled in
   `OUT/.nightlab/input.json`. Every run lists the top level of that folder and imports the
   supported files whose names are not listed, with the job's import tool and its `rename`
