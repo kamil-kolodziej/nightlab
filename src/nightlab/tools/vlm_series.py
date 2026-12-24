@@ -64,7 +64,8 @@ class _Decision:
     scene: int
 
 
-#: id of a shot that lost a question -> the shot that won it and the model's reason
+#: id of a shot that lost a question -> the shot that won it and the model's reason (the last
+#: question the shot lost, which is the one that finally decided it)
 _LostTo = dict[int, tuple[SeriesShot, str]]
 
 
@@ -82,6 +83,13 @@ def _beaten_by(
         if id(winner) in other_ids:
             return winner, reason
         current = winner
+
+
+def _defeat(shot: SeriesShot, best: SeriesShot, lost_to: _LostTo) -> str:
+    """The reason `shot` was rejected: the model's reason in the question that decided it, and
+    the shot that won that question when that is not the best shot the verdict names."""
+    winner, reason = lost_to[id(shot)]
+    return reason if winner is best else f"lost to {winner.photo.stem}: {reason}"
 
 
 class _ModelFailed(Exception):
@@ -175,7 +183,11 @@ class VlmSeriesJudge(VlmToolBase, SeriesJudge):
                 continue
             head, why = (None, "") if id(m) in chosen else _beaten_by(m, lost_to, chosen, other_ids)
             if head is None:  # a shot of this scene
-                decisions.append(_Decision(m, id(m) in chosen, best, reason, scene))
+                decisions.append(
+                    _Decision(m, id(m) in chosen, best, reason, scene)
+                    if id(m) in chosen
+                    else _Decision(m, False, best, _defeat(m, order[0], lost_to), scene)
+                )
                 continue
             # it lost to a shot the model later put into another scene: it belongs there
             head_decision = by_shot[id(head)]

@@ -6,6 +6,8 @@
   `export` or `deliver` cannot take, so a configuration such as `cull = "manual"`,
   `develop = "none"`, `export = "jpeg"` is now refused before the run, as it is without the
   manual cull. A manual step later in the pipeline still allows any kind.
+- **`vlm_series` reasons:** a rejected shot of the main scene now carries the model's reason
+  from the question it lost, not the reason the best shot won its last question with.
 
 ## 0.6.0 (2026-12-26)
 

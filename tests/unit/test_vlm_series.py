@@ -88,7 +88,8 @@ def test_large_series_are_decided_as_a_tournament_of_groups_of_four(tmp_path: Pa
     )
     assert kept(verdicts) == ["S6"]
     assert [image_count(p) for p in transport.payloads] == [4, 2, 2]
-    assert verdicts["S1"].reason.endswith("final")
+    assert verdicts["S1"].reason.endswith("first")  # S1 lost the first question
+    assert verdicts["S3"].reason.endswith("final")  # S3 won it, then lost the final
     assert all(not verdicts[s].keep for s in ("S1", "S2", "S3", "S4", "S5"))
 
 
@@ -99,7 +100,7 @@ def test_keep_two_selects_the_two_best(tmp_path: Path) -> None:
     # first question over S1..S4 -> S2; second over the rest S1, S3, S4 -> the 2nd of them (S3)
     assert kept(verdicts) == ["S2", "S3"]
     assert [image_count(p) for p in transport.payloads] == [4, 3]
-    assert verdicts["S1"].reason == "vlm series: alternative to S2 — best"
+    assert verdicts["S1"].reason == "vlm series: alternative to S2 — lost to S3: second best"
 
 
 def test_series_of_at_most_keep_photos_and_single_shots_are_not_asked(tmp_path: Path) -> None:
@@ -256,6 +257,35 @@ def test_keep_two_counts_only_shots_of_the_scene(tmp_path: Path) -> None:
     assert [image_count(p) for p in transport.payloads] == [4, 2, 3]
 
 
+def test_a_loser_gets_the_reason_of_the_question_it_lost(tmp_path: Path) -> None:
+    # [S1..S4] -> S2 ("sharp"); [S5, S6] -> S6 ("eyes"); final [S2, S6] -> S6 ("final")
+    answers = [best(2, "sharp"), best(2, "eyes"), best(2, "final")]
+    verdicts, _, _ = run(burst(tmp_path, 6), answers)
+    assert verdicts["S2"].reason == "vlm series: alternative to S6 — final"
+    for stem in ("S1", "S3", "S4"):
+        assert verdicts[stem].reason == "vlm series: alternative to S6 — lost to S2: sharp"
+    assert verdicts["S5"].reason == "vlm series: alternative to S6 — eyes"
+    assert verdicts["S1"].details["reason"] == "lost to S2: sharp"
+
+
+def test_keep_two_follows_the_last_defeat_of_a_shot(tmp_path: Path) -> None:
+    # first selection: [S1..S4] -> S1; [S5, S6] -> S5; final [S1, S5] -> S1 is best
+    # second selection over S2..S6: [S2..S5] -> S2, S5 is another scene; final [S2, S6] -> S2
+    answers = [
+        best(1, "q1"),
+        best(1, "q2"),
+        best(1, "final 1"),
+        best(1, "q3", same_scene=False, also_keep=[4]),
+        best(1, "final 2"),
+    ]
+    verdicts, _, _ = run(burst(tmp_path, 6), answers, {"keep": 2})
+    assert kept(verdicts) == ["S1", "S2", "S5"]
+    # S6 lost to S5 first, but the question that decided it was the last one, against S2
+    assert verdicts["S6"].reason == "vlm series: alternative to S1 — lost to S2: final 2"
+    assert verdicts["S6"].details["best"] == "S1"
+    assert verdicts["S3"].reason == "vlm series: alternative to S1 — lost to S2: q3"
+
+
 # ------------------------------------------------- other scenes are decided among themselves
 def test_frames_of_one_other_scene_in_different_groups_keep_only_the_best(tmp_path: Path) -> None:
     """A1..A4 and B1..B3 (S1..S7), groups of four: B1, B2 land in the first group with A1, A2,
@@ -308,7 +338,8 @@ def test_all_others_in_different_groups_leave_one_shot(tmp_path: Path) -> None:
     assert len(transport.payloads) == 5
     for stem in ("S2", "S5", "S6"):
         assert "alternative to S3" in verdicts[stem].reason
-    assert "B final" in verdicts["S2"].reason
+    assert verdicts["S2"].reason.endswith("— B")  # S2 lost the pool question, not "B final"
+    assert verdicts["S6"].reason.endswith("— B final")
 
 
 def test_losers_to_a_shot_of_another_scene_name_that_shot(tmp_path: Path) -> None:
@@ -326,7 +357,7 @@ def test_losers_to_a_shot_of_another_scene_name_that_shot(tmp_path: Path) -> Non
         assert verdicts[stem].reason == "vlm series: alternative to S2 — S2 is sharpest"
         assert verdicts[stem].details["best"] == "S2"
     for stem in ("S6", "S7", "S8"):
-        assert verdicts[stem].reason == "vlm series: alternative to S5 — final"
+        assert verdicts[stem].reason == "vlm series: alternative to S5 — S5 has open eyes"
         assert verdicts[stem].details["best"] == "S5"
     assert verdicts["S5"].details["also_kept"] == ["S2"]
 
@@ -347,4 +378,4 @@ def test_losers_to_a_shot_that_lost_in_its_own_scene_name_that_scene_best(
     for stem in ("S1", "S2", "S3"):
         assert verdicts[stem].reason == "vlm series: alternative to S4 — other scene"
         assert verdicts[stem].details["best"] == "S4"
-    assert verdicts["S5"].reason == "vlm series: alternative to S6 — final"
+    assert verdicts["S5"].reason == "vlm series: alternative to S6 — second"
