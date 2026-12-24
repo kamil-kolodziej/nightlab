@@ -35,7 +35,8 @@ class _Entry:
 
 class DuplicatesJudge:
     """Groups frames whose perceptual hash is within `hash_distance` of the group's first
-    frame (sorted by name), keeps the best of each group and rejects the others."""
+    frame (sorted by name), keeps the best of each group and rejects those of the others that
+    are also within `hash_distance` of the best one."""
 
     name = "duplicates"
     steps = frozenset({"cull"})
@@ -78,9 +79,10 @@ class DuplicatesJudge:
         verdicts: dict[str, Verdict] = {}
         group_id = 0
         for members in groups:
-            if len(members) > 1:
+            if len(members) > 1 and self._judge_group(
+                members, rank_by, max_distance, group_id + 1, verdicts
+            ):
                 group_id += 1
-                self._judge_group(members, rank_by, group_id, verdicts)
         for entry in entries:
             verdicts.setdefault(entry.photo.stem, Verdict(keep=True, hints=tuple(entry.hints)))
         return verdicts
@@ -98,9 +100,16 @@ class DuplicatesJudge:
 
     @staticmethod
     def _judge_group(
-        members: list[_Entry], rank_by: tuple[str, ...], group_id: int, verdicts: dict[str, Verdict]
-    ) -> None:
-        keys, dropped = usable_rank_keys(
+        members: list[_Entry],
+        rank_by: tuple[str, ...],
+        max_distance: int,
+        group_id: int,
+        verdicts: dict[str, Verdict],
+    ) -> bool:
+        """Judge one group of frames that are all within `max_distance` of its first frame.
+        Only frames within `max_distance` of the best frame are rejected as its twins; the
+        others stay unjudged (kept). Returns whether any twin was found."""
+        keys, hint = usable_rank_keys(
             "duplicates", rank_by, {m.photo.stem: m.scores for m in members}
         )
         computed = not keys
@@ -112,15 +121,27 @@ class DuplicatesJudge:
                 except PhotoError:
                     member.scores["sharpness"] = 0.0
         ranked = sorted(members, key=lambda m: (rank_tuple(m.scores, keys), m.photo.stem))
-        best = ranked[0].photo.stem
-        for position, member in enumerate(ranked):
-            scores = {"duplicate_group": float(group_id), "duplicate_size": float(len(members))}
+        best = ranked[0]
+        best_hash = best.phash
+        twins = [
+            m
+            for m in ranked[1:]
+            if best_hash is not None
+            and m.phash is not None
+            and int(best_hash - m.phash) <= max_distance
+        ]
+        if not twins:
+            return False
+        scores = {"duplicate_group": float(group_id), "duplicate_size": float(len(twins) + 1)}
+        for member in [best, *twins]:
+            own = dict(scores)
             if computed:
-                scores["sharpness"] = member.scores["sharpness"]
-            if position == 0:
-                hints = [*member.hints, dropped] if dropped else member.hints
-                verdicts[member.photo.stem] = Verdict(True, scores=scores, hints=hints)
+                own["sharpness"] = member.scores["sharpness"]
+            if member is best:
+                hints = [*member.hints, hint] if hint else member.hints
+                verdicts[member.photo.stem] = Verdict(True, scores=own, hints=hints)
             else:
                 verdicts[member.photo.stem] = Verdict(
-                    False, f"duplicate of {best}", scores=scores, hints=member.hints
+                    False, f"duplicate of {best.photo.stem}", scores=own, hints=member.hints
                 )
+        return True

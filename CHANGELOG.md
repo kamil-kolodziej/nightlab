@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`duplicates` twins:** a frame is rejected as `duplicate of <best>` only if it is within
+  `hash_distance` of that best frame. Before, every frame within the distance of the first frame
+  of the group was rejected, even when it was far from the best one. Such frames are now kept.
 - **`series` and `duplicates` ranking:** a `rank_by` score that only some photos of a group have
   no longer drops that key for the whole group. Photos without it rank below the others on that
   key, and the best photo gets a hint such as "eyes_open missing for S2, ranked last on it"

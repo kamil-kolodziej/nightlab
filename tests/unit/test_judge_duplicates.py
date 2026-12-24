@@ -156,3 +156,24 @@ def test_a_rank_key_nobody_has_gives_no_hint(tmp_path: Path) -> None:
     base = scene(4)
     paths = [save(tmp_path / "F1.jpg", base), save(tmp_path / "F2.jpg", sharpen_noise(base))]
     assert not any(v.hints for v in run(photos(paths)).values())
+
+
+def test_members_farther_apart_than_hash_distance_are_not_rejected_against_each_other(
+    tmp_path: Path,
+) -> None:
+    # Star layout: the first frame A is within 6 of both others, but B and C differ by 10.
+    base = scene(7)
+    near_b, near_c = base.copy(), base.copy()
+    near_b[:150, :200] = 255 - near_b[:150, :200]
+    near_c[:150, 600:] = 255 - near_c[:150, 600:]
+    paths = [
+        save(tmp_path / "A1.jpg", base),
+        save(tmp_path / "B1.jpg", near_b),
+        save(tmp_path / "C1.jpg", near_c),
+    ]
+    scores = {"A1": {"sharpness": 1.0}, "B1": {"sharpness": 9.0}, "C1": {"sharpness": 5.0}}
+    verdicts = run(photos(paths, scores), hash_distance=6)
+    assert verdicts["B1"].keep  # the best frame
+    assert not verdicts["A1"].keep and verdicts["A1"].reason == "duplicate of B1"
+    assert verdicts["C1"].keep  # a twin of A1, but not of B1, the frame it would be rejected for
+    assert verdicts["B1"].scores["duplicate_size"] == 2  # B1 and A1 only
