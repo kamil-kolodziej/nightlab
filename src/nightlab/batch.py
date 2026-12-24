@@ -79,6 +79,8 @@ class BatchRunner:
     source_files: Callable[[str], list[Path]]
     input_file: Callable[[str, str], Path]  # (step, stem) -> the step's input working file
     fail: Callable[[StepStats, str, str, Exception], None]
+    #: (stats, step, judge name, stems, exception): a group judge failed for all its photos
+    fail_group: Callable[[StepStats, str, str, list[str], Exception], None]
     advance: Callable[[str, str, int], None]
     #: called with the file a tool is about to write from; raises when the disk is too full
     guard_space: Callable[[Path | None], None] = lambda source: None
@@ -387,9 +389,8 @@ class BatchRunner:
                     f"(got {type(result).__name__})"
                 )
         except Exception as exc:
-            for item in items:
-                self.fail(stats, step, item.stem, exc)
-                failed.add(item.stem)
+            self.fail_group(stats, step, planned.name, [i.stem for i in items], exc)
+            failed.update(i.stem for i in items)
             return verdicts, failed
         for item in items:
             verdict = result.get(item.stem)

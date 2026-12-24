@@ -144,6 +144,7 @@ class _Engine:
             source_files=self._source_files,
             input_file=self._input_file,
             fail=self._fail,
+            fail_group=self._fail_group,
             advance=self._advance,
             guard_space=self._guard_space,
             superseded=self._superseded,
@@ -335,6 +336,23 @@ class _Engine:
         log.debug("traceback for %s/%s", step, stem, exc_info=exc)
         stats.errors += 1
         self.report.problems.append(PhotoProblem(step, stem, message))
+
+    def _fail_group(
+        self, stats: StepStats, step: str, judge: str, stems: list[str], exc: Exception
+    ) -> None:
+        """A group judge failed as a whole: one log line and one problem; every photo stays
+        where it is and is counted as an error."""
+        if isinstance(exc, VlmStartError | DiskSpaceError):
+            raise exc
+        if is_out_of_space(exc):
+            raise DiskSpaceError(self._full_message(step, stems[0])) from exc
+        count = len(stems)
+        noun = "photo" if count == 1 else "photos"
+        message = f"judge {judge} failed for {count} {noun}: {str(exc) or exc.__class__.__name__}"
+        log.error("step %s: %s", step, message)
+        log.debug("traceback for %s/%s", step, judge, exc_info=exc)
+        stats.errors += count
+        self.report.problems.append(PhotoProblem(step, "-", message))
 
     # ------------------------------------------------------------------- storage
     def _guard_space(self, source: Path | None, output: bool = False) -> None:

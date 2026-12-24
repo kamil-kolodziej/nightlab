@@ -204,13 +204,26 @@ def test_single_judge_exception_is_a_per_photo_error(tmp_path: Path) -> None:
     assert [p.photo for p in again.problems] == ["P2"]
 
 
-def test_group_judge_exception_fails_every_photo_of_the_group(tmp_path: Path) -> None:
+def test_group_judge_failure_is_reported_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     job, _, cfg = make_four(tmp_path, cull='["reject_odd", "boom_group"]')
-    report = do_run(job, cfg)
-    assert sorted(p.photo for p in report.problems) == ["P2", "P4"]
-    assert report.stats("cull").errors == 2
+    with caplog.at_level("ERROR", logger="nightlab"):
+        report = do_run(job, cfg)
+    assert [(p.step, p.photo, p.message) for p in report.problems] == [
+        ("cull", "-", "judge boom_group failed for 2 photos: group boom")
+    ]
+    assert report.error_count == 1
+    assert report.stats("cull").errors == 2  # the photos stay and are retried
+    assert len([r for r in caplog.records if r.levelname == "ERROR"]) == 1
     assert delivered(job) == []
     assert rejected(job) == ["P1.JPG", "P3.JPG"]  # already rejected by the earlier judge
+    assert listing(folder(job, "cull")) == [REJ]  # P2 and P4 stay at their position
+    # the failure repeats, and is reported once again, on the next run
+    again = do_run(job, cfg)
+    assert [p.message for p in again.problems] == [
+        "judge boom_group failed for 2 photos: group boom"
+    ]
 
 
 def test_judge_that_does_not_accept_the_kind_keeps_the_photo(tmp_path: Path) -> None:
@@ -315,8 +328,10 @@ def test_rejected_folder_that_is_a_symlink_is_refused(tmp_path: Path) -> None:
 def test_group_judge_returning_a_non_mapping_fails_the_group(tmp_path: Path) -> None:
     job, _, cfg = make_four(tmp_path, cull="not_a_mapping_group")
     report = do_run(job, cfg)
-    assert sorted(p.photo for p in report.problems) == ["P1", "P2", "P3", "P4"]
+    assert [p.photo for p in report.problems] == ["-"]
+    assert "failed for 4 photos" in report.problems[0].message
     assert "mapping" in report.problems[0].message
+    assert report.stats("cull").errors == 4
     assert delivered(job) == []
 
 

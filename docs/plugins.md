@@ -110,7 +110,8 @@ What nightlab enforces while a step runs:
   `Verdict(keep=False)` rejects the photo at once: later judges never see it.
 - A group judge must return a verdict for every photo it was given: a photo it leaves out
   fails, and stems it was not given are ignored. An exception from `judge_group` fails every
-  photo of that batch.
+  photo of that batch; it is reported once (`judge X failed for N photos: ...`), and the
+  photos are counted as errors.
 
 See also: [README](../README.md) (pipeline and configuration), [tools.md](tools.md) (the
 built-in tools), [internals.md](internals.md) (storage, safety and runs).
