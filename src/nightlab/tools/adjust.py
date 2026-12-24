@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 
 from nightlab.tools.base import ToolContext, check_unknown_options, is_nan
-from nightlab.tools.colour import F32, srgb_decode, srgb_encode
+from nightlab.tools.colour import F32, LUMA_RGB, srgb_decode, srgb_encode
 from nightlab.tools.editio import load_edit, save_edit, save_unchanged
 
 #: Allowed range of every control.
@@ -43,7 +43,6 @@ VIBRANCE_REFERENCE = 0.3
 STRIP_PIXELS = 1 << 20
 _EPS = 1e-6
 
-_LUMA_RGB = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
 # Ottosson's OkLab matrices (linear sRGB <-> LMS <-> Lab)
 _M1 = np.array(
     [
@@ -108,7 +107,7 @@ def _white_balance_gains(params: AdjustParams) -> F32:
         ],
         dtype=np.float32,
     )
-    balance /= float(balance @ _LUMA_RGB)
+    balance /= float(balance @ LUMA_RGB)
     return np.asarray(balance * np.float32(2.0**params.exposure_ev), dtype=np.float32)
 
 
@@ -120,7 +119,7 @@ def _contrast_curve(level: F32, amount: float) -> F32:
 
 def _tone(lin: F32, params: AdjustParams) -> F32:
     """Contrast and the four range controls, applied as a gain along each pixel's colour."""
-    luma = lin @ _LUMA_RGB
+    luma = lin @ LUMA_RGB
     level = srgb_encode(np.clip(luma, 0.0, 1.0))
     stops = np.zeros_like(level)
     if params.highlights:

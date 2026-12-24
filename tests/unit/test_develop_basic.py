@@ -6,13 +6,11 @@ import numpy as np
 import pytest
 
 from nightlab.tools import develop_basic
+from nightlab.tools.colour import luminance, saturate, srgb_encode
 from nightlab.tools.develop_basic import (
     BasicDevelop,
     auto_exposure,
     denoise_strength,
-    luminance,
-    saturate,
-    srgb_encode,
     tonemap,
 )
 from nightlab.tools.imageio import read_image

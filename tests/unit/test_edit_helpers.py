@@ -6,8 +6,7 @@ import cv2
 import numpy as np
 import pytest
 
-from nightlab.tools.colour import srgb_decode
-from nightlab.tools.develop_basic import srgb_encode
+from nightlab.tools.colour import srgb_decode, srgb_encode
 from nightlab.tools.editio import load_edit, save_edit, save_unchanged
 from nightlab.tools.guided import guided_filter
 from nightlab.tools.imageio import read_image, write_jpeg, write_tiff16

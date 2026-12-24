@@ -12,7 +12,7 @@ import numpy as np
 
 from nightlab.onnx_runtime import get_session
 from nightlab.tools.base import ToolContext, check_number, check_unknown_options
-from nightlab.tools.colour import F32, srgb_decode, srgb_encode
+from nightlab.tools.colour import F32, LUMA_RGB, srgb_decode, srgb_encode
 from nightlab.tools.editio import load_edit, save_edit, save_unchanged
 from nightlab.tools.rawdenoise import check_ai_size, infer
 from nightlab.tools.tiling import blend_tiles, mirror_index
@@ -34,7 +34,7 @@ SAMPLE_STRIDE = 16
 def has_deep_shadows(image: F32) -> bool:
     """Does a large part of the image (BGR, sRGB-encoded) sit in near-black shadows?"""
     sample = srgb_decode(image[::SAMPLE_STRIDE, ::SAMPLE_STRIDE, ::-1])
-    luminance = sample @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    luminance = sample @ LUMA_RGB
     return bool(luminance.size and (luminance < SHADOW_THRESHOLD).mean() >= SHADOW_FRACTION)
 
 

@@ -12,6 +12,7 @@ import numpy as np
 
 from nightlab.onnx_runtime import get_session
 from nightlab.tools.base import ToolContext, check_unknown_options, is_nan
+from nightlab.tools.colour import luminance, saturate, srgb_encode
 from nightlab.tools.exif import read_metadata
 from nightlab.tools.imageio import F32, U16, check_pixels, from_float, write_tiff16
 from nightlab.tools.lens import apply_lens_correction
@@ -31,15 +32,9 @@ log = logging.getLogger(__name__)
 GAIN_MIN = 0.125  # -3 EV
 GAIN_MAX = 8.0  # +3 EV
 SATURATION = 1.08
-_LUMA = np.array([0.0722, 0.7152, 0.2126], dtype=np.float32)  # BGR weights (Rec.709)
 
 
 # ----------------------------------------------------------------------- pure maths
-def luminance(bgr: F32) -> F32:
-    """Rec.709 luminance of a BGR float image."""
-    return np.asarray(bgr @ _LUMA, dtype=np.float32)
-
-
 def auto_exposure(lin: F32, target_key: float) -> tuple[F32, float]:
     """Scale linear data so the geometric-mean luminance hits `target_key` (gain clamped)."""
     geo_mean = float(np.exp(np.mean(np.log(luminance(lin) + 1e-6))))
@@ -52,19 +47,6 @@ def tonemap(lin: F32) -> F32:
     x = np.maximum(lin, 0.0)
     mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)
     return np.clip(mapped, 0.0, 1.0).astype(np.float32, copy=False)
-
-
-def srgb_encode(lin: F32) -> F32:
-    """Linear [0, 1] to sRGB-encoded [0, 1]."""
-    lin = np.clip(lin, 0.0, 1.0)
-    encoded = np.where(lin <= 0.0031308, 12.92 * lin, 1.055 * np.power(lin, 1 / 2.4) - 0.055)
-    return encoded.astype(np.float32, copy=False)
-
-
-def saturate(bgr: F32, factor: float) -> F32:
-    """Scale chroma around luminance by `factor`."""
-    y = luminance(bgr)[..., None]
-    return np.clip(y + np.float32(factor) * (bgr - y), 0.0, 1.0).astype(np.float32, copy=False)
 
 
 def denoise_strength(iso: int | None) -> int:
