@@ -59,6 +59,12 @@ def tiff_dimensions(path: Path) -> tuple[int, int]:
 
     Also refuses sample sizes wider than 16 bit (their decoded arrays would be huge).
     """
+    width, height, _ = _tiff_header(path)
+    return width, height
+
+
+def _tiff_header(path: Path) -> tuple[int, int, int]:
+    """Width, height and ExtraSamples (tag 338, 0 when absent) of the first IFD."""
     try:
         with path.open("rb") as fh:
             head = fh.read(16)
@@ -90,7 +96,7 @@ def tiff_dimensions(path: Path) -> tuple[int, int]:
                 if tag < previous:
                     raise PhotoError(f"{path.name}: TIFF header with tags out of order")
                 previous = tag
-                if tag not in (256, 257, 258, 277):
+                if tag not in (256, 257, 258, 277, 338):
                     continue
                 fmt = {3: "H", 4: "I", 16: "Q"}.get(kind)
                 if not fmt:
@@ -100,7 +106,7 @@ def tiff_dimensions(path: Path) -> tuple[int, int]:
                     endian + ("Q" if big else "I"), entry[4 : 4 + (8 if big else 4)]
                 )
                 value_at = 12 if big else 8
-                if tag in (256, 257, 277):
+                if tag in (256, 257, 277, 338):
                     (found[tag],) = struct.unpack(endian + fmt, entry[value_at : value_at + size])
                     continue
                 if items > 16:
@@ -128,7 +134,7 @@ def tiff_dimensions(path: Path) -> tuple[int, int]:
     except (OSError, struct.error, KeyError) as exc:
         raise PhotoError(f"{path.name}: cannot read the TIFF header ({exc})") from exc
     _cross_check(path, width, height)
-    return width, height
+    return width, height, found.get(338, 0)
 
 
 def _cross_check(path: Path, width: int, height: int) -> None:
@@ -160,7 +166,8 @@ def read_image(path: Path) -> Image3:
             rgb: Image3 = np.asarray(upright, dtype=np.uint8)
         return np.ascontiguousarray(rgb[:, :, ::-1])
     if kind == "tiff":
-        check_pixels(*tiff_dimensions(path), what=path.name)
+        width, height, extra = _tiff_header(path)
+        check_pixels(width, height, what=path.name)
         data = np.fromfile(path, dtype=np.uint8)
         decoded = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
         if decoded is None:
@@ -170,17 +177,30 @@ def read_image(path: Path) -> Image3:
         if decoded.dtype not in (np.uint8, np.uint16):
             raise ValueError(f"unsupported TIFF sample type {decoded.dtype} in {path.name}")
         if decoded.ndim == 3 and decoded.shape[2] == 4:
-            decoded = _composite_on_white(decoded)
+            # libtiff's RGBA reader premultiplies 8-bit colour for ExtraSamples 1 and 2; 16-bit
+            # samples arrive as stored, so only "associated" (1) is premultiplied there.
+            premultiplied = extra in (1, 2) if decoded.dtype == np.uint8 else extra == 1
+            decoded = _composite_on_white(decoded, premultiplied)
         return np.ascontiguousarray(decoded)
     raise ValueError(f"cannot read {path.name}: unsupported kind {kind!r}")
 
 
-def _composite_on_white(bgra: Image3) -> Image3:
-    """Drop the alpha channel of a BGRA image by compositing it on white (straight alpha)."""
+def _composite_on_white(bgra: Image3, premultiplied: bool) -> Image3:
+    """Drop the alpha channel of a BGRA image by compositing it on white."""
     top = np.float32(np.iinfo(bgra.dtype).max)
-    alpha = bgra[:, :, 3:4].astype(np.float32) / top
-    blended = bgra[:, :, :3].astype(np.float32) * alpha + top * (1 - alpha)
-    return np.ascontiguousarray(np.rint(blended).astype(bgra.dtype))
+    alpha = bgra[:, :, 3:4].astype(np.float32)
+    alpha /= top
+    out = bgra[:, :, :3].astype(np.float32)
+    if premultiplied:  # colour already carries the alpha: add the white that shows through
+        alpha -= 1
+        alpha *= -top  # top * (1 - alpha)
+        out += alpha
+    else:
+        out -= top
+        out *= alpha
+        out += top
+    np.rint(out, out=out)
+    return out.astype(bgra.dtype)
 
 
 def to_float(img: Image3) -> F32:

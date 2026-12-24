@@ -140,6 +140,87 @@ def test_transparent_rgba_tiff_is_composited_on_white(
     assert (image[5:] == white).all()  # transparent pixels become white
 
 
+def _pillow_rgba_tiff(path: Path) -> None:
+    from PIL import Image
+
+    rgba = np.zeros((4, 4, 4), np.uint8)
+    rgba[..., :] = (255, 64, 128, 128)  # RGB, half transparent (Pillow writes ExtraSamples=2)
+    Image.fromarray(rgba, "RGBA").save(path)
+
+
+def test_opencv_decodes_unassociated_eight_bit_alpha_premultiplied(tmp_path: Path) -> None:
+    """Pins the decoder behaviour `read_image` relies on: if OpenCV or libtiff stop
+    premultiplying 8-bit ExtraSamples=2 TIFFs, the compositing must change with them."""
+    import cv2
+
+    path = tmp_path / "A.tif"
+    _pillow_rgba_tiff(path)
+    decoded = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
+    assert np.abs(decoded[0, 0].astype(int) - [64, 32, 128, 128]).max() <= 1  # BGRA
+
+
+def test_eight_bit_rgba_tiff_from_pillow_is_composited_on_white_once(tmp_path: Path) -> None:
+    path = tmp_path / "A.tif"
+    _pillow_rgba_tiff(path)
+    image = read_image(path)
+    # 50 % of (128, 64, 255) over white: B 191, G 159, R 255 (computed by hand, BGR order)
+    assert np.abs(image[0, 0].astype(int) - [191, 159, 255]).max() <= 1
+
+
+def _with_extra_samples(data: bytes, value: int) -> bytes:
+    """Add an ExtraSamples tag (338) to the first IFD of a little-endian TIFF without one."""
+    (ifd,) = struct.unpack_from("<I", data, 4)
+    (count,) = struct.unpack_from("<H", data, ifd)
+    entries = [data[ifd + 2 + 12 * i : ifd + 14 + 12 * i] for i in range(count)]
+    entries.append(struct.pack("<HHIHH", 338, 3, 1, value, 0))
+    entries.sort(key=lambda entry: struct.unpack_from("<H", entry)[0])
+    out = bytearray(data)
+    if len(out) % 2:
+        out.append(0)
+    new_ifd = len(out)
+    out += struct.pack("<H", len(entries)) + b"".join(entries) + data[ifd + 2 + 12 * count :][:4]
+    struct.pack_into("<I", out, 4, new_ifd)
+    return bytes(out)
+
+
+@pytest.mark.parametrize(
+    "extra, expected",
+    [
+        (
+            None,
+            [
+                16000 * 32768 // 65535 + 32767,
+                8000 * 32768 // 65535 + 32767,
+                32000 * 32768 // 65535 + 32767,
+            ],
+        ),
+        (
+            2,
+            [
+                16000 * 32768 // 65535 + 32767,
+                8000 * 32768 // 65535 + 32767,
+                32000 * 32768 // 65535 + 32767,
+            ],
+        ),
+        (1, [16000 + 32767, 8000 + 32767, 32000 + 32767]),
+    ],
+    ids=["no tag: straight", "unassociated: straight", "associated: premultiplied"],
+)
+def test_sixteen_bit_rgba_tiff_alpha_kind_decides_the_compositing(
+    tmp_path: Path, extra: int | None, expected: list[int]
+) -> None:
+    import cv2
+
+    bgra = np.zeros((4, 4, 4), np.uint16)
+    bgra[..., :] = (16000, 8000, 32000, 32768)  # about half transparent
+    ok, buf = cv2.imencode(".tif", bgra)
+    assert ok
+    data = buf.tobytes() if extra is None else _with_extra_samples(buf.tobytes(), extra)
+    path = tmp_path / "A.tif"
+    path.write_bytes(data)
+    assert np.abs(read_image(path)[0, 0].astype(int) - expected).max() <= 2
+
+
 def test_the_decoder_pixel_cap_is_set_before_opencv_is_imported() -> None:
     code = (
         "import nightlab.tools.imageio as m, os, sys\n"
