@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from nightlab import vlm
+from nightlab.fileops import read_small_file
 from nightlab.vlm import (
     HttpTransport,
     VlmSettings,
@@ -23,7 +24,7 @@ from nightlab.vlm import (
     safeio,
     server,
 )
-from nightlab.vlm.safeio import read_small_file, write_private_file
+from nightlab.vlm.safeio import write_private_file
 from tests.fake_programs import install_llama_server
 from tests.processes import assert_gone
 from tests.unit.test_vlm_server import make_server

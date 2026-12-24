@@ -15,8 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from nightlab.fileops import umask_mode
-from nightlab.vlm.safeio import read_small_file
+from nightlab.fileops import read_small_file, umask_mode
 
 log = logging.getLogger(__name__)
 

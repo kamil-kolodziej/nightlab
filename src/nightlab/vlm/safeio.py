@@ -1,45 +1,8 @@
-"""Small-file helpers that never follow symlinks and never block on special files."""
+"""Private-file helpers of the llama.cpp server: log and pid files that never follow symlinks."""
 
 import errno
-import logging
 import os
-import stat
 from pathlib import Path
-
-log = logging.getLogger(__name__)
-
-#: Cache entries, notes and pidfiles are tiny; anything larger is not ours.
-MAX_SMALL_FILE = 1024 * 1024
-
-
-def read_small_file(path: Path, limit: int = MAX_SMALL_FILE) -> bytes | None:
-    """The content of a regular file of at most `limit` bytes, else None.
-
-    The file is opened without following symlinks and without blocking (a FIFO planted in a
-    folder nightlab reads from must not hang a run). A missing file is None silently, anything
-    else that is not usable (symlink, FIFO, device, directory, too large) is None with a warning.
-    """
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
-    try:
-        fd = os.open(path, flags)
-    except FileNotFoundError:
-        return None
-    except OSError as exc:
-        if exc.errno in (errno.ELOOP, errno.ENXIO, errno.EACCES, errno.EISDIR):
-            log.warning("ignoring %s: it cannot be read safely (%s)", path, exc.strerror)
-        return None
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
-            log.warning("ignoring %s: not a regular file of at most %d bytes", path, limit)
-            return None
-        with os.fdopen(fd, "rb", closefd=False) as handle:
-            data = handle.read(limit + 1)
-    except OSError:
-        return None
-    finally:
-        os.close(fd)
-    return data if len(data) <= limit else None
 
 
 def write_private_file(path: Path, data: bytes) -> None:

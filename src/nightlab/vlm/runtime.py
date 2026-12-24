@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from nightlab.fileops import umask_mode
+from nightlab.fileops import read_small_file, umask_mode
 from nightlab.models import require_model
 from nightlab.vlm.errors import (
     VlmError,
@@ -23,7 +23,6 @@ from nightlab.vlm.errors import (
 )
 from nightlab.vlm.prompts import Prompt
 from nightlab.vlm.records import VlmProblem, VlmReport, now_iso
-from nightlab.vlm.safeio import read_small_file
 from nightlab.vlm.schema import RANGE, STRUCTURE, validate_detailed
 from nightlab.vlm.server import (
     LlamaServer,

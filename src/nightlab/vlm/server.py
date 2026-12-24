@@ -18,8 +18,9 @@ from pathlib import Path
 from typing import IO, Any, Protocol
 from urllib.parse import urlsplit
 
+from nightlab.fileops import read_small_file
 from nightlab.vlm.errors import VlmStartError, VlmTimeoutError, VlmTransportError
-from nightlab.vlm.safeio import open_private_log, read_small_file, write_private_file
+from nightlab.vlm.safeio import open_private_log, write_private_file
 from nightlab.vlm.settings import VlmSettings
 
 log = logging.getLogger(__name__)
