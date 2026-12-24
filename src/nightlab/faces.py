@@ -56,6 +56,34 @@ class Face:
         )
 
 
+@dataclass(frozen=True)
+class FaceFilter:
+    """Which detected faces are big enough to judge or edit.
+
+    `min_fraction` is the least width of the face as a fraction of the image width,
+    `min_side` the least length (in pixels) of the shorter side of its box. Zero disables a
+    criterion.
+    """
+
+    min_fraction: float = 0.0
+    min_side: float = 0.0
+
+    def accepts(self, face: Face, shape: tuple[int, ...]) -> bool:
+        """Is `face` (in pixels of an image of `shape`, height first) big enough?"""
+        return face.w >= self.min_fraction * shape[1] and min(face.w, face.h) >= self.min_side
+
+
+#: Presets: the skin-colour guard and `face_light` judge the same faces.
+SKIN_AND_LIGHT = FaceFilter(min_fraction=0.03)
+SHARPNESS = FaceFilter(min_side=48)
+EYES = FaceFilter(min_side=40)
+
+
+def usable(found: list[Face], shape: tuple[int, ...], rule: FaceFilter) -> list[Face]:
+    """The faces of `found` that `rule` accepts, in the same order."""
+    return [face for face in found if rule.accepts(face, shape)]
+
+
 _detector: Any = None
 _detector_threshold = DEFAULT_THRESHOLD
 _cache: "OrderedDict[tuple[str, float], tuple[Face, ...]]" = OrderedDict()

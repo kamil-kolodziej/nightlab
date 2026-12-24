@@ -17,8 +17,6 @@ from nightlab.tools.sam import SamSegmenter, sam_from_models
 DEFAULT_AMOUNT = 0.3
 DEFAULT_MIN_GAP = 0.5
 MAX_FACES = 5
-#: Faces narrower than this fraction of the image width are ignored.
-MIN_FACE_FRACTION = 0.03
 DETECT_SIDE = 1024
 #: A SAM mask must cover at least this share of the face box (and not more than MAX).
 SAM_MIN_COVER = 0.15
@@ -141,7 +139,7 @@ class FaceLight:
         min_gap = float(ctx.options.get("min_gap", DEFAULT_MIN_GAP))
         edit = load_edit(input_path)
         height, width = edit.image.shape[:2]
-        found = [f for f in faces.detect(edit.image) if f.w >= MIN_FACE_FRACTION * width]
+        found = faces.usable(faces.detect(edit.image), edit.image.shape, faces.SKIN_AND_LIGHT)
         found = found[:MAX_FACES]
         if not found:
             return save_unchanged(input_path, out_dir)

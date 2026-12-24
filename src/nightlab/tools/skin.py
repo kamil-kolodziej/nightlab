@@ -40,8 +40,6 @@ SCALES = (1.0, 0.75, 0.5, 0.25, 0.0)
 #: Reduced size the guard works at.
 DETECT_SIDE = 1024
 MAX_FACES = 5
-#: Faces narrower than this share of the image width are ignored.
-MIN_FACE_FRACTION = 0.03
 #: Part of the face box that is measured (relative to the box): across and down.
 CENTRE_X = (0.25, 0.75)
 CENTRE_Y = (0.35, 0.8)
@@ -172,9 +170,9 @@ class SkinGuard:
             size = (round(width / factor), round(height / factor))
             small = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
         found: list[tuple[faces.Face, Skin]] = []
-        for face in faces.detect(small)[:MAX_FACES]:
-            if face.w < MIN_FACE_FRACTION * small.shape[1]:
-                continue
+        for face in faces.usable(
+            faces.detect(small)[:MAX_FACES], small.shape, faces.SKIN_AND_LIGHT
+        ):
             colour = measure(small, face)
             if colour is not None:
                 found.append((face, colour))

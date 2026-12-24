@@ -131,3 +131,20 @@ def test_reduced_keeps_at_least_one_pixel_per_side() -> None:
     assert small.shape == (faces.MAX_DETECT_SIDE, 1, 3) and factor > 2.0
     wide, _ = faces._reduced(np.zeros((1, 2050, 3), np.float32))
     assert wide.shape == (1, faces.MAX_DETECT_SIDE, 3) and wide.dtype == np.uint8
+
+
+def _face(w: float, h: float) -> faces.Face:
+    return faces.Face(0, 0, w, h, 0.9, ())
+
+
+def test_filter_applies_width_fraction_and_shorter_side() -> None:
+    rule = faces.FaceFilter(min_fraction=0.1, min_side=20)
+    shape = (100, 200)  # a face needs a width of at least 20 px and a shorter side of 20 px
+    wide_enough = _face(20, 30)
+    too_narrow = _face(19, 30)
+    too_short = _face(40, 19)
+    assert rule.accepts(wide_enough, shape)
+    assert not rule.accepts(too_narrow, shape)
+    assert not rule.accepts(too_short, shape)
+    assert faces.usable([too_narrow, wide_enough, too_short], shape, rule) == [wide_enough]
+    assert faces.usable([too_narrow], shape, faces.FaceFilter()) == [too_narrow]
