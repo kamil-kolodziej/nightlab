@@ -16,6 +16,7 @@ from nightlab.fileops import link_no_overwrite, replace_with_copy, same_content,
 from nightlab.job import PUBLISHED_FILE, Job
 from nightlab.kinds import KIND_PRIORITY
 from nightlab.photos import Photo, delivery_key, scan_folder
+from nightlab.progress import Progress
 from nightlab.published import PublishedLog
 from nightlab.registry import Registry
 from nightlab.rejection import (
@@ -57,15 +58,19 @@ def run(
     initial_positions: dict[str, int] | None = None,
     imported: int | None = None,
     earlier_warnings: list[str] | None = None,
+    progress: Progress | None = None,
 ) -> RunReport:
     """Reconcile steps 2-9 of a job. With `dry_run` nothing is written to disk.
 
     `initial_positions` (dry run) seeds virtual photos that sit in the import folder.
     `imported` is the number of photos imported in this run, for the report (None: the
     import step reads no input folder). `earlier_warnings` are warnings logged before the run
-    (collected with `collect_warnings`); they come first in the report.
+    (collected with `collect_warnings`); they come first in the report. `progress` shows the
+    progress line of a real run; it is closed when the run ends, however it ends.
     """
     engine = _Engine(job, config, registry, dry_run, initial_positions or {}, imported)
+    if progress is not None and not dry_run:
+        engine.progress = progress
     engine.report.warnings.extend(earlier_warnings or ())
     collector = _WarningCollector(engine.report.warnings)
     logger = logging.getLogger("nightlab")
@@ -93,6 +98,7 @@ def run(
     finally:
         logger.removeHandler(collector)
         engine.owned.save()  # whatever was recorded before a stop
+        engine.progress.finish()
     if not dry_run:
         report.write_json(job.report_path)
     return report
@@ -157,6 +163,7 @@ class _Engine:
     virtual_in_folder: dict[str, set[str]] = field(default_factory=dict)
     scans: dict[str, dict[str, Photo]] = field(default_factory=dict)
     rejected_scans: dict[str, dict[str, Photo]] = field(default_factory=dict)
+    progress: Progress = field(default_factory=lambda: Progress(None))
 
     def __post_init__(self) -> None:
         self.owned = PublishedLog(self.job.root / PUBLISHED_FILE)
@@ -169,6 +176,7 @@ class _Engine:
             fail=self._fail,
             fail_group=self._fail_group,
             advance=self._advance,
+            left=self._left,
             guard_space=self._guard_space,
             superseded=self._superseded,
             published=self._published,
@@ -350,6 +358,8 @@ class _Engine:
         if step == "deliver" and spec.kind != "tools":
             raise PhotoError("deliver must be a tool")  # prevented by config validation
 
+        if spec.kind == "tools" and candidates:
+            self.progress.begin_step(step, self._remaining(index))
         folder = None if step == "deliver" else self.job.step_dir(step)
         if spec.kind == "tools" and step != "deliver":
             assert folder is not None
@@ -368,7 +378,31 @@ class _Engine:
                 stats.new = (stats.new or 0) + 1
                 self._advance(step, stem, index)
 
+    def _remaining(self, index: int) -> dict[str, int]:
+        """For the step with `index` and every later step that runs tools: how many photos
+        still have to pass it. A photo waits at the first manual gate on its way."""
+        positions = self._positions()
+        rejected = self._rejected_at(positions)
+        counts = dict.fromkeys(PROCESSING_STEPS[index - 2 :], 0)
+        for stem, position in positions.items():
+            if stem in rejected or position < index - 1:
+                continue
+            for step in PROCESSING_STEPS[position - 1 :]:
+                kind = self.config.steps[step].kind
+                if kind == "manual":
+                    break
+                if kind == "tools":
+                    counts[step] += 1
+        return {
+            step: count for step, count in counts.items() if self.config.steps[step].kind == "tools"
+        }
+
+    def _left(self, step: str, stem: str) -> None:
+        """The photo has left the step without being published (rejected by a judge)."""
+        self.progress.photo_done(step, stem)
+
     def _advance(self, step: str, stem: str, index: int) -> None:
+        self.progress.photo_done(step, stem)
         if not self.dry_run:
             return
         if step == "deliver":
@@ -387,6 +421,7 @@ class _Engine:
         log.debug("traceback for %s/%s", step, stem, exc_info=exc)
         stats.errors += 1
         self.report.problems.append(PhotoProblem(step, stem, message))
+        self.progress.photo_done(step, stem)
 
     def _fail_group(
         self, stats: StepStats, step: str, judge: str, stems: list[str], exc: Exception
@@ -404,6 +439,8 @@ class _Engine:
         log.debug("traceback for %s/%s", step, judge, exc_info=exc)
         stats.errors += count
         self.report.problems.append(PhotoProblem(step, "-", message))
+        for stem in stems:
+            self.progress.photo_done(step, stem)
 
     # ------------------------------------------------------------------- storage
     def _guard_space(self, source: Path | None, output: bool = False) -> None:

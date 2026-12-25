@@ -48,7 +48,9 @@ land in `trip-out/`. Run the same command again (with or without `--input`) at a
 new work is done. Photos added to `~/photos/trip` later are imported by the next run and go
 through all steps; photos imported before (delivered, rejected, removed from the job or
 emptied by `clean`) are never imported again. Only the top level of the input folder is read:
-subfolders and hidden files are ignored. More in
+subfolders and hidden files are ignored. While it works, `nightlab run` shows one progress
+line on stderr (step, photo n of N, elapsed time, estimate; on a terminal redrawn in place,
+otherwise a plain line every 30 seconds). More in
 [docs/internals.md](docs/internals.md#runs-interrupts-and-input-files).
 
 ```

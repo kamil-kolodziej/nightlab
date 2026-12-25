@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Progress line in `nightlab run`:** one line on stderr shows the step, the photo n of N, the
+  elapsed time and an estimate of the time left (on a terminal redrawn in place, otherwise a
+  plain line every 30 seconds). A failed or rejected photo counts as done for its step, and
+  the estimate counts every photo that still has to pass each later step.
 - **`vlm_edit` can take back an earlier correction:** the prompt now says that every value is a
   change relative to the corrections applied so far (listed in each question) and that a negative
   value undoes part or all of an earlier one. The prompt is version 6, so cached `vlm_edit`

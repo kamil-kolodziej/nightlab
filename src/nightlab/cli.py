@@ -44,6 +44,7 @@ from nightlab.models import (
     load_catalogue,
 )
 from nightlab.photos import scan_folder, supported_files
+from nightlab.progress import Progress
 from nightlab.registry import Registry
 from nightlab.report import RunReport, escape_control
 from nightlab.requirements import check_requirements, required_models
@@ -120,11 +121,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _cmd_tools()
     if args.command == "models":
         return _cmd_models(args)
-    handlers = _setup_logging(getattr(args, "verbose", False))
+    progress = Progress(sys.stderr) if args.command == "run" and not args.dry_run else None
+    handlers = _setup_logging(getattr(args, "verbose", False), progress)
     previous_handler = _install_sigterm()
     try:
         if args.command == "run":
-            return _cmd_run(args, handlers)
+            return _cmd_run(args, handlers, progress)
         return _cmd_clean(args)
     except KeyboardInterrupt:
         print("error: interrupted", file=sys.stderr)
@@ -172,8 +174,26 @@ class _SafeFormatter(logging.Formatter):
         return escape_control(super().format(record), keep_newlines=self._keep_newlines)
 
 
-def _setup_logging(verbose: bool) -> list[logging.Handler]:
-    console = logging.StreamHandler(sys.stderr)
+class _ConsoleHandler(logging.StreamHandler):  # type: ignore[type-arg]
+    """Writes log lines to stderr without breaking the progress line."""
+
+    def __init__(self, progress: Progress | None) -> None:
+        super().__init__(sys.stderr)
+        self._progress = progress
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if self._progress is None:
+            super().emit(record)
+            return
+        self._progress.clear()
+        try:
+            super().emit(record)
+        finally:
+            self._progress.redraw()
+
+
+def _setup_logging(verbose: bool, progress: Progress | None = None) -> list[logging.Handler]:
+    console = _ConsoleHandler(progress)
     console.setLevel(logging.DEBUG if verbose else logging.WARNING)
     console.setFormatter(_SafeFormatter("%(levelname)s: %(message)s"))
     log.setLevel(logging.DEBUG)
@@ -236,7 +256,9 @@ def _load_and_validate(
     return config, warnings
 
 
-def _cmd_run(args: argparse.Namespace, handlers: list[logging.Handler]) -> int:
+def _cmd_run(
+    args: argparse.Namespace, handlers: list[logging.Handler], progress: Progress | None
+) -> int:
     output: Path = args.output
     registry = Registry.from_entry_points()
     exists = job_exists(output)
@@ -267,7 +289,12 @@ def _cmd_run(args: argparse.Namespace, handlers: list[logging.Handler]) -> int:
                 with collect_warnings(rescan_warnings):
                     imported = _import(job, args, config, registry, exists)
                 report = run(
-                    job, config, registry, imported=imported, earlier_warnings=rescan_warnings
+                    job,
+                    config,
+                    registry,
+                    imported=imported,
+                    earlier_warnings=rescan_warnings,
+                    progress=progress,
                 )
                 log.info("run finished: %d error(s)", report.error_count)
     except JobError as exc:
