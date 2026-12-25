@@ -10,8 +10,9 @@ and may carry these machine-checkable fields; entries without them are ignored:
 - `level_deg` (float): the rotation the `level` tool should apply, in degrees, counter-clockwise
   positive; `0` = it should leave the photo alone. `level_tol` (float, default 0.5): tolerance.
 - `known_issue` (int): issue number; the failing check named by `known_issue_check` is then an
-  expected failure. `known_issue_check` (`"cull"`, `"level"` or `"report"`): default `"level"`
-  when `level_deg` is present, else `"cull"`; only that check is an expected failure.
+  expected failure. `known_issue_check` (`"cull"`, `"level"` or `"report"`; needs `known_issue`):
+  default `"level"` when `level_deg` is present, else `"cull"`; only that check is an expected
+  failure (`"cull"` also covers the report check of the same photo).
 - `input` (bool, default true): `false` for entries without a photo in `input/`.
 
 The tool level runs the built-in non-VLM judges and the `level` estimate on the same
@@ -42,8 +43,9 @@ from nightlab.tools.judge_series import SeriesJudge
 from nightlab.tools.local_clahe import ClaheTool
 
 MANIFEST = "testset-manifest.toml"
-#: Judges that run even if no manifest entry names them: the default pipeline's non-VLM ones.
-DEFAULT_JUDGES = ("blur", "series")
+#: Judges that run even if no manifest entry names them: the one every pipeline has. `series` is
+#: not a default: no pipeline runs it before `duplicates`, and it only runs if an entry names it.
+DEFAULT_JUDGES = ("blur",)
 CHECKS = ("cull", "level", "report")
 DEFAULT_LEVEL_TOL = 0.5
 #: The non-VLM cull judges, in pipeline order (a photo rejected by one is not seen by the next).
@@ -51,8 +53,8 @@ JUDGES: dict[str, SingleJudge | GroupJudge] = {
     "blur": BlurJudge(),
     "exposure": ExposureJudge(),
     "eyes": EyesJudge(),
-    "series": SeriesJudge(),
     "duplicates": DuplicatesJudge(),
+    "series": SeriesJudge(),
 }
 
 
@@ -103,6 +105,8 @@ def load_expectations(root: Path) -> list[Expectation]:
         if tool is not None and tool not in cull_judges:
             raise ValueError(f"{pid}: reject_tool {tool!r} is not a cull judge")
         check = entry.get("known_issue_check", "level" if deg is not None else "cull")
+        if issue is None and "known_issue_check" in entry:
+            raise ValueError(f"{pid}: known_issue_check needs known_issue")
         if check not in CHECKS:
             raise ValueError(f"{pid}: known_issue_check must be one of {', '.join(CHECKS)}")
         result.append(
@@ -118,6 +122,18 @@ def load_expectations(root: Path) -> list[Expectation]:
             )
         )
     return result
+
+
+def clear_caches() -> None:
+    """Forget process-wide caches (models, faces, onnx sessions, lens database), so what an
+    earlier test faked or loaded does not reach the real photos."""
+    from nightlab import faces, onnx_runtime
+    from nightlab.tools import lens
+
+    models._VERIFIED.clear()
+    onnx_runtime.clear_sessions()
+    faces.clear_cache()
+    lens.clear_database()
 
 
 def default_options(tool: str) -> dict[str, Any]:
@@ -138,8 +154,8 @@ def judge_input(photo: Photo, scores: Mapping[str, float] | None = None) -> Judg
 
 
 def usable_judges(expectations: list[Expectation]) -> list[str]:
-    """Judges to run: the default pipeline's (`blur`, `series`) and every judge a manifest entry
-    names, in pipeline order; `eyes` only if onnxruntime and its models are there."""
+    """Judges to run: `blur` and every judge a manifest entry names (`series` only if named),
+    in pipeline order; `eyes` only if onnxruntime and its models are there."""
     wanted = set(DEFAULT_JUDGES) | {e.reject_tool for e in expectations if e.reject_tool}
     return [name for name in JUDGES if name in wanted and _available(name)]
 
@@ -199,6 +215,8 @@ def cull_problem(exp: Expectation, outcome: Outcome) -> str | None:
     """One line describing a mismatch with `keep` / `reject_tool`, or None."""
     if exp.keep is None:
         return None
+    if outcome.rejected_by == "error":
+        return f"{exp.id}: a judge failed ({outcome.reason}), not a verdict"
     if exp.keep:
         if outcome.rejected_by is None:
             return None

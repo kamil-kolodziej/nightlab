@@ -78,7 +78,7 @@ def test_judges_run_on_the_set_and_agree_with_the_manifest(testset: Path) -> Non
     exps = harness.load_expectations(testset)
     names = harness.usable_judges(exps)
     outcomes = harness.run_judges(harness.input_photos(testset), names)
-    assert names == ["blur", "series"]
+    assert names == ["blur"]
     assert outcomes["soft"].rejected_by == "blur"
     assert outcomes["sharp"].rejected_by is None
     assert [harness.cull_problem(e, outcomes[e.id]) for e in exps] == [None, None, None]
@@ -181,3 +181,30 @@ def test_unknown_judge_and_check_names_are_rejected(tmp_path: Path, fields: str)
 def test_hint_photo_names_count_for_the_report_match() -> None:
     report = {"last_run": {"hints": [{"photo": "2026-a"}]}, "rejected": {}}
     assert harness.report_problem(Expectation("a", keep=True), report) is None
+
+
+def test_series_runs_only_when_named_and_after_duplicates() -> None:
+    named = [Expectation("a", keep=False, reject_tool="series")]
+    both = [*named, Expectation("b", keep=False, reject_tool="duplicates")]
+    assert harness.usable_judges(named) == ["blur", "series"]
+    assert harness.usable_judges(both) == ["blur", "duplicates", "series"]
+
+
+def test_series_does_not_take_the_duplicates_rejection(testset: Path) -> None:
+    (testset / "input" / "sharp2.jpg").write_bytes((testset / "input" / "sharp.jpg").read_bytes())
+    outcomes = harness.run_judges(harness.input_photos(testset), ["blur", "duplicates", "series"])
+    assert outcomes["sharp2"].rejected_by == "duplicates"
+
+
+def test_a_judge_error_is_never_a_correct_rejection() -> None:
+    outcome = Outcome("error", "blur failed: boom")
+    line = "p1: a judge failed (blur failed: boom), not a verdict"
+    assert harness.cull_problem(Expectation("p1", keep=False), outcome) == line
+
+
+def test_known_issue_check_needs_a_known_issue(tmp_path: Path) -> None:
+    (tmp_path / harness.MANIFEST).write_text(
+        '[[photo]]\nid = "a"\nkeep = true\nknown_issue_check = "cull"\n'
+    )
+    with pytest.raises(ValueError, match="a: known_issue_check needs known_issue"):
+        harness.load_expectations(tmp_path)

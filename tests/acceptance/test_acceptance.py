@@ -30,6 +30,11 @@ pytestmark = pytest.mark.skipif(
 EXPECTATIONS = [e for e in harness.load_expectations(_ROOT) if e.has_input] if _READY else []
 
 
+#: `known_issue_check` values that make a check an expected failure (a cull problem shows in
+#: the report of a full run too).
+_COVERS = {"cull": ("cull",), "level": ("level",), "report": ("report", "cull")}
+
+
 def _params(check: str, select: Any) -> list[Any]:
     result = []
     for exp in EXPECTATIONS:
@@ -37,11 +42,16 @@ def _params(check: str, select: Any) -> list[Any]:
             continue
         marks = (
             [pytest.mark.xfail(reason=f"known issue #{exp.known_issue}", strict=False)]
-            if exp.known_issue and exp.known_issue_check == check
+            if exp.known_issue and exp.known_issue_check in _COVERS[check]
             else []
         )
         result.append(pytest.param(exp, id=exp.id, marks=marks))
     return result
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _clean_caches() -> None:
+    harness.clear_caches()  # module fixtures run before the per-test clearing of conftest
 
 
 @pytest.fixture(scope="module")
