@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from nightlab import cli
-from nightlab.job import Job
 from nightlab.fileops import umask_mode
+from nightlab.job import Job
 
 DAY = 24 * 60 * 60
 
