@@ -67,6 +67,34 @@ def test_flat_image_scores_zero_and_is_rejected(tmp_path: Path) -> None:
     assert sharpness_score(flat) == 0.0
 
 
+def test_a_photo_too_dark_to_measure_is_not_called_blurry(tmp_path: Path) -> None:
+    """-5 EV: the noise is stronger than the detail; the reason is the darkness."""
+    dark = (noise_image().astype(np.float32) / 32).astype(np.uint8)
+    verdict = judge_file(save(tmp_path / "dark.jpg", dark))
+    assert not verdict.keep
+    assert verdict.reason.startswith("too dark to judge the sharpness (mean luma ")
+    assert "blurry" not in verdict.reason
+    assert verdict.scores["sharpness"] < 50
+
+
+def test_a_photo_too_bright_to_measure_is_not_called_blurry(tmp_path: Path) -> None:
+    bright = 255 - (noise_image().astype(np.float32) / 32).astype(np.uint8)
+    verdict = judge_file(save(tmp_path / "bright.jpg", bright))
+    assert not verdict.keep
+    assert verdict.reason.startswith("too bright to judge the sharpness (mean luma ")
+
+
+def test_a_sharp_dark_photo_is_still_kept(tmp_path: Path) -> None:
+    dark = (noise_image().astype(np.float32) / 6).astype(np.uint8)  # mean about 21, sharp
+    assert judge_file(save(tmp_path / "dim.jpg", dark)).keep
+
+
+def test_a_blurry_photo_of_normal_brightness_is_still_rejected(tmp_path: Path) -> None:
+    dim = cv2.GaussianBlur(noise_image(), (0, 0), 6) // 2  # mean about 64: dim, not too dark
+    verdict = judge_file(save(tmp_path / "dim.jpg", dim))
+    assert not verdict.keep and verdict.reason.startswith("blurry")
+
+
 def test_score_uses_the_90th_percentile_of_tiles() -> None:
     frame = np.full((800, 800, 3), 128, dtype=np.uint8)
     rng = np.random.default_rng(1)

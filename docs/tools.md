@@ -38,6 +38,14 @@ thumbnail, half-size RAW decode. Options:
 - `face_threshold = <number>`: the limit for `face_sharpness`; the default follows the
   strictness (25, 40 or 60).
 
+A photo whose preview is far too dark (mean luma below 8) or too bright (above 247) has no
+measurable sharpness: the noise or the clipped areas decide the score. If such a photo fails
+the sharpness test, `blur` rejects it with the reason "too dark to judge the sharpness (mean
+luma 4)" (or "too bright ...") instead of "blurry (...)"; it does not say the photo is out of
+focus. A photo that passes the test is kept as usual. The two limits are the default (`"low"`)
+mean luma limits of `exposure` and are not options of `blur`. With `exposure` listed before
+`blur`, `exposure` rejects such a photo first with its own reason.
+
 ### `exposure`
 
 Reports `clipped_highlights` (percent of pixels at least 250 of 255 in luma),

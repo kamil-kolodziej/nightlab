@@ -7,6 +7,7 @@ import numpy as np
 
 from nightlab.preview import load_preview
 from nightlab.tools.base import JudgeInput, ToolContext, Verdict, check_unknown_options
+from nightlab.tools.exposure_limits import MAX_MEAN_LUMA, MIN_MEAN_LUMA
 
 HIGHLIGHT_LEVEL = 250
 SHADOW_LEVEL = 5
@@ -16,7 +17,7 @@ HINT_SHADOWS = 15.0
 
 #: strictness -> (max % clipped highlights, max % clipped shadows, min mean luma, max mean luma)
 LIMITS: dict[str, tuple[float, float, float, float]] = {
-    "low": (40.0, 90.0, 8.0, 247.0),
+    "low": (40.0, 90.0, MIN_MEAN_LUMA, MAX_MEAN_LUMA),
     "medium": (25.0, 75.0, 15.0, 240.0),
     "high": (15.0, 60.0, 25.0, 230.0),
 }

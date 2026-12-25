@@ -7,6 +7,11 @@
   5 % count as equal and then the larger file wins, so a downscaled or re-encoded copy no
   longer beats the original through artefact-boosted sharpness, and the file size never
   outranks the scores.
+- **`blur` no longer calls a very dark photo blurry:** a photo whose preview is far too dark
+  (mean luma below 8) or too bright (above 247) is still rejected when it fails the sharpness
+  test, but with the reason "too dark to judge the sharpness (mean luma 4)" (or "too bright")
+  instead of "blurry". Only the reason text changes; the limits are those of the `exposure`
+  judge.
 - **`vlm_judge` no longer asks for the photo's subject:** the field is gone from the answer
   (`last_run.applied` no longer has it) and the prompt is now version 2, so cached `vlm_judge`
   answers are asked again.

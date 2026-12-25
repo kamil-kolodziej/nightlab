@@ -11,6 +11,7 @@ from numpy.typing import NDArray
 from nightlab import faces
 from nightlab.preview import load_preview
 from nightlab.tools.base import JudgeInput, ToolContext, Verdict, check_unknown_options
+from nightlab.tools.exposure_limits import MAX_MEAN_LUMA, MIN_MEAN_LUMA
 
 GRID = 8
 PERCENTILE = 90
@@ -21,6 +22,18 @@ FACE_CROP_SIDE = 256
 #: Faces whose box is shorter than this (pixels of the preview) are too small to judge.
 MIN_FACE = faces.FaceFilter(min_side=48)
 USE_FACES = ("auto", "yes", "no")
+
+
+def unmeasurable_exposure(preview: NDArray[Any]) -> str:
+    """The reason, if the preview is too dark or too bright to measure its sharpness (mean
+    luma beyond the `exposure` judge's default limits), else an empty string."""
+    gray = cv2.cvtColor(preview, cv2.COLOR_BGR2GRAY) if preview.ndim == 3 else preview
+    mean = float(gray.mean())
+    if mean < MIN_MEAN_LUMA:
+        return f"too dark to judge the sharpness (mean luma {mean:.0f})"
+    if mean > MAX_MEAN_LUMA:
+        return f"too bright to judge the sharpness (mean luma {mean:.0f})"
+    return ""
 
 
 def sharpness_score(preview: NDArray[Any]) -> float:
@@ -78,6 +91,10 @@ class BlurJudge:
 
     If a face is found (`use_faces`), the photo is also kept when the largest face is sharp
     enough (`face_sharpness`): a portrait with a soft background is not blurry.
+
+    A preview that is far too dark or too bright has no measurable sharpness (noise or clipped
+    areas decide the score): a photo that fails the sharpness test is then rejected with that
+    reason ("too dark to judge the sharpness"), not as blurry.
     """
 
     name = "blur"
@@ -109,6 +126,7 @@ class BlurJudge:
         threshold = float(ctx.options.get("threshold", THRESHOLDS[strictness]))
         face_threshold = float(ctx.options.get("face_threshold", FACE_THRESHOLDS[strictness]))
         preview = load_preview(photo)
+        unmeasurable = unmeasurable_exposure(preview)
         sharpness = sharpness_score(preview)
         scores = {"sharpness": sharpness}
         use_faces = ctx.options.get("use_faces", "auto")
@@ -125,6 +143,8 @@ class BlurJudge:
             scores["face_sharpness"] = face_sharpness
         if sharpness >= threshold or (face_sharpness or 0.0) >= face_threshold:
             return Verdict(keep=True, scores=scores, hints=hints)
+        if unmeasurable:
+            return Verdict(keep=False, reason=unmeasurable, scores=scores, hints=hints)
         reason = f"blurry (sharpness {sharpness:.0f} < {threshold:g}"
         if face_sharpness is not None:
             reason += f", face sharpness {face_sharpness:.0f} < {face_threshold:g}"
