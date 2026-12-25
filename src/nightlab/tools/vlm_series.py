@@ -7,6 +7,7 @@ from typing import Any
 from nightlab import vlm
 from nightlab.tools.base import ToolContext, Verdict, check_number
 from nightlab.tools.judge_series import SeriesJudge, SeriesShot
+from nightlab.tools.ranking import group_details
 from nightlab.tools.vlm_base import VlmToolBase
 from nightlab.vlm.images import photo_preview
 
@@ -140,8 +141,10 @@ class VlmSeriesJudge(VlmToolBase, SeriesJudge):
             scores = {"series_id": float(series_id), "series_size": float(len(members))}
             hints = tuple(decision.shot.hints)
             details = {
+                **group_details(
+                    "series", (m.photo.stem for m in members), kept_stems, decision.best
+                ),
                 "series": series_id,
-                "best": decision.best,
                 "reason": decision.reason,
                 "same_scene": not also_kept,
                 "also_kept": also_kept,

@@ -26,7 +26,7 @@ from nightlab.tools.exif import (
 )
 from nightlab.tools.external import version_problem
 from nightlab.tools.judge_blur import sharpness_score
-from nightlab.tools.ranking import present_rank_keys, rank_tuple
+from nightlab.tools.ranking import group_details, present_rank_keys, rank_tuple
 
 log = logging.getLogger(__name__)
 
@@ -183,6 +183,12 @@ class SeriesJudge:
             key=lambda m: (rank_tuple(m.scores, keys), m.time or 0.0, m.photo.stem),
         )
         best = ranked[0].photo.stem
+        details = group_details(
+            "series",
+            (m.photo.stem for m in members),
+            (m.photo.stem for m in ranked[:keep]),
+            best,
+        )
         for position, member in enumerate(ranked):
             scores = {"series_id": float(series_id), "series_size": float(len(members))}
             if computed:
@@ -191,13 +197,16 @@ class SeriesJudge:
             if hint and position == 0 and len(members) > keep:
                 hints += (hint,)
             if position < keep:
-                verdicts[member.photo.stem] = Verdict(keep=True, scores=scores, hints=hints)
+                verdicts[member.photo.stem] = Verdict(
+                    keep=True, scores=scores, hints=hints, details=details
+                )
             else:
                 verdicts[member.photo.stem] = Verdict(
                     keep=False,
                     reason=f"series: alternative to {best}",
                     scores=scores,
                     hints=hints,
+                    details=details,
                 )
 
 

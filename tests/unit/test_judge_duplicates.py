@@ -57,6 +57,27 @@ def test_best_of_near_identical_frames_is_kept(tmp_path: Path) -> None:
     assert verdicts["A2"].scores["duplicate_size"] == 3
 
 
+def test_duplicates_report_a_group_key_and_the_group(tmp_path: Path) -> None:
+    base = scene(1)
+    paths = [
+        save(tmp_path / "A1.jpg", cv2.GaussianBlur(base, (0, 0), 1.5)),
+        save(tmp_path / "A2.jpg", sharpen_noise(base)),
+        save(tmp_path / "A3.jpg", cv2.GaussianBlur(base, (0, 0), 3)),
+        save(tmp_path / "B1.jpg", scene(2)),
+    ]
+    verdicts = run(photos(paths))
+    for stem in ("A1", "A2", "A3"):
+        assert dict(verdicts[stem].details) == {
+            "group_key": "A1",
+            "group_kind": "duplicates",
+            "members": ["A1", "A2", "A3"],
+            "kept": ["A2"],
+            "best": "A2",
+        }
+    assert verdicts["A2"].scores["duplicate_group"] == 1  # the numeric ids stay
+    assert dict(verdicts["B1"].details) == {}
+
+
 def test_different_scenes_are_not_duplicates(tmp_path: Path) -> None:
     paths = [save(tmp_path / f"S{i}.jpg", scene(i)) for i in (1, 2, 3)]
     assert all(v.keep for v in run(photos(paths)).values())
@@ -323,3 +344,29 @@ def test_a_file_whose_size_cannot_be_read_is_not_dropped_by_resolution(
     scores = {"A1": {"sharpness": 100.0}, "B1": {"sharpness": 150.0}}
     verdicts = run(photos(paths, scores), rank_by=["sharpness"])
     assert verdicts["B1"].keep and verdicts["A1"].reason == "duplicate of B1"
+
+
+def test_leftover_frames_form_their_own_group_with_their_own_key(tmp_path: Path) -> None:
+    base = scene(7)
+    near_b, near_c = base.copy(), base.copy()
+    near_b[:150, :200] = 255 - near_b[:150, :200]
+    near_c[:150, 600:] = 255 - near_c[:150, 600:]
+    paths = [
+        save(tmp_path / "A1.jpg", base),
+        save(tmp_path / "B1.jpg", near_b),
+        save(tmp_path / "C1.jpg", near_c),
+        save(tmp_path / "D1.jpg", near_c),
+    ]
+    scores = {
+        "A1": {"sharpness": 1.0},
+        "B1": {"sharpness": 9.0},
+        "C1": {"sharpness": 5.0},
+        "D1": {"sharpness": 4.0},
+    }
+    verdicts = run(photos(paths, scores), hash_distance=6)
+    assert dict(verdicts["B1"].details) == dict(verdicts["A1"].details)
+    assert verdicts["A1"].details["members"] == ["A1", "B1"]
+    assert verdicts["A1"].details["group_key"] == "A1" and verdicts["A1"].details["best"] == "B1"
+    assert dict(verdicts["C1"].details) == dict(verdicts["D1"].details)
+    assert verdicts["C1"].details["members"] == ["C1", "D1"]
+    assert verdicts["C1"].details["group_key"] == "C1" and verdicts["C1"].details["kept"] == ["C1"]

@@ -118,6 +118,35 @@ def test_invalid_choice_is_retried(tmp_path: Path) -> None:
     assert report.problems[0].kind == "out_of_range"
 
 
+def test_vlm_members_report_the_group(tmp_path: Path) -> None:
+    verdicts, _, _ = run(burst(tmp_path, 3), [best(2, "eyes open")])
+    for stem in ("S1", "S2", "S3"):
+        details = verdicts[stem].details
+        assert details["group_key"] == "S1" and details["group_kind"] == "series"
+        assert details["members"] == ["S1", "S2", "S3"]
+        assert details["kept"] == ["S2"] and details["best"] == "S2"
+        assert details["reason"] == "eyes open"  # the model's reason stays
+
+
+def test_vlm_with_another_scene_lists_every_kept_shot_and_the_scene_best(tmp_path: Path) -> None:
+    verdicts, _, _ = run(burst(tmp_path, 4), [best(2, "sharp", same_scene=False, also_keep=[4])])
+    for stem in ("S1", "S2", "S3", "S4"):
+        assert verdicts[stem].details["group_key"] == "S1"
+        assert verdicts[stem].details["kept"] == ["S2", "S4"]
+    assert verdicts["S1"].details["best"] == "S2" and verdicts["S4"].details["best"] == "S4"
+
+
+def test_the_fallback_reports_the_group_too(tmp_path: Path) -> None:
+    photos = burst(tmp_path, 3)
+    for item, value in zip(photos, (1.0, 9.0, 5.0), strict=True):
+        object.__setattr__(item, "scores", {"sharpness": value})
+    verdicts, _, _ = run(photos, ["x", "y", "z"], {"rank_by": ["sharpness"]})
+    for stem in ("S1", "S2", "S3"):
+        details = verdicts[stem].details
+        assert (details["group_key"], details["group_kind"]) == ("S1", "series")
+        assert details["kept"] == ["S2"] and details["best"] == "S2"
+
+
 def test_a_failing_model_falls_back_to_score_ranking_and_says_so(tmp_path: Path) -> None:
     photos = burst(tmp_path, 3)
     for item, value in zip(photos, (1.0, 9.0, 5.0), strict=True):

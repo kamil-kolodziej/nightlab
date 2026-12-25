@@ -95,6 +95,43 @@ def test_three_shots_within_a_second_keep_the_sharpest(tmp_path: Path) -> None:
         assert verdicts[stem].reason == "series: alternative to S2"
 
 
+def test_series_members_report_a_stable_group_key_and_the_group(tmp_path: Path) -> None:
+    photos = [
+        shot(write(tmp_path / "S1.jpg", scene("A"), sub="00"), {"sharpness": 100.0}),
+        shot(write(tmp_path / "S2.jpg", scene("A"), sub="30"), {"sharpness": 900.0}),
+        shot(write(tmp_path / "S3.jpg", scene("A"), sub="60"), {"sharpness": 400.0}),
+        shot(write(tmp_path / "S4.jpg", scene("B"), taken="2026:01:02 03:10:00")),
+    ]
+    verdicts = run(photos)
+    for stem in ("S1", "S2", "S3"):
+        assert dict(verdicts[stem].details) == {
+            "group_key": "S1",
+            "group_kind": "series",
+            "members": ["S1", "S2", "S3"],
+            "kept": ["S2"],
+            "best": "S2",
+        }
+    assert verdicts["S2"].scores["series_id"] == 1.0  # the numeric ids stay
+    assert dict(verdicts["S4"].details) == {}  # a lone shot is no group
+
+
+def test_the_group_key_survives_a_later_run_that_adds_photos(tmp_path: Path) -> None:
+    first = [
+        shot(write(tmp_path / "S2.jpg", scene("A"), sub="30"), {"sharpness": 900.0}),
+        shot(write(tmp_path / "S3.jpg", scene("A"), sub="60"), {"sharpness": 400.0}),
+    ]
+    early = shot(write(tmp_path / "S1.jpg", scene("A"), sub="00"), {"sharpness": 100.0})
+    other = shot(write(tmp_path / "T1.jpg", scene("B"), taken="2026:01:02 03:10:00"), {})
+    other2 = shot(write(tmp_path / "T2.jpg", scene("B"), taken="2026:01:02 03:10:00", sub="30"), {})
+    again = run(first)
+    assert {v.details["group_key"] for v in again.values()} == {"S2"}
+    # a new series that starts with another name gets its own key, an old one keeps its key
+    later = run([*first, other, other2])
+    assert {later[s].details["group_key"] for s in ("S2", "S3")} == {"S2"}
+    assert {later[s].details["group_key"] for s in ("T1", "T2")} == {"T1"}
+    assert run([*first, early])["S3"].details["group_key"] == "S1"  # new first member: new key
+
+
 def test_same_time_but_different_scenes_stay_separate(tmp_path: Path) -> None:
     photos = [
         shot(write(tmp_path / "S1.jpg", scene("A")), {"sharpness": 100.0}),

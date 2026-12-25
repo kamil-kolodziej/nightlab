@@ -1,6 +1,7 @@
-"""Ranking helper shared by the cull judges `duplicates` and `series`."""
+"""Helpers shared by the cull judges `duplicates` and `series`: ranking and group details."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any
 
 
 def present_rank_keys(
@@ -22,3 +23,19 @@ def present_rank_keys(
 def rank_tuple(own: Mapping[str, float], keys: Sequence[str]) -> tuple[float, ...]:
     """Sort key of one photo: best first on every key, a missing score after all others."""
     return tuple(-own[key] if key in own else float("inf") for key in keys)
+
+
+def group_details(
+    kind: str, members: Iterable[str], kept: Iterable[str], best: str
+) -> dict[str, Any]:
+    """What every judge of a group reports about it in `Verdict.details`: the key (the first
+    member's name, so the same members give the same key in every run), the kind
+    (`"series"` or `"duplicates"`), the members and the kept ones in name order, and the best."""
+    names = sorted(members)
+    return {
+        "group_key": names[0],
+        "group_kind": kind,
+        "members": names,
+        "kept": sorted(kept),
+        "best": best,
+    }

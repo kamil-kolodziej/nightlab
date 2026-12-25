@@ -21,7 +21,7 @@ from nightlab.tools.base import (
 )
 from nightlab.tools.imageio import open_checked, tiff_dimensions
 from nightlab.tools.judge_blur import sharpness_score
-from nightlab.tools.ranking import present_rank_keys
+from nightlab.tools.ranking import group_details, present_rank_keys
 
 log = logging.getLogger(__name__)
 
@@ -145,16 +145,25 @@ class DuplicatesJudge:
             {m.photo.stem: m.scores for m in contenders if m is best or m in twins},
         )
         scores = {"duplicate_group": float(group_id), "duplicate_size": float(len(twins) + 1)}
+        details = group_details(
+            "duplicates", (m.photo.stem for m in [best, *twins]), [best.photo.stem], best.photo.stem
+        )
         for member in [best, *twins]:
             own = dict(scores)
             if sharpness:
                 own["sharpness"] = sharpness[member.photo.stem]
             if member is best:
                 hints = [*member.hints, hint] if hint else member.hints
-                verdicts[member.photo.stem] = Verdict(True, scores=own, hints=hints)
+                verdicts[member.photo.stem] = Verdict(
+                    True, scores=own, hints=hints, details=details
+                )
             else:
                 verdicts[member.photo.stem] = Verdict(
-                    False, f"duplicate of {best.photo.stem}", scores=own, hints=member.hints
+                    False,
+                    f"duplicate of {best.photo.stem}",
+                    scores=own,
+                    hints=member.hints,
+                    details=details,
                 )
         return [m for m in members if m is not best and all(m is not twin for twin in twins)]
 
