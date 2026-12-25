@@ -43,7 +43,8 @@ measurable sharpness: the noise or the clipped areas decide the score. If such a
 the sharpness test, `blur` rejects it with the reason "too dark to judge the sharpness (mean
 luma 4)" (or "too bright ...") instead of "blurry (...)"; it does not say the photo is out of
 focus. A photo that passes the test is kept as usual. The two limits are the default (`"low"`)
-mean luma limits of `exposure` and are not options of `blur`. With `exposure` listed before
+mean luma limits of `exposure`; `blur` always uses these defaults, whatever options
+`exposure` has. With `exposure` listed before
 `blur`, `exposure` rejects such a photo first with its own reason.
 
 ### `exposure`

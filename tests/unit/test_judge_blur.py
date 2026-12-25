@@ -85,8 +85,13 @@ def test_a_photo_too_bright_to_measure_is_not_called_blurry(tmp_path: Path) -> N
 
 
 def test_a_sharp_dark_photo_is_still_kept(tmp_path: Path) -> None:
-    dark = (noise_image().astype(np.float32) / 6).astype(np.uint8)  # mean about 21, sharp
-    assert judge_file(save(tmp_path / "dim.jpg", dark)).keep
+    """Stars on a black sky: darker than the limit, but sharp, so not rejected."""
+    rng = np.random.default_rng(0)
+    sky = np.full((800, 1000, 3), 3, dtype=np.uint8)
+    sky[rng.integers(0, 800, 2000), rng.integers(0, 1000, 2000)] = 255
+    assert sky.mean() < 8
+    verdict = judge_file(save(tmp_path / "stars.jpg", sky))
+    assert verdict.keep and verdict.scores["sharpness"] >= 50
 
 
 def test_a_blurry_photo_of_normal_brightness_is_still_rejected(tmp_path: Path) -> None:

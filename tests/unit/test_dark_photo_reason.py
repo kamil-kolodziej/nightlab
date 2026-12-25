@@ -30,9 +30,15 @@ def rejection(tmp_path: Path, order: str) -> tuple[str, str]:
     return entry["tool"], entry["reason"]
 
 
-@pytest.mark.parametrize("order", ['["blur", "exposure"]', '["exposure", "blur"]'])
-def test_very_dark_photo_is_rejected_as_too_dark(tmp_path: Path, order: str) -> None:
-    _tool, reason = rejection(tmp_path, order)
+@pytest.mark.parametrize(
+    ("order", "rejecting_tool"),
+    [('["blur", "exposure"]', "blur"), ('["exposure", "blur"]', "exposure")],
+)
+def test_very_dark_photo_is_rejected_as_too_dark(
+    tmp_path: Path, order: str, rejecting_tool: str
+) -> None:
+    tool, reason = rejection(tmp_path, order)
+    assert tool == rejecting_tool
     assert reason.startswith("too dark")
 
 

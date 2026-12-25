@@ -63,6 +63,17 @@ def test_blurry_face_and_frame_is_rejected_with_both_numbers(
     assert verdict.scores["face_sharpness"] < 25
 
 
+def test_dark_photo_with_a_soft_face_is_rejected_as_too_dark(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    one_face(monkeypatch)
+    dark = (frame(face_sharp=False).astype(np.float32) / 32).astype(np.uint8)
+    verdict = judge(save(tmp_path, dark))
+    assert not verdict.keep
+    assert verdict.reason.startswith("too dark to judge the sharpness (mean luma ")
+    assert verdict.scores["face_sharpness"] < 25
+
+
 def test_sharp_frame_is_kept_whatever_the_face(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
