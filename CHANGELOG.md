@@ -9,6 +9,10 @@
   notes to each other (`notes-*.json` files in `vlm-cache` are no longer written; existing ones are ignored and removed by `nightlab clean`). Each tool's
   prompt now depends only on its own input. The `vlm_edit` prompt is now version 3, so cached
   `vlm_edit` answers are asked again.
+- **Dry run and name clashes:** `--dry-run` now refuses input files whose names clash after
+  `rename = "date"` or differ only in letter case, with the same message and exit code 1 as the
+  real run. Before, it showed a normal plan when the new files clashed with each other, or when
+  the input of a job that did not exist yet had such a clash.
 - **`duplicates` twins:** a frame is rejected as `duplicate of <best>` only if it is within
   `hash_distance` of that best frame. Before, every frame within the distance of the first frame
   of the group was rejected, even when it was far from the best one. Such frames now form groups

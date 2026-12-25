@@ -151,3 +151,62 @@ def test_case_only_differences_are_fine_when_renaming_separates_them(tmp_path: P
     raw_with_date(inp / "img_1.jpg", "2026:03:05 10:20:30")
     folder = job_for(tmp_path, inp, "link")
     assert names(folder) == ["20260304-102030-IMG_1.JPG", "20260305-102030-img_1.jpg"]
+
+
+# ------------------------------------------------- the dry run refuses the same name clashes
+def clash_input(folder: Path, kind: str) -> Path:
+    """An input whose files clash after the import: `rename` (same name after renaming) or
+    `case` (stems that differ only in letter case)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    if kind == "rename":
+        make_source_jpeg(folder / "A.JPG", taken="2026:01:02 03:04:05")
+        (folder / "20260102-030405-A.JPG").write_bytes(b"no date in here")
+    else:
+        for name in ("IMG_2.ARW", "img_2.JPG"):
+            (folder / name).write_bytes(f"content-of-{name}".encode())
+        if len(list(folder.iterdir())) < 2:
+            pytest.skip("the test folder is on a case-insensitive filesystem")
+    return folder
+
+
+CLASH_MESSAGE = {"rename": "same name", "case": "differ only in letter case"}
+
+
+@pytest.mark.parametrize("kind", ["rename", "case"])
+def test_dry_run_refuses_a_name_clash_in_the_input_of_a_new_job(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    inp = clash_input(tmp_path / "in", kind)
+    extra = '\n[options.link]\nrename = "date"\n' if kind == "rename" else ""
+    config = write_config(tmp_path / "c.toml", extra=extra, import_tool="link")
+    out = tmp_path / "out"
+    args = ["run", "--input", str(inp), "--output", str(out), "--config", str(config)]
+    assert main([*args, "--dry-run"]) == 1
+    dry_err = capsys.readouterr().err
+    assert CLASH_MESSAGE[kind] in dry_err
+    assert not out.exists()
+    assert main(args) == 1  # the real run says the same
+    assert capsys.readouterr().err == dry_err
+
+
+@pytest.mark.parametrize("kind", ["rename", "case"])
+def test_dry_run_refuses_new_files_that_clash_only_with_each_other(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    inp = tmp_path / "in"
+    inp.mkdir()
+    make_source_jpeg(inp / "OLD.JPG", taken="2026:03:04 10:20:30")
+    extra = '\n[options.link]\nrename = "date"\n' if kind == "rename" else ""
+    config = write_config(tmp_path / "c.toml", extra=extra, import_tool="link")
+    out = tmp_path / "out"
+    args = ["run", "--input", str(inp), "--output", str(out), "--config", str(config)]
+    assert main(args) == 0
+    clash_input(inp, kind)  # the clashing files are both new
+    capsys.readouterr()
+    before = sorted(str(p) for p in out.rglob("*"))
+    assert main([*args, "--dry-run"]) == 1
+    dry_err = capsys.readouterr().err
+    assert CLASH_MESSAGE[kind] in dry_err
+    assert sorted(str(p) for p in out.rglob("*")) == before
+    assert main(args) == 1  # the real run says the same
+    assert capsys.readouterr().err == dry_err

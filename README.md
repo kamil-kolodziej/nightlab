@@ -293,6 +293,8 @@ warnings (including those of the input rescan), hints, scores of every evaluated
 The layout of `report.json` is internal and may change between versions; do not build scripts
 on its keys.
 `--dry-run` runs no tools and writes nothing; steps with judges show `?` as rejected.
+It refuses the same input name clashes as a real run (names that clash after
+`rename = "date"` or differ only in letter case), with the same message and exit code 1.
 A dry run is a forecast, not a copy of the real report:
 
 - Intermediate steps may show `done` in a dry run, while the report of the real run shows 0

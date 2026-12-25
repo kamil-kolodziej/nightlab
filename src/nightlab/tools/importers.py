@@ -61,7 +61,7 @@ class _ImportBase:
         files = supported_files(input_dir)
         if only is not None:
             files = [source for source in files if source.name in only]
-        targets = self._target_names(files, ctx.options.get("rename", "none"))
+        targets = self.target_names(files, ctx.options.get("rename", "none"))
         created = []
         for source in files:
             target = import_dir / targets[source]
@@ -73,7 +73,7 @@ class _ImportBase:
         return created
 
     @staticmethod
-    def _target_names(files: list[Path], rename: str) -> dict[Path, str]:
+    def target_names(files: list[Path], rename: str) -> dict[Path, str]:
         """File name in the job for each source file; raises `ImportInputError` on a clash."""
         names = {source: source.name for source in files}
         if rename == "date":

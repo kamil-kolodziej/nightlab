@@ -161,6 +161,20 @@ def check_import_input(tool: Any, import_name: str | None, input_dir: Path | Non
         )
 
 
+def check_import_names(
+    tool: Any, import_name: str | None, files: list[Path], config: PipelineConfig
+) -> None:
+    """Refuse `files` whose names would clash in the import folder, as the real import does
+    (raises JobError). For a dry run, which does not import; a tool without the check is
+    skipped."""
+    target_names = getattr(tool, "target_names", None)
+    if target_names is not None and import_name is not None:
+        try:
+            target_names(files, config.options.get(import_name, {}).get("rename", "none"))
+        except ImportInputError as exc:
+            raise JobError(str(exc)) from exc
+
+
 def import_new_photos(
     job: Job,
     input_dir: Path | None,
@@ -223,6 +237,8 @@ def import_new_photos(
             + ", ".join(ambiguous)
             + " (e.g. A.ARW and A.DNG); resolve and retry"
         )
+    if dry_run and fresh:
+        check_import_names(tool, import_name, fresh, config)
     if dry_run or not added:
         return stems
     created: list[Path] = []

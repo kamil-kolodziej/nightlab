@@ -28,6 +28,7 @@ from nightlab.job import (
     Job,
     JobError,
     check_import_input,
+    check_import_names,
     create_job,
     import_new_photos,
     job_exists,
@@ -349,7 +350,9 @@ def _dry_run(
     seeds: dict[str, int] = {}
     imported = None
     if tool is not None and tool.needs_input:
-        seeds = {stem: 1 for stem in {p.stem for p in supported_files(args.input)}}
+        files = supported_files(args.input)
+        check_import_names(tool, name, files, config)
+        seeds = {stem: 1 for stem in {p.stem for p in files}}
         imported = len(seeds)
     return run(
         Job(args.output), config, registry, dry_run=True, initial_positions=seeds, imported=imported
