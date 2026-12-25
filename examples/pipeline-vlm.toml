@@ -89,9 +89,7 @@ vignetting = 0.5
 iterations = 2
 max_exposure = 1.0          # EV, summed over all rounds
 max_other = 0.6
-max_temperature = 0.15      # white balance is limited separately: warming turns skin orange
-max_tint = 0.15
-skin_guard = true           # scales warming and colour boosts back if faces would look unnatural
+skin_guard = true           # scales colour boosts back if faces would look unnatural
 
 [options.vlm_local]
 max_regions = 3

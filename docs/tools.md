@@ -294,11 +294,12 @@ Setup, the `[vlm]` table and an overview are in the [README](../README.md#local-
 - `vlm_edit` (develop, after `basic`): up to `iterations` (default 2) rounds; each round the
   model sees the photo with the corrections so far (and the ISO, shutter time, aperture and focal
   length) and suggests more `adjust` parameters,
-  or says it is done. The prompt asks for natural, neutral skin and says not to warm scenes
-  that are already lit by warm artificial light. The sums over the rounds are limited by
-  `max_exposure` (1.0 EV), `max_temperature` (0.15), `max_tint` (0.15) and `max_other` (0.6)
-  and applied once to the original, after the [skin guard](#skin-guard) (`skin_guard = true`).
-  `max_temperature = 0` or `max_tint = 0` means "never touch".
+  or says it is done. The model has no white-balance controls (`temperature` and `tint` are not
+  in its schema, prompt or answers; white balance comes from the camera and the develop step);
+  its prompt asks for natural, neutral skin. The sums over the rounds are limited by
+  `max_exposure` (1.0 EV) and `max_other` (0.6) and applied once to the original, after the
+  [skin guard](#skin-guard) (`skin_guard = true`). The options `max_temperature` and `max_tint`
+  of earlier versions are gone and are now rejected as unknown options.
 - `vlm_local` (local): up to `max_regions` (default 3) edits of `sky`, `main_subject`, `faces`
   or `background` with `exposure_ev`, `contrast`, `saturation` and `temperature`, clamped by
   `max_exposure` (0.7) and `max_other` (0.4). The model gives each box as integers on its own

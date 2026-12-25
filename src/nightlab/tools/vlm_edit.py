@@ -23,26 +23,26 @@ from nightlab.tools.vlm_base import VlmToolBase
 from nightlab.vlm.images import encode_jpeg
 
 PROMPT_NAME = "vlm_edit"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 DEFAULT_ITERATIONS = 2
 MAX_ITERATIONS = 5
 DEFAULT_MAX_EXPOSURE = 1.0
 DEFAULT_MAX_OTHER = 0.6
-#: Colour temperature and tint are limited separately: warming everything turns skin orange.
-DEFAULT_MAX_TEMPERATURE = 0.15
-DEFAULT_MAX_TINT = 0.15
+#: White balance belongs to the camera and the develop step: the model does not touch it.
+WHITE_BALANCE = ("temperature", "tint")
+EDIT_PARAMETERS = {k: v for k, v in PARAMETERS.items() if k not in WHITE_BALANCE}
 
 SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         **{
             name: {"type": "number", "minimum": low, "maximum": high}
-            for name, (low, high) in PARAMETERS.items()
+            for name, (low, high) in EDIT_PARAMETERS.items()
         },
         "done": {"type": "boolean"},
         "rationale": {"type": "string", "maxLength": 240},
     },
-    "required": [*PARAMETERS, "done", "rationale"],
+    "required": [*EDIT_PARAMETERS, "done", "rationale"],
     "additionalProperties": False,
 }
 
@@ -76,20 +76,11 @@ class VlmEdit(VlmToolBase):
         return [
             *check_unknown_options(
                 options,
-                {
-                    "iterations",
-                    "max_exposure",
-                    "max_other",
-                    "max_temperature",
-                    "max_tint",
-                    "skin_guard",
-                },
+                {"iterations", "max_exposure", "max_other", "skin_guard"},
             ),
             *check_number(options, "iterations", 1, MAX_ITERATIONS, integer=True),
             *check_number(options, "max_exposure", 0, 2.0, low_open=True),
             *check_number(options, "max_other", 0, 1.0, low_open=True),
-            *check_number(options, "max_temperature", 0, 1.0),
-            *check_number(options, "max_tint", 0, 1.0),
             *(
                 ["skin_guard must be true or false"]
                 if not isinstance(options.get("skin_guard", True), bool)
@@ -103,7 +94,7 @@ class VlmEdit(VlmToolBase):
     def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
         runtime = vlm.active_runtime()
         iterations = int(ctx.options.get("iterations", DEFAULT_ITERATIONS))
-        limits = {name: self._limit(name, ctx) for name in PARAMETERS}
+        limits = {name: self._limit(name, ctx) for name in EDIT_PARAMETERS}
         edit = load_edit(input_path)
         height, width = edit.image.shape[:2]
         side = runtime.settings.preview_side
@@ -113,7 +104,7 @@ class VlmEdit(VlmToolBase):
             size = (max(1, round(width * shrink)), max(1, round(height * shrink)))
             preview = cv2.resize(edit.image, size, interpolation=cv2.INTER_AREA)
         info = exif_summary(read_metadata(ctx.source_files))
-        total = dict.fromkeys(PARAMETERS, 0.0)
+        total = dict.fromkeys(EDIT_PARAMETERS, 0.0)
         log: list[dict[str, Any]] = []
         for iteration in range(1, iterations + 1):
             shown = adjust_image(preview, AdjustParams(**total))
@@ -132,9 +123,9 @@ class VlmEdit(VlmToolBase):
             )
             if answer is None:
                 break
-            proposed = {n: float(answer[n]) for n in PARAMETERS if float(answer[n]) != 0}
+            proposed = {n: float(answer[n]) for n in EDIT_PARAMETERS if float(answer[n]) != 0}
             clamped = []
-            for name in PARAMETERS:
+            for name in EDIT_PARAMETERS:
                 wanted = total[name] + float(answer[name])
                 kept = max(-limits[name], min(limits[name], wanted)) + 0.0  # no negative zero
                 if kept != wanted:
@@ -173,10 +164,6 @@ class VlmEdit(VlmToolBase):
         options = ctx.options
         if name == "exposure_ev":
             return float(options.get("max_exposure", DEFAULT_MAX_EXPOSURE))
-        if name == "temperature":
-            return float(options.get("max_temperature", DEFAULT_MAX_TEMPERATURE))
-        if name == "tint":
-            return float(options.get("max_tint", DEFAULT_MAX_TINT))
         return float(options.get("max_other", DEFAULT_MAX_OTHER))
 
     @staticmethod

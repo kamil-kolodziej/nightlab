@@ -10,17 +10,17 @@ import numpy as np
 import pytest
 
 from nightlab import vlm
-from nightlab.tools.adjust import PARAMETERS, AdjustParams, adjust_image
+from nightlab.tools.adjust import AdjustParams, adjust_image
 from nightlab.tools.base import ToolContext
 from nightlab.tools.imageio import read_icc_profile, read_image, to_float, write_tiff16
-from nightlab.tools.vlm_edit import VlmEdit
+from nightlab.tools.vlm_edit import EDIT_PARAMETERS, SCHEMA, VlmEdit
 from nightlab.vlm import VlmSettings
 from tests.conftest import make_source_jpeg, srgb_profile_bytes
 from tests.vlm_fakes import installed, make_runtime
 
 
 def params(done: bool = False, rationale: str = "because", **values: float) -> dict[str, Any]:
-    base: dict[str, Any] = {name: 0.0 for name in PARAMETERS}
+    base: dict[str, Any] = {name: 0.0 for name in EDIT_PARAMETERS}
     base.update(values)
     return {**base, "done": done, "rationale": rationale}
 
@@ -228,3 +228,38 @@ def test_the_answers_are_cached(photo: Path, tmp_path: Path) -> None:
 def test_a_foreign_script_in_the_rationale_is_removed(photo: Path) -> None:
     _, ctx, _, _ = run_tool(photo, [params(done=True, rationale="natural 昏 light")])
     assert ctx.applied["iterations"][0]["rationale"] == "natural light"
+
+
+# -------------------------------------------------------------------- no white balance
+WHITE_BALANCE = ("temperature", "tint")
+
+
+def test_the_schema_and_the_prompt_have_no_white_balance() -> None:
+    for name in WHITE_BALANCE:
+        assert name not in SCHEMA["properties"] and name not in SCHEMA["required"]
+    prompt = vlm.load_prompt("vlm_edit")
+    assert prompt.version >= 5
+    assert not any(word in prompt.text.lower() for word in WHITE_BALANCE)
+
+
+@pytest.mark.parametrize("name", ["max_temperature", "max_tint"])
+def test_the_white_balance_limits_are_unknown_options(name: str) -> None:
+    errors = VlmEdit().validate_options({name: 0.1})
+    assert any(f"unknown option '{name}'" in e for e in errors)
+
+
+def test_an_answer_with_white_balance_is_rejected_and_nothing_is_applied(photo: Path) -> None:
+    answer = {n: 0.0 for n in SCHEMA["properties"] if n not in ("done", "rationale")}
+    answer.update(done=True, rationale="because", exposure_ev=0.4, temperature=0.3)
+    result, ctx, _, report = run_tool(photo, [answer])
+    assert result.read_bytes() == photo.read_bytes() and ctx.applied["total"] == {}
+    assert report.problems[-1].fallback
+
+
+def test_applied_edits_never_contain_white_balance(photo: Path) -> None:
+    names = [n for n in SCHEMA["properties"] if n not in ("done", "rationale")]
+    answer = {**dict.fromkeys(names, 0.1), "done": True, "rationale": "because"}
+    _, ctx, _, _ = run_tool(photo, [answer], {"max_other": 1.0})
+    assert sorted(ctx.applied["total"]) == sorted(names)
+    assert not any(n in ctx.applied["total"] for n in WHITE_BALANCE)
+    assert not any(n in ctx.applied["iterations"][0]["proposed"] for n in WHITE_BALANCE)

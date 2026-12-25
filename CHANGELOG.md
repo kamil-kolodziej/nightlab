@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`vlm_edit` no longer edits white balance:** the model is not asked for `temperature` and
+  `tint` any more (they are removed from its schema, prompt and applied parameters); white
+  balance comes from the camera and the develop step. Exposure, contrast, tone, saturation and
+  vibrance are as before, and the skin guard still checks the colour edits. The options
+  `max_temperature` and `max_tint` of `vlm_edit` are removed: a pipeline that sets them now
+  fails validation with an unknown-option error, so delete them. The prompt is version 5, so
+  cached `vlm_edit` answers are asked again. `adjust` keeps its `temperature` and `tint`.
 - **`vlm_local` skips an implausible sky:** a `sky` edit whose mask does not start in the top
   20 % of the picture, or whose centre of mass is in the lower half (a window low or in the
   middle of a wall, or a sky first visible below the top 20 %), is not applied and leaves the

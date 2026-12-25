@@ -194,7 +194,6 @@ Found on a mixed test set with 0.4.1, to be improved:
   on a plain background). Set a lower `threshold`, or restore them (see below).
 - `duplicates` ranks by sharpness of the preview, so a recompressed, smaller copy can win over
   the original.
-- `vlm_edit` (Qwen3-VL-8B) tends to cool photos; `max_temperature` limits it.
 
 ## Rejection
 
@@ -273,7 +272,7 @@ preview_side = 1280            # long side of the previews sent to the model
   with the model's reasons.
 - **Cache:** valid answers are stored in `OUT/.nightlab/vlm-cache/`, so a re-run never asks
   again. Prompts are versioned and the version is part of the cache key: `vlm_judge` (3),
-  `vlm_series` (4), `vlm_edit` (4), `vlm_local` (3), `vlm_crop` (3).
+  `vlm_series` (4), `vlm_edit` (5), `vlm_local` (3), `vlm_crop` (3).
 - **Skin guard:** `vlm_edit`, `vlm_local` (and `adjust` with `skin_guard = true`) measure the
   skin colour of every face before and after the edit and scale the colour edits back if
   skin would turn orange or leave the natural range (`vlm_local` scales only the region edits
