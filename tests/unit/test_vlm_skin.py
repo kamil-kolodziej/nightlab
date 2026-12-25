@@ -52,16 +52,16 @@ def skin_photo(path: Path, rgb: tuple[int, int, int] = PALE) -> Path:
     return path
 
 
-WARM = {"max_other": 1.0}
+BOOST = {"max_other": 1.0}
 RED_LIT = (200, 90, 100)  # a face under red stage light: hue below the natural range
 
 
-def test_vlm_edit_scales_a_warm_edit_that_would_turn_skin_orange(
+def test_vlm_edit_scales_a_saturation_boost_that_would_turn_skin_orange(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     install_detector(monkeypatch, lambda image: [yunet_row(*FACE)])
     photo = skin_photo(tmp_path / "A.tif")
-    result, ctx, _, _ = run_tool(photo, [params(done=True, saturation=0.7)], WARM)
+    result, ctx, _, _ = run_tool(photo, [params(done=True, saturation=0.7)], BOOST)
     kept = ctx.applied["total"].get("saturation", 0.0)
     assert kept < 0.7
     assert any("skin" in hint for hint in ctx.hints)
@@ -76,7 +76,7 @@ def test_vlm_edit_without_the_guard_applies_the_proposal(
     detector = install_detector(monkeypatch, lambda image: [yunet_row(*FACE)])
     photo = skin_photo(tmp_path / "A.tif")
     _, ctx, _, _ = run_tool(
-        photo, [params(done=True, saturation=0.7)], {**WARM, "skin_guard": False}
+        photo, [params(done=True, saturation=0.7)], {**BOOST, "skin_guard": False}
     )
     assert detector.calls == 0 and "skin_guard" not in ctx.applied
     assert ctx.applied["total"]["saturation"] == pytest.approx(0.7)
@@ -107,7 +107,7 @@ def test_the_question_is_not_asked_again_for_the_guard(
 ) -> None:
     install_detector(monkeypatch, lambda image: [yunet_row(*FACE)])
     photo = skin_photo(tmp_path / "A.tif")
-    _, _, transport, _ = run_tool(photo, [params(done=True, saturation=0.7)], WARM)
+    _, _, transport, _ = run_tool(photo, [params(done=True, saturation=0.7)], BOOST)
     assert len(transport.payloads) == 1  # code only, no extra model call
 
 

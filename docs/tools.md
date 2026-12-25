@@ -403,7 +403,8 @@ original (brightening a dark face changes its chroma, which is not a colour prob
 result is not acceptable, temperature, saturation and vibrance of the edit are scaled to
 75 %, 50 %, 25 % and finally 0 until it is; a face that can be measured in the baseline but
 not after the edit fails that strength. `vlm_edit` and `adjust` change the whole photo, so
-their edit is scaled as one. `vlm_local` judges and scales only the region edits whose mask
+their edit is scaled as one (for `vlm_edit` only saturation and vibrance are held back, as it no
+longer edits white balance). `vlm_local` judges and scales only the region edits whose mask
 reaches the measured middle of a face (all of those by the same strength); a region edit that
 does not, such as a sky above the people, keeps its full strength. Acceptable means:
 
