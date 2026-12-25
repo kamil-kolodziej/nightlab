@@ -84,14 +84,14 @@ def test_fractions_are_still_accepted_and_the_hint_says_so(photo: Path) -> None:
 
 def test_a_box_with_all_values_up_to_one_counts_as_fractions(photo: Path) -> None:
     _, ctx, _, _ = run_tool(
-        photo, [answer(edit(box=(0, 0, 1, 1), exposure_ev=-0.3))], {"mask": "box"}
+        photo, [answer(edit("background", box=(0, 0, 1, 1), exposure_ev=-0.3))], {"mask": "box"}
     )
     assert ctx.applied["regions"][0]["box"] == [0.0, 0.0, 1.0, 1.0]
 
 
 def test_a_box_must_have_a_size_on_the_grid(photo: Path) -> None:
-    tiny = answer(edit(box=(500, 500, 505, 700), exposure_ev=-0.5))
-    ok = answer(edit(box=(500, 500, 600, 700), exposure_ev=-0.5))
+    tiny = answer(edit("background", box=(500, 500, 505, 700), exposure_ev=-0.5))
+    ok = answer(edit("background", box=(500, 500, 600, 700), exposure_ev=-0.5))
     _, ctx, _, report = run_tool(photo, [tiny, ok], {"mask": "box"})
     assert report.problems and "box" in report.problems[0].detail
     assert ctx.applied["regions"][0]["box"] == [0.5, 0.5, 0.6, 0.7]

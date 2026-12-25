@@ -43,6 +43,13 @@ FEATHER = 0.15
 #: box covers little, is considered unusable.
 MIN_COVER = 0.002
 MAX_COVER = 0.97
+#: A sky mask is plausible when it starts within this share of the height from the top (rows
+#: holding at least `SKY_ROW_MIN` of the width count) and at least `SKY_UPPER_SHARE` of its area
+#: lies in the upper half. A window, a lamp or a picture on a wall fails the first test, a wall
+#: or floor mistaken for sky the second.
+SKY_TOP_REACH = 0.2
+SKY_UPPER_SHARE = 0.7
+SKY_ROW_MIN = 0.01
 
 Mask = NDArray[Any]
 #: A region's mask, how it was made, and the coverage of a rejected SAM mask (else None).
@@ -128,6 +135,19 @@ def box_mask(shape: tuple[int, int], box: tuple[float, float, float, float], ell
     fade_x = _smooth(np.minimum(left, right) / feather) * inside_x
     fade_y = _smooth(np.minimum(top, bottom) / feather) * inside_y
     return np.asarray(fade_y[:, None] * fade_x[None, :], dtype=np.float32)
+
+
+def sky_is_plausible(mask: Mask) -> bool:
+    """Can this mask be a sky? It must touch the top part of the frame and lie mostly in the
+    upper half (thresholds: `SKY_TOP_REACH`, `SKY_UPPER_SHARE`, `SKY_ROW_MIN`)."""
+    inside = mask > 0.5
+    rows = np.flatnonzero(inside.mean(axis=1) >= SKY_ROW_MIN)
+    if rows.size == 0:
+        return False
+    height = mask.shape[0]
+    if rows[0] / height > SKY_TOP_REACH:
+        return False
+    return float(inside[: height // 2].sum()) / float(inside.sum()) >= SKY_UPPER_SHARE
 
 
 class VlmLocal(VlmToolBase):
@@ -250,6 +270,9 @@ class VlmLocal(VlmToolBase):
             )
         sam = self._segmenter(work, ctx) if ctx.options.get("mask", "sam") == "sam" else None
         masks = self._masks(work, edits, sam, ctx)
+        edits, masks = self._without_implausible_sky(edits, masks, ctx)
+        if not edits:
+            return []
         if ctx.options.get("skin_guard", True) is True:
             edits = self._guarded(work, edits, masks, ctx)
         applied = []
@@ -267,6 +290,24 @@ class VlmLocal(VlmToolBase):
                 entry["sam_coverage"] = round(sam_cover, 4)
             applied.append(entry)
         return applied
+
+    @staticmethod
+    def _without_implausible_sky(
+        edits: list[dict[str, Any]], masks: list[RegionMask], ctx: ToolContext
+    ) -> tuple[list[dict[str, Any]], list[RegionMask]]:
+        """The edits and masks without a sky edit whose mask cannot be a sky (a window or a
+        wall of a room): see `sky_is_plausible`. A skipped edit leaves a hint."""
+        keep = [
+            item["region"] != "sky" or sky_is_plausible(mask)
+            for item, (mask, *_) in zip(edits, masks, strict=True)
+        ]
+        if all(keep):
+            return edits, masks
+        ctx.add_hint("vlm_local: sky skipped: mask not at the top of the frame")
+        return (
+            [item for item, ok in zip(edits, keep, strict=True) if ok],
+            [mask for mask, ok in zip(masks, keep, strict=True) if ok],
+        )
 
     def _guarded(
         self,
