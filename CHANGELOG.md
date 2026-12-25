@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`vlm_edit` can take back an earlier correction:** the prompt now says that every value is a
+  change relative to the corrections applied so far (listed in each question) and that a negative
+  value undoes part or all of an earlier one. The prompt is version 6, so cached `vlm_edit`
+  answers are asked again.
 - **`vlm_edit` no longer edits white balance:** the model is not asked for `temperature` and
   `tint` any more (they are removed from its schema, prompt and applied parameters); white
   balance comes from the camera and the develop step. Exposure, contrast, tone, saturation and

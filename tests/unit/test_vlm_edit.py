@@ -297,3 +297,12 @@ def test_applied_edits_never_contain_white_balance(photo: Path) -> None:
     assert sorted(ctx.applied["total"]) == sorted(names)
     assert not any(n in ctx.applied["total"] for n in WHITE_BALANCE)
     assert not any(n in ctx.applied["iterations"][0]["proposed"] for n in WHITE_BALANCE)
+
+
+# ------------------------------------------------------------ taking a correction back
+def test_the_prompt_says_a_negative_value_takes_back_an_earlier_correction(photo: Path) -> None:
+    _, _, transport, _ = run_tool(photo, [params(exposure_ev=0.4), params(done=True)])
+    system = str(transport.payloads[1]["messages"][0]["content"]).lower()
+    assert "relative to" in system and "applied so far" in system
+    assert "negative" in system and "take back" in system
+    assert "exposure_ev 0.4" in user_text(transport.payloads[1])
