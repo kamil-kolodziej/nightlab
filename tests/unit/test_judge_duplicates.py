@@ -204,3 +204,27 @@ def test_frames_left_over_from_a_group_are_grouped_among_themselves(tmp_path: Pa
     assert verdicts["D1"].reason == "duplicate of C1"
     assert verdicts["B1"].scores["duplicate_group"] != verdicts["C1"].scores["duplicate_group"]
     assert verdicts["C1"].scores["duplicate_size"] == 2
+
+
+def save_quality(path: Path, bgr: Any, quality: int) -> Path:
+    Image.fromarray(bgr[:, :, ::-1], "RGB").save(path, format="JPEG", quality=quality)
+    return path
+
+
+def test_the_original_beats_a_smaller_lower_quality_copy_that_scores_sharper(
+    tmp_path: Path,
+) -> None:
+    # Issue #5: a 75 % copy saved at q80 is "sharper" on the preview (artefacts).
+    base = scene(8)
+    copy = cv2.resize(base, (600, 450), interpolation=cv2.INTER_AREA)
+    paths = [
+        save_quality(tmp_path / "A1_copy.jpg", copy, 80),
+        save_quality(tmp_path / "B1_original.jpg", base, 95),
+    ]
+    scores = {
+        "A1_copy": {"eyes_open": 0.9, "sharpness": 150.0},
+        "B1_original": {"eyes_open": 0.9, "sharpness": 100.0},
+    }
+    verdicts = run(photos(paths, scores))
+    assert verdicts["B1_original"].keep
+    assert verdicts["A1_copy"].reason == "duplicate of B1_original"

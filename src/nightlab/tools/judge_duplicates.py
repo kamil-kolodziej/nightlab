@@ -3,11 +3,13 @@
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import imagehash
 from PIL import Image
 
+from nightlab.kinds import kind_of
 from nightlab.preview import load_preview
 from nightlab.tools.base import (
     JudgeInput,
@@ -16,6 +18,7 @@ from nightlab.tools.base import (
     Verdict,
     check_unknown_options,
 )
+from nightlab.tools.imageio import tiff_dimensions
 from nightlab.tools.judge_blur import sharpness_score
 from nightlab.tools.ranking import present_rank_keys, rank_tuple
 
@@ -23,6 +26,10 @@ log = logging.getLogger(__name__)
 
 DEFAULT_HASH_DISTANCE = 4
 DEFAULT_RANK_BY = ("eyes_open", "sharpness")
+#: A better source kind wins before any score: RAW, then TIFF, then JPEG.
+KIND_RANK = {"raw": 3, "tiff": 2, "jpeg": 1}
+#: Within a kind, a file with a clearly larger pixel count (at least 10 % more) wins.
+CLEARLY_LARGER = 1.1
 
 
 @dataclass
@@ -31,6 +38,8 @@ class _Entry:
     phash: imagehash.ImageHash | None = None
     scores: dict[str, float] = field(default_factory=dict)
     hints: list[str] = field(default_factory=list)
+    kind_rank: int = 0
+    pixels: int = 0  # 0: unknown (a RAW is not opened for it)
 
 
 class DuplicatesJudge:
@@ -79,7 +88,13 @@ class DuplicatesJudge:
 
     @staticmethod
     def _describe(photo: JudgeInput) -> _Entry:
-        entry = _Entry(photo, scores=dict(photo.scores))
+        kind = photo.kind or kind_of(photo.working_file) or ""
+        entry = _Entry(
+            photo,
+            scores=dict(photo.scores),
+            kind_rank=KIND_RANK.get(kind, 0),
+            pixels=_pixels(photo.working_file, kind),
+        )
         try:
             preview = load_preview(photo, max_side=512)
             entry.phash = imagehash.phash(Image.fromarray(preview[:, :, ::-1]))
@@ -110,14 +125,14 @@ class DuplicatesJudge:
                 except PhotoError:
                     sharpness[member.photo.stem] = 0.0
         ranked = sorted(
-            members,
+            _better_source(members),
             key=lambda m: (
                 (-sharpness[m.photo.stem],) if sharpness else rank_tuple(m.scores, keys),
                 m.photo.stem,
             ),
         )
         best = ranked[0]
-        twins = [m for m in ranked[1:] if _close(best, m, max_distance)]
+        twins = [m for m in members if m is not best and _close(best, m, max_distance)]
         _, hint = present_rank_keys(
             "duplicates", rank_by, {m.photo.stem: m.scores for m in [best, *twins]}
         )
@@ -133,7 +148,30 @@ class DuplicatesJudge:
                 verdicts[member.photo.stem] = Verdict(
                     False, f"duplicate of {best.photo.stem}", scores=own, hints=member.hints
                 )
-        return [m for m in ranked[1:] if all(m is not twin for twin in twins)]
+        return [m for m in members if m is not best and all(m is not twin for twin in twins)]
+
+
+def _pixels(path: Path, kind: str) -> int:
+    """Pixel count read from the header of a JPEG or TIFF; 0 if unknown or unreadable."""
+    try:
+        if kind == "tiff":
+            width, height = tiff_dimensions(path)
+            return width * height
+        if kind == "jpeg":
+            with Image.open(path) as img:
+                return img.width * img.height
+    except Exception:  # a broken file must not fail the whole group
+        return 0
+    return 0
+
+
+def _better_source(members: list[_Entry]) -> list[_Entry]:
+    """The members with the best source: the best kind, then, among those, every file that
+    is not clearly smaller (by `CLEARLY_LARGER`) than the largest one."""
+    top_kind = max(m.kind_rank for m in members)
+    kept = [m for m in members if m.kind_rank == top_kind]
+    top_pixels = max(m.pixels for m in kept)
+    return [m for m in kept if not top_pixels or m.pixels * CLEARLY_LARGER > top_pixels]
 
 
 def _close(first: _Entry, second: _Entry, max_distance: int) -> bool:
