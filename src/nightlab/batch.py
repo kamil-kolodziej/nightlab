@@ -411,9 +411,11 @@ class BatchRunner:
         item.scores.update(verdict.scores)
         self.report.add_scores(item.stem, step, verdict.scores)
         if verdict.details:
-            self.report.add_applied(item.stem, step, name, dict(verdict.details))
+            details = dict(verdict.details)
             reason = "" if verdict.keep else verdict.reason
-            self.report.add_group_member(step, name, item.stem, verdict.details, reason)
+            if self.report.add_group_member(step, name, item.stem, details, reason):
+                del details["members"], details["kept"]  # kept once per group, in `groups`
+            self.report.add_applied(item.stem, step, name, details)
         for text in verdict.hints:
             self._add_hint(step, name, item.stem, text)
 

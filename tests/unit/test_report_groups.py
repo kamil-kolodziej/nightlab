@@ -5,11 +5,13 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from nightlab.config import load_config, validate
 from nightlab.engine import run
 from nightlab.job import Job, create_job
 from nightlab.plugin import JudgeInput, ToolContext, Verdict
-from nightlab.report import RunReport
+from nightlab.report import RunReport, clean_groups
 from nightlab.tools.ranking import group_details
 from tests.fakes import _Judge, make_registry
 from tests.helpers import make_input, write_config
@@ -56,8 +58,8 @@ def go(job: Job, cfg: Path) -> dict[str, Any]:
 
 def test_a_judged_group_is_recorded_with_its_rejection_reasons(tmp_path: Path) -> None:
     job, _, cfg = make(tmp_path, ["A1.JPG", "A2.JPG", "A3.JPG", "B1.JPG"])
-    groups = go(job, cfg)["groups"]
-    assert groups == {
+    data = go(job, cfg)
+    assert data["groups"] == {
         "series:A1": {
             "kind": "series",
             "step": "cull",
@@ -66,6 +68,7 @@ def test_a_judged_group_is_recorded_with_its_rejection_reasons(tmp_path: Path) -
             "kept": ["A1"],
             "best": "A1",
             "reasons": {"A2": "A2 is an alternative", "A3": "A3 is an alternative"},
+            "run_started": data["last_run"]["started"],
         }
     }
 
@@ -111,6 +114,7 @@ def test_a_group_judged_again_replaces_its_entry() -> None:
         "kept": ["A3"],
         "best": "A3",
         "reasons": {"A1": "series: alternative to A3", "A2": "series: alternative to A3"},
+        "run_started": report.started.isoformat(timespec="seconds"),
     }
 
 
@@ -162,3 +166,69 @@ def test_an_unusable_groups_section_is_dropped_with_the_rest_kept(tmp_path: Path
     data["groups"] = {"series:X1": {"kind": 3}, "series:A1": data["groups"]["series:A1"]}
     job.report_path.write_text(json.dumps(data))
     assert sorted(go(job, cfg)["groups"]) == ["series:A1"]
+
+
+def test_applied_entries_do_not_repeat_the_group_lists(tmp_path: Path) -> None:
+    job, _, cfg = make(tmp_path, ["A1.JPG", "A2.JPG"])
+    applied = go(job, cfg)["last_run"]["applied"]
+    for stem in ("A1", "A2"):
+        assert applied[stem]["cull"]["prefix_groups"] == {
+            "group_key": "A1",
+            "group_kind": "series",
+            "best": "A1",
+        }
+
+
+def test_the_last_judge_of_a_step_wins_a_shared_key() -> None:
+    report = RunReport()
+    first = group_details("series", ["A1", "A2", "A3"], ["A1", "A2"], "A1")
+    for stem, reason in (("A1", ""), ("A2", ""), ("A3", "series: alternative to A1")):
+        report.add_group_member("cull", "series", stem, first, reason)
+    second = group_details("series", ["A1", "A2"], ["A2"], "A2")
+    report.add_group_member("cull", "vlm_series", "A1", second, "vlm series: alternative to A2")
+    report.add_group_member("cull", "vlm_series", "A2", second, "")
+    group = report.to_dict()["groups"]["series:A1"]
+    assert group["tool"] == "vlm_series"
+    assert (group["members"], group["kept"], group["best"]) == (["A1", "A2"], ["A2"], "A2")
+    assert group["reasons"] == {"A1": "vlm series: alternative to A2"}
+
+
+def test_scene_bests_of_one_judge_do_not_replace_each_other() -> None:
+    report = RunReport()
+    members, kept = ["A1", "A2", "A3", "A4"], ["A2", "A4"]
+    for stem, best, reason in (("A1", "A2", "no"), ("A2", "A2", ""), ("A4", "A4", "")):
+        details = group_details("series", members, kept, best)
+        report.add_group_member("cull", "vlm_series", stem, details, reason)
+    group = report.to_dict()["groups"]["series:A1"]
+    assert group["best"] == "A2" and group["reasons"] == {"A1": "no"}
+
+
+@pytest.mark.parametrize("change", [{"kind": "burst"}, {"best": "Z9"}])
+def test_a_record_with_an_unknown_kind_or_a_foreign_best_is_dropped(
+    change: dict[str, str],
+) -> None:
+    good = {
+        "kind": "series",
+        "step": "cull",
+        "tool": "series",
+        "members": ["A1", "A2"],
+        "kept": ["A1"],
+        "best": "A1",
+        "reasons": {},
+        "run_started": "2026-01-02T03:04:05+01:00",
+    }
+    groups, dropped = clean_groups({"series:A1": good, "series:B1": {**good, **change}})
+    assert groups == {"series:A1": good} and dropped == 1
+
+
+def test_a_record_without_a_run_start_is_dropped() -> None:
+    record = {
+        "kind": "series",
+        "step": "cull",
+        "tool": "series",
+        "members": ["A1", "A2"],
+        "kept": ["A1"],
+        "best": "A1",
+        "reasons": {},
+    }
+    assert clean_groups({"series:A1": record}) == ({}, 1)

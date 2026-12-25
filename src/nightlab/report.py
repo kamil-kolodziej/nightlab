@@ -23,6 +23,8 @@ COLUMNS = ("step", "tool", "done", "new", "rejected", "waiting", "errors")
 
 HINT_FIELDS = ("photo", "step", "tool", "text")
 
+GROUP_KINDS = ("series", "duplicates")
+
 
 def read_last_run(report_path: Path) -> tuple[dict[str, Any], int]:
     """What a report file's `last_run` section says about hints, scores and applied data, as
@@ -131,8 +133,13 @@ def _is_str_list(value: Any) -> bool:
 def _is_group_record(record: Any) -> bool:
     return (
         isinstance(record, dict)
-        and all(isinstance(record.get(name), str) for name in ("kind", "step", "tool", "best"))
+        and all(
+            isinstance(record.get(name), str)
+            for name in ("kind", "step", "tool", "best", "run_started")
+        )
+        and record["kind"] in GROUP_KINDS
         and _is_str_list(record.get("members"))
+        and record["best"] in record["members"]
         and _is_str_list(record.get("kept"))
         and isinstance(record.get("reasons"), dict)
         and all(isinstance(r, str) for r in record["reasons"].values())
@@ -257,10 +264,10 @@ class RunReport:
 
     def add_group_member(
         self, step: str, tool: str, photo: str, details: Mapping[str, Any], reason: str
-    ) -> None:
+    ) -> bool:
         """Record what a judge's `details` say about the group `photo` belongs to (the keys
         of `tools.ranking.group_details`); `reason` is why the photo was rejected, if it was.
-        Details that do not describe a group are ignored."""
+        False, and nothing recorded, if the details do not describe a group."""
         record: dict[str, Any] = {
             "kind": details.get("group_kind"),
             "step": step,
@@ -269,14 +276,23 @@ class RunReport:
             "kept": details.get("kept"),
             "best": details.get("best"),
             "reasons": {},
+            "run_started": self.started.isoformat(timespec="seconds"),
         }
         key = details.get("group_key")
         if not isinstance(key, str) or not _is_group_record(record):
-            return
+            return False
         # the key alone is not unique: a series and a duplicates group can start with one photo
-        group = self.groups.setdefault(f"{record['kind']}:{key}", record)
+        name = f"{record['kind']}:{key}"
+        group = self.groups.get(name)
+        # a later judge with the same key replaces the record; `best` is not compared, as the
+        # members of one `vlm_series` group name the best of their own scene
+        if group is None or any(
+            group[part] != record[part] for part in ("step", "tool", "members", "kept")
+        ):
+            group = self.groups[name] = record
         if reason:
             group["reasons"][photo] = reason
+        return True
 
     def merged_groups(self) -> dict[str, dict[str, Any]]:
         """The groups of the previous report that this run did not judge again, and those it did."""

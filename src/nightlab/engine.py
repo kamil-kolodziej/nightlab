@@ -211,14 +211,14 @@ class _Engine:
         except Exception as exc:  # incl. RecursionError and OverflowError of a hostile report
             log.warning(
                 "the previous report.json could not be read (%s); "
-                "its hints, scores and applied data are lost",
+                "its hints, scores, applied data and groups are lost",
                 exc,
             )
             return
         if dropped:
             log.warning(
-                "the previous report.json has %d entries of hints, scores or applied data "
-                "that cannot be used; they are dropped",
+                "the previous report.json has %d entries of hints, scores, applied data or "
+                "groups that cannot be used; they are dropped",
                 dropped,
             )
 

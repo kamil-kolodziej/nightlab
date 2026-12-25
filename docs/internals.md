@@ -64,12 +64,16 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
   `series` or `duplicates`), where the group key is the name of the group's first member in name
   order, so the same members give the same key in every run. Each entry has `kind`, `step`,
   `tool`, `members` and `kept` (names in name order), `best` (the best of the group; for a
-  `vlm_series` series with several scenes, that of the scene of the first member) and `reasons`
-  (the rejection reason of each rejected member). The judges report the same data per photo in
-  their details (`group_key`, `group_kind`, `members`, `kept`, `best`), which also appear under
-  `applied`. A run replaces the entry of a group it judged again and keeps all others, also
-  those whose photos are gone (cleaned or delivered). An entry that does not fit is dropped
-  with a warning, like the other data of the previous report.
+  `vlm_series` series with several scenes, that of the scene of the first member), `reasons`
+  (the rejection reason of each rejected member) and `run_started` (the `started` of the run
+  that judged it). `kept` means kept by this judge: a later judge or step may still reject a
+  member, so check `rejected` or the photo's own verdict. If two judges of a run produce the
+  same key, the later one replaces the entry. The judges report `group_key`, `group_kind`,
+  `members`, `kept` and `best` per photo in their details; under `applied` only `group_key`,
+  `group_kind` and `best` are repeated, the lists are in `groups` alone. A run replaces the
+  entry of a group it judged again and keeps all others, also those whose photos are gone
+  (cleaned or delivered). An entry that does not fit is dropped with a warning, like the other
+  data of the previous report.
 - Ctrl+C or SIGTERM stops cleanly (exit 130 / 143), removes temporary files and writes a
   partial `report.json` with `"interrupted": true` (the list of rejected photos is kept).
   Leftovers of killed runs are swept at the start of the next run.
