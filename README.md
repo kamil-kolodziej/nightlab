@@ -293,6 +293,14 @@ warnings (including those of the input rescan), hints, scores of every evaluated
 The layout of `report.json` is internal and may change between versions; do not build scripts
 on its keys.
 `--dry-run` runs no tools and writes nothing; steps with judges show `?` as rejected.
+A dry run is a forecast, not a copy of the real report:
+
+- Intermediate steps may show `done` in a dry run, while the report of the real run shows 0
+  there after delivery, because the real run removes the intermediate files of delivered
+  photos (see `clean_delivered` under storage).
+- The number of photos imported can be higher in a dry run than in the real run: it counts
+  every photo that would be imported, while the real run does not count an entry that is
+  already in the import folder.
 
 Tools attach short hints to photos, for example `ISO 6400: strong denoise applied`.
 `--no-hints` only stops printing them; to change what is stored:
