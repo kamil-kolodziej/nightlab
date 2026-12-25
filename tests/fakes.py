@@ -318,6 +318,24 @@ class Scorer(_Base):
         return out
 
 
+class Noted(_Base):
+    """Develop tool that reports a score, a hint and applied data, or nothing (`quiet`)."""
+
+    name = "noted"
+    steps = frozenset({"develop", "deliver"})
+    round = 1  # what the tool "measured" in this run
+    quiet = False  # report nothing at all
+
+    def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
+        if not self.quiet:
+            ctx.add_score("quality", float(Noted.round))
+            ctx.add_hint(f"noted hint of run {Noted.round} for {ctx.photo_id}")
+            ctx.add_applied({"round": Noted.round})
+        out = self._out(input_path, out_dir)
+        out.write_bytes(input_path.read_bytes() + b"+N")
+        return out
+
+
 FAKE_TOOLS = [
     RejectOdd,
     GroupKeepFirst,
@@ -331,6 +349,7 @@ FAKE_TOOLS = [
     SourceTamperingJudge,
     ScoreSpy,
     Scorer,
+    Noted,
     Escaper,
     Interrupter,
     Terminator,

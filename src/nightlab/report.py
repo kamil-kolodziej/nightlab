@@ -1,9 +1,11 @@
 """Run report: per-step statistics, JSON output and table rendering."""
 
 import json
+import math
 import os
 import tempfile
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -18,6 +20,111 @@ REPORT_VERSION = 2
 CONSOLE_LIST_LIMIT = 10
 
 COLUMNS = ("step", "tool", "done", "new", "rejected", "waiting", "errors")
+
+HINT_FIELDS = ("photo", "step", "tool", "text")
+
+
+def read_last_run(report_path: Path) -> tuple[dict[str, Any], int]:
+    """What a report file's `last_run` section says about hints, scores and applied data, as
+    clean data (see `clean_last_run`), and the number of entries that had to be dropped.
+    ({}, 0) if there is no file or no such section.
+
+    Raises OSError/ValueError (and RecursionError for a hostile file) if the file exists but
+    cannot be understood.
+    """
+    if not report_path.is_file():
+        return {}, 0
+    data = json.loads(report_path.read_text(encoding="utf-8"))
+    section = data.get("last_run", {}) if isinstance(data, dict) else None
+    if not isinstance(section, dict):
+        raise ValueError("unexpected structure")
+    return clean_last_run(section)
+
+
+def clean_last_run(section: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
+    """The `applied`, `scores`, `score_steps` and `hints` of a stored `last_run` without what
+    does not fit (wrong types, scores that are not finite numbers, applied data that cannot be
+    written again), and how many entries were dropped. A missing key is not a drop."""
+    dropped = 0
+
+    def table(key: str) -> dict[str, Any]:
+        nonlocal dropped
+        raw = section.get(key)
+        if raw is None:
+            return {}
+        if not isinstance(raw, dict):
+            dropped += 1
+            return {}
+        return raw
+
+    applied: dict[str, dict[str, dict[str, Any]]] = {}
+    for photo, steps in table("applied").items():
+        if not isinstance(steps, dict):
+            dropped += 1
+            continue
+        for step, tools in steps.items():
+            if not isinstance(tools, dict):
+                dropped += 1
+                continue
+            for tool, data in tools.items():
+                if _writable(data):
+                    applied.setdefault(photo, {}).setdefault(step, {})[tool] = data
+                else:
+                    dropped += 1
+    scores: dict[str, dict[str, float]] = {}
+    for photo, named in table("scores").items():
+        if not isinstance(named, dict):
+            dropped += 1
+            continue
+        for name, value in named.items():
+            number = _finite(value)
+            if number is None:
+                dropped += 1
+            else:
+                scores.setdefault(photo, {})[name] = number
+    score_steps: dict[str, dict[str, str]] = {}
+    for photo, named in table("score_steps").items():
+        if not isinstance(named, dict):
+            dropped += 1
+            continue
+        for name, step in named.items():
+            if isinstance(step, str):
+                score_steps.setdefault(photo, {})[name] = step
+            else:
+                dropped += 1
+    hints: list[dict[str, str]] = []
+    raw_hints = section.get("hints")
+    if raw_hints is not None and not isinstance(raw_hints, list):
+        raw_hints = []
+        dropped += 1
+    for raw in raw_hints or []:
+        fields = {key: raw.get(key) for key in HINT_FIELDS} if isinstance(raw, dict) else {}
+        if fields and all(isinstance(value, str) for value in fields.values()):
+            hints.append(fields)  # type: ignore[arg-type]
+        else:
+            dropped += 1
+    clean = {"applied": applied, "scores": scores, "score_steps": score_steps, "hints": hints}
+    return clean, dropped
+
+
+def _finite(value: Any) -> float | None:
+    """`value` as a finite float; None for anything else (a bool, text, NaN, a huge integer)."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _writable(data: Any) -> bool:
+    """Whether `data` can be written to `report.json` (no NaN or infinity anywhere in it)."""
+    try:
+        json.dumps(data, allow_nan=False)
+    except (ValueError, TypeError, RecursionError):
+        return False
+    return True
 
 
 def escape_control(text: str, keep_newlines: bool = False) -> str:
@@ -92,13 +199,74 @@ class RunReport:
     new_rejections: list[RejectedEntry] = field(default_factory=list)
     hints: list[HintEntry] = field(default_factory=list)
     scores: dict[str, dict[str, float]] = field(default_factory=dict)
+    #: the step that produced each score, by photo and score name (`last_run.score_steps`)
+    score_steps: dict[str, dict[str, str]] = field(default_factory=dict)
     #: what the tools applied, by photo, step and tool (`last_run.applied`)
     applied: dict[str, dict[str, dict[str, dict[str, Any]]]] = field(default_factory=dict)
     #: what the run did with the vision-language model; None if no tool needed it
     vlm: VlmReport | None = None
+    #: the clean data of the previous report (`clean_last_run`); what it says about photos and
+    #: steps this run did not take up is kept (see `processed`)
+    previous: dict[str, Any] = field(default_factory=dict)
+    #: the (photo, step) pairs this run took up: whatever the previous report says about
+    #: them is replaced by what this run found, even if that is nothing
+    processed: set[tuple[str, str]] = field(default_factory=set)
+
+    def add_scores(self, photo: str, step: str, scores: Mapping[str, float]) -> None:
+        if not scores:
+            return
+        self.scores.setdefault(photo, {}).update(scores)
+        self.score_steps.setdefault(photo, {}).update(dict.fromkeys(scores, step))
 
     def add_applied(self, photo: str, step: str, tool: str, data: dict[str, Any]) -> None:
         self.applied.setdefault(photo, {}).setdefault(step, {}).setdefault(tool, {}).update(data)
+
+    def mark_processed(self, photo: str, step: str) -> None:
+        """This run takes up `photo` in `step`: its data for that pair replaces the previous."""
+        self.processed.add((photo, step))
+
+    def merged_applied(self) -> dict[str, dict[str, dict[str, dict[str, Any]]]]:
+        """`applied` of this run plus what the previous report has for pairs not processed."""
+        merged: dict[str, dict[str, dict[str, dict[str, Any]]]] = {}
+        for photo, steps in self.previous.get("applied", {}).items():
+            kept = {
+                step: tools for step, tools in steps.items() if (photo, step) not in self.processed
+            }
+            if kept:
+                merged[photo] = kept
+        for photo, steps in self.applied.items():
+            merged.setdefault(photo, {}).update(steps)
+        return merged
+
+    def merged_scores(self) -> tuple[dict[str, dict[str, float]], dict[str, dict[str, str]]]:
+        """The scores of this run and those of the previous report, with the step that
+        produced each. A previous score is dropped if this run took up its step again, or, when
+        its step is unknown (a report of 0.6.0 or older), if it took up the photo in any step."""
+        scores: dict[str, dict[str, float]] = {}
+        steps: dict[str, dict[str, str]] = {}
+        photos = {photo for photo, _ in self.processed}
+        before = self.previous.get("score_steps", {})
+        for photo, named in self.previous.get("scores", {}).items():
+            for name, value in named.items():
+                step = before.get(photo, {}).get(name)
+                if (photo, step) in self.processed or (step is None and photo in photos):
+                    continue
+                scores.setdefault(photo, {})[name] = value
+                if step is not None:
+                    steps.setdefault(photo, {})[name] = step
+        for photo, new in self.scores.items():
+            scores.setdefault(photo, {}).update(new)
+            steps.setdefault(photo, {}).update(self.score_steps.get(photo, {}))
+        return scores, steps
+
+    def merged_hints(self) -> list[HintEntry]:
+        """The hints of this run plus those of the previous report for pairs not processed."""
+        kept = [
+            HintEntry(**raw)
+            for raw in self.previous.get("hints", [])
+            if (raw["photo"], raw["step"]) not in self.processed
+        ]
+        return kept + self.hints
 
     @property
     def error_count(self) -> int:
@@ -115,6 +283,7 @@ class RunReport:
         raise KeyError(step)
 
     def to_dict(self) -> dict[str, Any]:
+        scores, score_steps = self.merged_scores()
         steps = [asdict(s) for s in self.steps]
         if self.vlm is not None:
             for entry in steps:
@@ -129,8 +298,9 @@ class RunReport:
                 "steps": steps,
                 "errors": [asdict(p) for p in self.problems],
                 "warnings": self.warnings,
-                "hints": [asdict(h) for h in self.hints],
-                "scores": self.scores,
+                "hints": [asdict(h) for h in self.merged_hints()],
+                "scores": scores,
+                "score_steps": score_steps,
             },
             "rejected": {
                 photo: {
@@ -146,8 +316,9 @@ class RunReport:
         last: dict[str, Any] = data["last_run"]
         if self.stopped is not None:
             last["stopped"] = self.stopped
-        if self.applied:
-            last["applied"] = self.applied
+        applied = self.merged_applied()
+        if applied:
+            last["applied"] = applied
         if self.vlm is not None:
             last["vlm"] = self.vlm.to_dict()
         return data

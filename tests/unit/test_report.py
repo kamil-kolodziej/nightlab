@@ -12,7 +12,7 @@ from nightlab.cli import main
 from nightlab.config import parse_config
 from nightlab.registry import Registry
 from nightlab.report import RejectedEntry, RunReport, StepStats
-from tests.fakes import make_registry
+from tests.fakes import Noted, make_registry
 from tests.helpers import make_input, write_config
 from tests.unit.test_engine import do_run, folder, make_job
 
@@ -44,6 +44,7 @@ def test_report_schema_version_2(tmp_path: Path) -> None:
         "warnings",
         "hints",
         "scores",
+        "score_steps",
     }
     assert last["dry_run"] is False and last["interrupted"] is False
     assert re.match(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$", last["started"])
@@ -350,3 +351,183 @@ def test_write_json_fsyncs_before_replace(tmp_path: Path, monkeypatch: pytest.Mo
     assert final.st_size > 0
     assert synced == [(final.st_ino, final.st_size)]  # the finished file itself was synced
     assert "last_run" in json.loads(path.read_text())
+
+
+# --------------------------------------------------------------- resumed runs
+def put_back(job: Any, stem: str) -> None:
+    """Make the next run process `stem` again from the develop step."""
+    os.replace(folder(job, "develop") / f"{stem}.JPG", folder(job, "cull") / f"{stem}.JPG")
+    for step in ("local", "style", "retouch", "crop", "export"):
+        (folder(job, step) / f"{stem}.JPG").unlink(missing_ok=True)
+    (job.output / f"{stem}.JPG").unlink()
+
+
+def noted_round(monkeypatch: pytest.MonkeyPatch, number: int, quiet: bool = False) -> None:
+    monkeypatch.setattr(Noted, "round", number)
+    monkeypatch.setattr(Noted, "quiet", quiet)
+
+
+def test_a_resumed_run_keeps_the_data_of_the_photos_it_did_not_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, _, cfg = four(tmp_path, develop="noted")
+    noted_round(monkeypatch, 1)
+    do_run(job, cfg)
+    put_back(job, "P2")
+    noted_round(monkeypatch, 2)
+    do_run(job, cfg)
+    last = read_report(job)["last_run"]
+    for stem in ("P1", "P3", "P4"):
+        assert last["applied"][stem] == {"develop": {"noted": {"round": 1}}}
+        assert last["scores"][stem] == {"quality": 1.0}
+        assert [h["text"] for h in last["hints"] if h["photo"] == stem] == [
+            f"noted hint of run 1 for {stem}"
+        ]
+    assert last["applied"]["P2"] == {"develop": {"noted": {"round": 2}}}
+    assert last["scores"]["P2"] == {"quality": 2.0}
+
+
+def test_a_reprocessed_photo_loses_the_hints_and_applied_data_the_new_run_does_not_repeat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The new result replaces the old one completely, even when the new one is empty (#25)."""
+    job, _, cfg = four(tmp_path, develop="noted")
+    noted_round(monkeypatch, 1)
+    do_run(job, cfg)
+    put_back(job, "P2")
+    noted_round(monkeypatch, 2, quiet=True)
+    do_run(job, cfg)
+    last = read_report(job)["last_run"]
+    assert "P2" not in last["applied"]
+    assert [h for h in last["hints"] if h["photo"] == "P2"] == []
+    assert last["applied"]["P3"] == {"develop": {"noted": {"round": 1}}}
+    assert len([h for h in last["hints"] if h["photo"] == "P3"]) == 1
+
+
+def test_a_reprocessed_photo_loses_the_scores_the_new_run_does_not_repeat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, _, cfg = four(tmp_path, cull="reject_odd", develop="noted")
+    noted_round(monkeypatch, 1)
+    do_run(job, cfg)
+    put_back(job, "P2")
+    noted_round(monkeypatch, 2, quiet=True)
+    do_run(job, cfg)
+    last = read_report(job)["last_run"]
+    # the cull step did not run again for P2, so its score stays; the develop step's goes
+    assert last["scores"]["P2"] == {"odd": 0.0}
+    assert last["scores"]["P4"] == {"odd": 0.0, "quality": 1.0}
+
+
+def test_a_run_with_nothing_to_do_keeps_all_the_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, _, cfg = four(tmp_path, cull="reject_odd", develop="noted")
+    noted_round(monkeypatch, 1)
+    do_run(job, cfg)
+    first = read_report(job)["last_run"]
+    do_run(job, cfg)
+    last = read_report(job)["last_run"]
+    for key in ("applied", "scores", "score_steps", "hints"):
+        assert last[key] == first[key]
+
+
+def test_an_interrupted_resumed_run_keeps_the_data_of_the_other_photos(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, _, cfg = four(tmp_path, develop="noted")
+    noted_round(monkeypatch, 1)
+    do_run(job, cfg)
+    put_back(job, "P2")
+    interrupting = write_config(tmp_path / "interrupting.toml", develop="interrupter")
+    with pytest.raises(KeyboardInterrupt):
+        do_run(job, interrupting)
+    last = read_report(job)["last_run"]
+    assert last["interrupted"] is True
+    assert sorted(last["applied"]) == ["P1", "P3", "P4"]
+    assert last["scores"]["P3"] == {"quality": 1.0}
+    assert len([h for h in last["hints"] if h["photo"] == "P3"]) == 1
+
+
+def test_the_deliver_step_replaces_its_data_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, _, cfg = four(tmp_path, develop="noted", deliver="noted")
+    noted_round(monkeypatch, 1)
+    do_run(job, cfg)
+    (job.output / "P2.JPG").unlink()  # only the delivery of P2 is done again
+    noted_round(monkeypatch, 2, quiet=True)
+    do_run(job, cfg)
+    last = read_report(job)["last_run"]
+    assert last["applied"]["P2"] == {"develop": {"noted": {"round": 1}}}
+    assert sorted(last["applied"]["P3"]) == ["deliver", "develop"]
+    assert sorted(h["step"] for h in last["hints"] if h["photo"] == "P2") == ["develop"]
+
+
+def test_scores_of_an_unknown_step_are_dropped_when_the_photo_is_processed_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A report of 0.6.0 and older has no `score_steps`."""
+    job, _, cfg = four(tmp_path, develop="noted")
+    noted_round(monkeypatch, 1)
+    do_run(job, cfg)
+    data = read_report(job)
+    del data["last_run"]["score_steps"]
+    job.report_path.write_text(json.dumps(data))
+    put_back(job, "P2")
+    noted_round(monkeypatch, 2, quiet=True)
+    do_run(job, cfg)
+    last = read_report(job)["last_run"]
+    assert "P2" not in last["scores"]
+    assert last["scores"]["P3"] == {"quality": 1.0}
+
+
+def previous_report_with(job: Any, **changes: Any) -> None:
+    data = read_report(job)
+    data["last_run"].update(changes)
+    job.report_path.write_text(json.dumps(data))  # NaN is written as a bare NaN, as old runs did
+
+
+MALFORMED = {
+    "unhashable hint photo": {
+        "hints": [{"photo": ["P1"], "step": ["develop"], "tool": "t", "text": "x"}]
+    },
+    "unhashable hint step": {"hints": [{"photo": "P1", "step": ["x"], "tool": "t", "text": "x"}]},
+    "huge score": {"scores": {"P1": {"a": 10**400}}},
+    "nan score": {"scores": {"P1": {"a": float("nan")}}},
+    "nan in applied": {"applied": {"P3": {"develop": {"noted": {"a": float("nan")}}}}},
+    "applied of the wrong type": {"applied": {"P1": ["x"], "P2": {"develop": 3}}},
+    "scores of the wrong type": {"scores": {"P1": {"a": "text", "b": True}, "P2": 7}},
+    "score steps of the wrong type": {"score_steps": {"P1": {"c": ["develop"]}, "P2": "x"}},
+    "hints of the wrong type": {"hints": ["x", {"photo": "P1"}]},
+}
+
+
+@pytest.mark.parametrize("changes", MALFORMED.values(), ids=MALFORMED.keys())
+def test_malformed_data_in_the_previous_report_is_dropped_with_a_warning(
+    tmp_path: Path, changes: dict[str, Any]
+) -> None:
+    job, _, cfg = four(tmp_path, develop="noted")
+    do_run(job, cfg)
+    previous_report_with(job, **changes)
+    report = do_run(job, cfg)
+    data = read_report(job)  # the run completed and wrote a valid report
+    assert report.ok
+    assert any("previous report.json" in w for w in report.warnings)
+    json.dumps(data, allow_nan=False)
+
+
+def test_the_valid_data_next_to_malformed_data_is_kept(tmp_path: Path) -> None:
+    job, _, cfg = four(tmp_path, develop="noted")
+    do_run(job, cfg)
+    previous_report_with(
+        job,
+        applied={"P1": ["x"], "P3": {"develop": {"noted": {"a": 1}}}},
+        scores={"P1": {"a": "text", "b": True, "c": 2}, "P2": 7},
+        hints=["x", {"photo": "P1", "step": "develop", "tool": "t", "text": "ok"}],
+    )
+    do_run(job, cfg)
+    last = read_report(job)["last_run"]
+    assert last["applied"] == {"P3": {"develop": {"noted": {"a": 1}}}}
+    assert last["scores"] == {"P1": {"c": 2.0}}
+    assert last["hints"] == [{"photo": "P1", "step": "develop", "tool": "t", "text": "ok"}]

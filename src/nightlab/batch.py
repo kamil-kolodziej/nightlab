@@ -110,6 +110,7 @@ class BatchRunner:
                 self.fail(stats, step, stem, exc)
                 continue
             items.append(_Item(stem, working, working))
+            self.report.mark_processed(stem, step)
         with ExitStack() as stack:
             for planned in tools:
                 if planned.position > last_judge:
@@ -405,8 +406,7 @@ class BatchRunner:
 
     def _note_verdict(self, step: str, name: str, item: _Item, verdict: Verdict) -> None:
         item.scores.update(verdict.scores)
-        if verdict.scores:
-            self.report.scores.setdefault(item.stem, {}).update(verdict.scores)
+        self.report.add_scores(item.stem, step, verdict.scores)
         if verdict.details:
             self.report.add_applied(item.stem, step, name, dict(verdict.details))
         for text in verdict.hints:
@@ -475,8 +475,7 @@ class BatchRunner:
     ) -> None:
         """Take over the scores and hints a tool reported through its context."""
         scores.update(ctx.scores)
-        if ctx.scores:
-            self.report.scores.setdefault(stem, {}).update(ctx.scores)
+        self.report.add_scores(stem, step, ctx.scores)
         if ctx.applied and stem:
             self.report.add_applied(stem, step, name, ctx.applied)
         for text in ctx.hints:

@@ -23,7 +23,13 @@ from nightlab.rejection import (
     read_rejected_section,
     unknown_rejection,
 )
-from nightlab.report import PhotoProblem, RejectedEntry, RunReport, StepStats
+from nightlab.report import (
+    PhotoProblem,
+    RejectedEntry,
+    RunReport,
+    StepStats,
+    read_last_run,
+)
 from nightlab.requirements import used_tools
 from nightlab.steps import (
     PROCESSING_STEPS,
@@ -64,6 +70,8 @@ def run(
     collector = _WarningCollector(engine.report.warnings)
     logger = logging.getLogger("nightlab")
     logger.addHandler(collector)
+    if not dry_run:
+        engine.load_previous_run()
     try:
         with (
             use_tiff_compression(config.storage.tiff_compression),
@@ -187,6 +195,24 @@ class _Engine:
             stats.done = self._count_in_folder(stats.step)
         self.sync_rejected()
         return self.report
+
+    def load_previous_run(self) -> None:
+        """Keep the data of the previous report for what this run does not process again."""
+        try:
+            self.report.previous, dropped = read_last_run(self.job.report_path)
+        except Exception as exc:  # incl. RecursionError and OverflowError of a hostile report
+            log.warning(
+                "the previous report.json could not be read (%s); "
+                "its hints, scores and applied data are lost",
+                exc,
+            )
+            return
+        if dropped:
+            log.warning(
+                "the previous report.json has %d entries of hints, scores or applied data "
+                "that cannot be used; they are dropped",
+                dropped,
+            )
 
     def sync_rejected(self, best_effort: bool = False) -> None:
         """Set `report.rejected` to the photos that are rejected according to the folders.
@@ -615,6 +641,7 @@ class _Engine:
         return sources
 
     def _deliver(self, spec: StepSpec, stem: str, working: Path) -> bool:
+        self.report.mark_processed(stem, "deliver")
         output = self.job.output
         self._guard_space(working, output=True)
         with tempfile.TemporaryDirectory(dir=self.job.root, prefix=".tmp-deliver-") as tmp_name:
