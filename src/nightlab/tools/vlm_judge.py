@@ -96,6 +96,7 @@ class VlmJudge(VlmToolBase):
         if answer is None:
             ctx.add_applied({"answer": None, "rejected": None})
             return Verdict(keep=True)
+        answer = {**answer, "reason": vlm.latin_text(str(answer["reason"]))}
         face = answer["main_face"]
         eyes = float(face["confidence"]) if face["present"] and face["eyes_closed"] else 0.0
         scores = {

@@ -44,3 +44,8 @@ def test_a_prompt_without_a_version_line_is_refused(
     monkeypatch.setattr(prompts, "files", lambda package: Fake())
     with pytest.raises(ValueError, match="version"):
         load_prompt("x")
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_free_text_is_requested_in_english(name: str) -> None:
+    assert "in English" in load_prompt(name).text

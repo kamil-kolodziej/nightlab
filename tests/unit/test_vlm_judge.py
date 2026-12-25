@@ -209,3 +209,9 @@ def test_option_validation(options: dict[str, Any], message: str) -> None:
 def test_valid_options() -> None:
     options = {"reject_eyes": False, "eyes_confidence": 0.9, "reject_technical_below": 0}
     assert VlmJudge().validate_options(options) == []
+
+
+def test_a_foreign_script_in_the_reason_is_removed(tmp_path: Path) -> None:
+    verdict, ctx, _ = judge(photo(tmp_path), [closed(0.9) | {"reason": "dark in昏 light"}])
+    assert "昏" not in verdict.reason and "dark in light" in verdict.reason
+    assert ctx.applied["answer"]["reason"] == "dark in light"

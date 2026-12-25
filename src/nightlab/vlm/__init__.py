@@ -15,6 +15,7 @@ from nightlab.vlm.runtime import (
 from nightlab.vlm.schema import validate_detailed, validate_schema
 from nightlab.vlm.server import HttpTransport, LlamaServer, external_server
 from nightlab.vlm.settings import VLM_MODELS, VlmSettings, loopback_problem, parse_vlm_table
+from nightlab.vlm.text import latin_text
 
 __all__ = [
     "VLM_MODELS",
@@ -33,6 +34,7 @@ __all__ = [
     "active_runtime",
     "default_server_factory",
     "external_server",
+    "latin_text",
     "load_prompt",
     "loopback_problem",
     "parse_vlm_table",

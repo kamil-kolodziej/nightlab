@@ -236,3 +236,9 @@ def test_level_none_with_a_detected_tilt_counts_as_a_veto(tmp_path: Path) -> Non
     source = photo(tmp_path, tilt=3.0)
     _, ctx, transport, _ = run_tool(source, [answer(level="none"), answer()])
     assert len(transport.payloads) == 2 and ctx.applied["level"]["decision"] == "veto"
+
+
+def test_a_foreign_script_in_the_reason_is_removed(tmp_path: Path) -> None:
+    source = photo(tmp_path)
+    _, ctx, _, _ = run_tool(source, [answer(left=0.1, reason="tidier 昏 edge")])
+    assert ctx.applied["crop"]["reason"] == "tidier edge"

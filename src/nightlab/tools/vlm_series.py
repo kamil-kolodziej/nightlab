@@ -268,7 +268,7 @@ class VlmSeriesJudge(VlmToolBase, SeriesJudge):
         if answer is None:
             raise _ModelFailed
         winner = group[int(answer["best"]) - 1]
-        reason = str(answer["reason"]).strip()
+        reason = vlm.latin_text(str(answer["reason"]))
         if answer["same_scene"]:
             return winner, reason, []
         listed = answer.get("also_keep") or []

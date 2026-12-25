@@ -17,6 +17,11 @@
   test, but with the reason "too dark to judge the sharpness (mean luma 4)" (or "too bright")
   instead of "blurry". Only the reason text changes; the limits are those of the `exposure`
   judge.
+
+- **Model reasons are in English:** the prompts of `vlm_judge`, `vlm_series`, `vlm_edit`,
+  `vlm_local` and `vlm_crop` now ask for the free text in English, and characters outside Latin
+  script are removed from what the report stores. All five prompt versions went up, so cached
+  answers of `vlm_judge`, `vlm_series`, `vlm_edit`, `vlm_local` and `vlm_crop` are asked again.
 - **`vlm_judge` no longer asks for the photo's subject:** the field is gone from the answer
   (`last_run.applied` no longer has it) and the prompt is now version 2, so cached `vlm_judge`
   answers are asked again.

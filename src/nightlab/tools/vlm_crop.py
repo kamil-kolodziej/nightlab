@@ -165,7 +165,7 @@ class VlmCrop(VlmToolBase):
         crop_info = {
             **dict(zip(SIDES, sides, strict=True)),
             "pixels": [x0, y0, x1, y1],
-            "reason": "" if answer is None else str(answer["reason"]),
+            "reason": "" if answer is None else vlm.latin_text(str(answer["reason"])),
         }
         ctx.add_applied({"level": info, "crop": crop_info if cropped else None})
         result = base[y0:y1, x0:x1] if cropped else base

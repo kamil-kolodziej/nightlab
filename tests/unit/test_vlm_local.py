@@ -420,3 +420,11 @@ def test_skipping_the_sky_leaves_the_other_regions_alone(photo: Path) -> None:
     _, ctx, _, _ = run_tool(photo, [edits], {"mask": "box"})
     assert [r["region"] for r in ctx.applied["regions"]] == ["background"]
     assert SKIPPED in ctx.hints
+
+
+def test_a_foreign_script_in_the_reason_is_removed(
+    photo: Path, sam: tuple[FakeEncoder, FakeDecoder]
+) -> None:
+    item = {**edit(exposure_ev=-0.5), "reason": "too bright 昏 sky"}
+    _, ctx, _, _ = run_tool(photo, [answer(item)])
+    assert ctx.applied["regions"][0]["reason"] == "too bright sky"

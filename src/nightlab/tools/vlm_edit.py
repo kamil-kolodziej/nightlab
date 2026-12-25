@@ -153,7 +153,7 @@ class VlmEdit(VlmToolBase):
                 {
                     "iteration": iteration,
                     "proposed": proposed,
-                    "rationale": str(answer["rationale"]),
+                    "rationale": vlm.latin_text(str(answer["rationale"])),
                     "done": bool(answer["done"]),
                 }
             )

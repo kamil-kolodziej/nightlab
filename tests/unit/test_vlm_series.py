@@ -190,7 +190,7 @@ def test_the_prompt_explains_scenes_and_is_a_new_version() -> None:
 
 def test_the_prompt_forbids_photo_numbers_in_the_reason_and_has_a_new_version() -> None:
     prompt = vlm.load_prompt("vlm_series")
-    assert prompt.version == 3  # 2 asked for reasons that could cite numbers
+    assert prompt.version == 4  # 2 asked for reasons that could cite numbers
     assert "do not refer to photos by number or position" in prompt.text
     assert "eyes open, sharper face" in prompt.text
 
@@ -389,3 +389,8 @@ def test_losers_to_a_shot_that_lost_in_its_own_scene_name_that_scene_best(
         assert verdicts[stem].reason == "vlm series: alternative to S4 — other scene"
         assert verdicts[stem].details["best"] == "S4"
     assert verdicts["S5"].reason == "vlm series: alternative to S6 — second"
+
+
+def test_a_foreign_script_in_the_reason_is_removed(tmp_path: Path) -> None:
+    verdicts, _, _ = run(burst(tmp_path, 2), [best(2, "eyes 昏 open")])
+    assert verdicts["S1"].reason == "vlm series: alternative to S2 — eyes open"

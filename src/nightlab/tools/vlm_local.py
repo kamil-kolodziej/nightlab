@@ -285,7 +285,7 @@ class VlmLocal(VlmToolBase):
                 "mask": method,
                 "coverage": round(float((mask > 0.5).mean()), 4),
                 **{action: float(item[action]) for action in ACTIONS},
-                "reason": item["reason"],
+                "reason": vlm.latin_text(str(item["reason"])),
             }
             if sam_cover is not None:
                 entry["sam_coverage"] = round(sam_cover, 4)

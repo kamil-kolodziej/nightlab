@@ -223,3 +223,8 @@ def test_the_answers_are_cached(photo: Path, tmp_path: Path) -> None:
     result, _, transport, report = run_tool(photo, ["unused"], cache_dir=cache)
     assert transport.payloads == [] and report.cache_hits == 2
     assert read_image(result).mean() > read_image(photo).mean()
+
+
+def test_a_foreign_script_in_the_rationale_is_removed(photo: Path) -> None:
+    _, ctx, _, _ = run_tool(photo, [params(done=True, rationale="natural 昏 light")])
+    assert ctx.applied["iterations"][0]["rationale"] == "natural light"
