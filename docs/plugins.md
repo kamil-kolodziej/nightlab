@@ -93,8 +93,9 @@ option key, which is what `validate_options` usually needs first. Built-in tools
 The plugin API has no version number and may change between releases; the CHANGELOG lists
 such changes.
 
-The attributes `uses_vlm` and `copies_files` and the method `requirements_for_config` are
-internal to the built-in tools and are not part of the plugin API: nightlab may change or
+The attributes `uses_vlm` and `copies_files` and the methods `requirements_for_config` and
+`target_names` (of the built-in import tools; a dry run calls it to check the input names)
+are internal to the built-in tools and are not part of the plugin API: nightlab may change or
 remove them, and a plugin should not rely on them.
 
 ## Runtime contract
