@@ -10,6 +10,9 @@ from nightlab.vlm import latin_text
     [
         ("visibility in昏 light", "visibility in light"),
         ("in昏light", "in light"),
+        ("nai\u0308ve cafe\u0301", "naïve café"),
+        ("co\u00adoperate", "cooperate"),
+        ("zero\u200bwidth", "zerowidth"),
         ("sharp face, eyes open", "sharp face, eyes open"),
         ("café — naïve “quote”", "café — naïve “quote”"),
         ("  two \n lines\t here ", "two lines here"),
