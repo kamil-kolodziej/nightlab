@@ -108,7 +108,8 @@ def _isolated_environment(
 
     Tests that need a particular setting set it explicitly with `monkeypatch`.
     """
-    if "integration" in request.node.nodeid:  # the optional real-photo test uses the real setup
+    if "tests/integration/" in request.node.nodeid or "tests/acceptance/" in request.node.nodeid:
+        # the optional real-photo tests use the real setup
         return
     import os
 
@@ -139,7 +140,8 @@ def _fresh_fakes(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 
     reset_fake_state()
     monkeypatch.setattr("nightlab.tools.judge_blur._auto_hint_given", False)
-    if "integration" in request.node.nodeid:  # the optional real-photo test uses the real library
+    if "tests/integration/" in request.node.nodeid or "tests/acceptance/" in request.node.nodeid:
+        # the optional real-photo tests use the real library
         return
     install_lensfun(monkeypatch, lenses=())  # an empty lens database: no real data is read
 
