@@ -13,6 +13,9 @@
   `max_temperature` and `max_tint` of `vlm_edit` are deprecated: they are still accepted but
   ignored, with one warning per run; remove them. The prompt is version 5, so
   cached `vlm_edit` answers are asked again. `adjust` keeps its `temperature` and `tint`.
+- **Acceptance test on your own photo set:** `NIGHTLAB_TESTSET=/path uv run pytest
+  tests/acceptance` checks the cull judges and the `level` estimate against expectations in a
+  manifest (see `docs/internals.md`); skipped without the variable.
 - **`vlm_local` skips an implausible sky:** a `sky` edit whose mask does not start in the top
   20 % of the picture, or whose centre of mass is in the lower half (a window low or in the
   middle of a wall, or a sky first visible below the top 20 %), is not applied and leaves the

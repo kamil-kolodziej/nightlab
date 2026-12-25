@@ -145,3 +145,19 @@ with unsafe paths are refused. The cache folder is created with mode `0700`.
   Keep dependencies updated (`uv lock --upgrade`).
 - Delivered files and `report.json` are created with the normal permissions of your
   umask (`0666 & ~umask`), so other users and services can read them as expected.
+
+## Acceptance test on a photo set
+
+`tests/acceptance` checks the cull judges and the `level` estimate against photos you own. Set
+`NIGHTLAB_TESTSET` to a folder with `input/` (all photos, flat) and `testset-manifest.toml`; the
+test is skipped otherwise. Every `[[photo]]` entry has an `id` (the file name stem) and may add
+`keep` (bool; `false` means a judge must reject it), `reject_tool` (with `keep = false`: the judge
+that must reject it, such as `blur`, `exposure`, `eyes` or `duplicates`), `level_deg` (the
+rotation `level` should apply, counter-clockwise positive, `0` = leave alone) with `level_tol`
+(default 0.5), `known_issue` (an issue number: a failure is then an expected failure) and
+`input = false` for entries without a file. The judges run in pipeline order on the same previews
+as a run, with the default pipeline's options (`blur` and the judges the manifest names;
+`eyes` only with its models, VLM judges never); a RAW's `level` input is the `basic` develop
+output. With `NIGHTLAB_TESTSET_REPORT` pointing to the `report.json` of a full run on the set,
+the `keep`/`reject_tool` expectations are also checked against it. A failure is one line per
+photo: id, expected, got, scores.

@@ -20,7 +20,7 @@ plugin API: [docs/plugins.md](docs/plugins.md).
 - `src/nightlab/vlm/`: local vision-language model client, server, cache, `prompt_files/`.
 - `src/nightlab/default_pipeline.toml`: the built-in pipeline (package data).
 - `examples/pipeline-vlm.toml`: the heavy VLM pipeline (not in the installed package).
-- `tests/unit/`; `tests/integration/` (optional, real RAWs); fakes and helpers in `tests/*.py`.
+- `tests/unit/`; `tests/integration/` and `tests/acceptance/` (optional, real photos); fakes and helpers in `tests/*.py`.
 
 ## Commands
 
@@ -34,6 +34,7 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy src  # lint, 
 uv run nightlab tools                      # installed tools (also: python -m nightlab)
 uv run nightlab run --input IN --output OUT [--config FILE] [--dry-run]
 NIGHTLAB_TEST_RAW_DIR=/path/to/raws uv run pytest tests/integration   # optional
+NIGHTLAB_TESTSET=/path uv run pytest tests/acceptance                 # optional, own photo set
 ```
 
 CI (`.github/workflows/ci.yml`) runs `uv sync --locked`, the checks above, `pytest`, and
