@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **`vlm_judge` no longer asks for the photo's subject:** the field is gone from the answer
+  (`last_run.applied` no longer has it) and the prompt is now version 2, so cached `vlm_judge`
+  answers are asked again.
 - **`duplicates` twins:** a frame is rejected as `duplicate of <best>` only if it is within
   `hash_distance` of that best frame. Before, every frame within the distance of the first frame
   of the group was rejected, even when it was far from the best one. Such frames now form groups

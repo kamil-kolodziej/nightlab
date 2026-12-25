@@ -20,7 +20,6 @@ def answer(**changes: Any) -> dict[str, Any]:
     value: dict[str, Any] = {
         "technical": 8,
         "aesthetic": 6,
-        "subject": "a child on a swing",
         "main_face": {"present": True, "eyes_closed": False, "confidence": 0.9},
         "exposure_intent": "ok",
         "issues": ["slightly soft"],
@@ -45,10 +44,9 @@ def judge(
     photo_input: JudgeInput, answers: list[Any], options: dict[str, Any] | None = None, **kw: Any
 ) -> tuple[Any, ToolContext, Any, Any]:
     ctx = ToolContext(photo_id=photo_input.stem, options=options or {}, step="cull")
-    with installed(answers, **kw) as (runtime, transport, report):
+    with installed(answers, **kw) as (_, transport, report):
         verdict = VlmJudge().judge(photo_input, ctx)
-        subject = runtime.recall(photo_input.stem, "subject")
-    return verdict, ctx, (transport, report), subject
+    return verdict, ctx, (transport, report)
 
 
 def test_metadata() -> None:
@@ -59,21 +57,28 @@ def test_metadata() -> None:
 
 
 def test_scores_the_photo_and_keeps_it(tmp_path: Path) -> None:
-    verdict, ctx, (transport, report), subject = judge(photo(tmp_path), [answer()])
+    verdict, ctx, (transport, report) = judge(photo(tmp_path), [answer()])
     assert verdict.keep and dict(verdict.scores) == {
         "vlm_technical": 8.0,
         "vlm_aesthetic": 6.0,
         "vlm_eyes_closed": 0.0,
     }
-    assert ctx.applied["answer"]["subject"] == "a child on a swing"
     assert ctx.applied["rejected"] is None
-    assert subject == "a child on a swing"
     assert report.problems == [] and len(transport.payloads) == 1
+
+
+def test_the_judge_asks_for_no_subject_and_writes_no_note(tmp_path: Path) -> None:
+    cache = tmp_path / "vlm-cache"
+    _, ctx, (transport, _) = judge(photo(tmp_path), [answer()], cache_dir=cache)
+    schema = transport.payloads[0]["response_format"]["json_schema"]["schema"]
+    assert "subject" not in schema["properties"] and "subject" not in schema["required"]
+    assert "subject" not in ctx.applied["answer"]
+    assert not [p for p in cache.iterdir() if p.name.startswith("notes-")]
 
 
 def test_one_preview_image_within_the_configured_side_is_sent(tmp_path: Path) -> None:
     source = photo(tmp_path, size=(2000, 1500))
-    _, _, (transport, _), _ = judge(source, [answer()], settings=VlmSettings(preview_side=640))
+    _, _, (transport, _) = judge(source, [answer()], settings=VlmSettings(preview_side=640))
     parts = transport.payloads[0]["messages"][1]["content"]
     images = [p for p in parts if p["type"] == "image_url"]
     assert len(images) == 1
@@ -94,7 +99,7 @@ def test_request_is_tagged_with_photo_tool_and_step(tmp_path: Path) -> None:
 
 # -------------------------------------------------------------------- rejection
 def test_closed_eyes_with_high_confidence_reject_the_photo(tmp_path: Path) -> None:
-    verdict, ctx, _, _ = judge(photo(tmp_path), [closed(0.9)])
+    verdict, ctx, _ = judge(photo(tmp_path), [closed(0.9)])
     assert not verdict.keep
     assert verdict.reason.startswith("vlm: ") and "eyes" in verdict.reason
     assert "good moment" in verdict.reason
@@ -103,7 +108,7 @@ def test_closed_eyes_with_high_confidence_reject_the_photo(tmp_path: Path) -> No
 
 
 def test_closed_eyes_below_the_threshold_keep_the_photo(tmp_path: Path) -> None:
-    verdict, _, _, _ = judge(photo(tmp_path), [closed(0.79)])
+    verdict, _, _ = judge(photo(tmp_path), [closed(0.79)])
     assert verdict.keep and verdict.scores["vlm_eyes_closed"] == pytest.approx(0.79)
 
 
@@ -116,12 +121,12 @@ def test_eyes_confidence_option_moves_the_threshold(tmp_path: Path) -> None:
 
 
 def test_reject_eyes_can_be_switched_off(tmp_path: Path) -> None:
-    verdict, _, _, _ = judge(photo(tmp_path), [closed(0.99)], {"reject_eyes": False})
+    verdict, _, _ = judge(photo(tmp_path), [closed(0.99)], {"reject_eyes": False})
     assert verdict.keep and verdict.scores["vlm_eyes_closed"] == pytest.approx(0.99)
 
 
 def test_eyes_closed_without_a_face_is_ignored(tmp_path: Path) -> None:
-    verdict, _, _, _ = judge(photo(tmp_path), [closed(0.99, present=False)])
+    verdict, _, _ = judge(photo(tmp_path), [closed(0.99, present=False)])
     assert verdict.keep and verdict.scores["vlm_eyes_closed"] == 0.0
 
 
@@ -131,7 +136,7 @@ def test_low_technical_score_does_not_reject_by_default(tmp_path: Path) -> None:
 
 def test_low_technical_score_rejects_when_configured(tmp_path: Path) -> None:
     options = {"reject_technical_below": 3}
-    verdict, _, _, _ = judge(photo(tmp_path), [answer(technical=2, reason="blurry")], options)
+    verdict, _, _ = judge(photo(tmp_path), [answer(technical=2, reason="blurry")], options)
     assert not verdict.keep and verdict.reason.startswith("vlm: ") and "2/10" in verdict.reason
     assert "blurry" in verdict.reason
     assert judge(photo(tmp_path), [answer(technical=4)], options)[0].keep
@@ -148,7 +153,7 @@ def test_keep_recommendation_alone_never_rejects(tmp_path: Path) -> None:
 
 # ---------------------------------------------------------------------- failures
 def test_a_model_that_cannot_answer_keeps_the_photo_and_is_recorded(tmp_path: Path) -> None:
-    verdict, ctx, (transport, report), _ = judge(photo(tmp_path), ["x", "y", "z"])
+    verdict, ctx, (transport, report) = judge(photo(tmp_path), ["x", "y", "z"])
     assert verdict.keep and dict(verdict.scores) == {}
     assert len(transport.payloads) == 3
     assert [p.fallback for p in report.problems] == [False, False, True]
@@ -157,13 +162,13 @@ def test_a_model_that_cannot_answer_keeps_the_photo_and_is_recorded(tmp_path: Pa
 
 
 def test_a_retry_that_works_gives_a_normal_verdict(tmp_path: Path) -> None:
-    verdict, _, (_, report), _ = judge(photo(tmp_path), ["x", answer()])
+    verdict, _, (_, report) = judge(photo(tmp_path), ["x", answer()])
     assert verdict.keep and verdict.scores["vlm_technical"] == 8.0
     assert len(report.problems) == 1 and not report.problems[0].fallback
 
 
 def test_out_of_range_scores_are_retried(tmp_path: Path) -> None:
-    verdict, _, (_, report), _ = judge(photo(tmp_path), [answer(technical=11), answer()])
+    verdict, _, (_, report) = judge(photo(tmp_path), [answer(technical=11), answer()])
     assert verdict.scores["vlm_technical"] == 8.0
     assert report.problems[0].kind == "out_of_range"
 
@@ -180,7 +185,7 @@ def test_the_second_run_is_served_from_the_cache(tmp_path: Path) -> None:
     cache = tmp_path / "vlm-cache"
     source = photo(tmp_path)
     judge(source, [answer()], cache_dir=cache)
-    _, _, (transport, report), _ = judge(source, [answer()], cache_dir=cache)
+    _, _, (transport, report) = judge(source, [answer()], cache_dir=cache)
     assert transport.payloads == [] and report.cache_hits == 1
 
 

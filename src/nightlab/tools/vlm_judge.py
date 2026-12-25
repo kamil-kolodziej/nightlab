@@ -22,7 +22,6 @@ SCHEMA: dict[str, Any] = {
     "properties": {
         "technical": {"type": "integer", "minimum": 1, "maximum": 10},
         "aesthetic": {"type": "integer", "minimum": 1, "maximum": 10},
-        "subject": {"type": "string", "maxLength": 200},
         "main_face": {
             "type": "object",
             "properties": {
@@ -48,7 +47,6 @@ SCHEMA: dict[str, Any] = {
     "required": [
         "technical",
         "aesthetic",
-        "subject",
         "main_face",
         "exposure_intent",
         "issues",
@@ -98,7 +96,6 @@ class VlmJudge(VlmToolBase):
         if answer is None:
             ctx.add_applied({"answer": None, "rejected": None})
             return Verdict(keep=True)
-        runtime.remember(photo.stem, "subject", str(answer["subject"]))
         face = answer["main_face"]
         eyes = float(face["confidence"]) if face["present"] and face["eyes_closed"] else 0.0
         scores = {
