@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`duplicates` keeps the better copy:** the best source wins before the scores (RAW over
+  TIFF over JPEG, then a clearly larger resolution, at least 10 % more pixels); scores within
+  5 % count as equal and then the larger file wins, so a downscaled or re-encoded copy no
+  longer beats the original through artefact-boosted sharpness, and the file size never
+  outranks the scores.
 - **`vlm_judge` no longer asks for the photo's subject:** the field is gone from the answer
   (`last_run.applied` no longer has it) and the prompt is now version 2, so cached `vlm_judge`
   answers are asked again.

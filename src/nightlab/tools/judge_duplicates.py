@@ -1,6 +1,7 @@
 """`duplicates` judge: near-identical frames regardless of when they were taken."""
 
 import logging
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,7 +21,7 @@ from nightlab.tools.base import (
 )
 from nightlab.tools.imageio import tiff_dimensions
 from nightlab.tools.judge_blur import sharpness_score
-from nightlab.tools.ranking import present_rank_keys, rank_tuple
+from nightlab.tools.ranking import present_rank_keys
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +31,9 @@ DEFAULT_RANK_BY = ("eyes_open", "sharpness")
 KIND_RANK = {"raw": 3, "tiff": 2, "jpeg": 1}
 #: Within a kind, a file with a clearly larger pixel count (at least 10 % more) wins.
 CLEARLY_LARGER = 1.1
+#: Scores this close (relative to the best score of a key) count as equal, so a re-encode
+#: whose artefacts add a little apparent sharpness does not beat the larger original.
+SCORE_MARGIN = 0.05
 
 
 @dataclass
@@ -44,7 +48,8 @@ class _Entry:
 
 class DuplicatesJudge:
     """Groups frames whose perceptual hash is within `hash_distance` of the group's first
-    frame (sorted by name), keeps the best of each group and rejects those of the others that
+    frame (sorted by name), keeps the best of each group (better source first, then the scores
+    within a margin, then the larger file) and rejects those of the others that
     are also within `hash_distance` of the best one; the rest are grouped again among
     themselves."""
 
@@ -124,14 +129,14 @@ class DuplicatesJudge:
                     sharpness[member.photo.stem] = sharpness_score(load_preview(member.photo))
                 except PhotoError:
                     sharpness[member.photo.stem] = 0.0
-        ranked = sorted(
-            _better_source(members),
-            key=lambda m: (
-                (-sharpness[m.photo.stem],) if sharpness else rank_tuple(m.scores, keys),
-                m.photo.stem,
-            ),
-        )
-        best = ranked[0]
+        if sharpness:
+            values: dict[str, Mapping[str, float]] = {
+                s: {"sharpness": v} for s, v in sharpness.items()
+            }
+            keys = ["sharpness"]
+        else:
+            values = {m.photo.stem: m.scores for m in members}
+        best = _pick_best(_better_source(members), values, keys)
         twins = [m for m in members if m is not best and _close(best, m, max_distance)]
         _, hint = present_rank_keys(
             "duplicates", rank_by, {m.photo.stem: m.scores for m in [best, *twins]}
@@ -172,6 +177,28 @@ def _better_source(members: list[_Entry]) -> list[_Entry]:
     kept = [m for m in members if m.kind_rank == top_kind]
     top_pixels = max(m.pixels for m in kept)
     return [m for m in kept if not top_pixels or m.pixels * CLEARLY_LARGER > top_pixels]
+
+
+def _pick_best(
+    candidates: list[_Entry], values: Mapping[str, Mapping[str, float]], keys: Sequence[str]
+) -> _Entry:
+    """The best of `candidates`: on each key in turn only those within `SCORE_MARGIN` of the
+    best score stay (a missing score is worse than any); of those left the larger file wins,
+    then the first name."""
+    for key in keys:
+        scored = {m.photo.stem: values[m.photo.stem].get(key, -math.inf) for m in candidates}
+        top = max(scored.values())
+        candidates = [
+            m for m in candidates if scored[m.photo.stem] >= top - SCORE_MARGIN * abs(top)
+        ]
+    return min(candidates, key=lambda m: (-_file_size(m.photo.working_file), m.photo.stem))
+
+
+def _file_size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
 
 
 def _close(first: _Entry, second: _Entry, max_distance: int) -> bool:

@@ -228,3 +228,59 @@ def test_the_original_beats_a_smaller_lower_quality_copy_that_scores_sharper(
     verdicts = run(photos(paths, scores))
     assert verdicts["B1_original"].keep
     assert verdicts["A1_copy"].reason == "duplicate of B1_original"
+
+
+def test_a_raw_beats_its_jpeg_twin_even_when_the_jpeg_scores_better(tmp_path: Path) -> None:
+    base = scene(9)
+    jpeg = save(tmp_path / "A1.jpg", base)
+    raw = tmp_path / "B1.dng"
+    raw.write_bytes(b"raw")  # not decoded: the preview comes from the camera JPEG
+    inputs = [
+        JudgeInput("A1", jpeg, "jpeg", [], {"sharpness": 90.0}),
+        JudgeInput("B1", raw, "raw", [jpeg], {"sharpness": 10.0}),
+    ]
+    verdicts = run(inputs)
+    assert verdicts["B1"].keep and verdicts["A1"].reason == "duplicate of B1"
+
+
+def pad_to(path: Path, size: int) -> Path:
+    """Append trailing bytes (ignored by JPEG readers) so the file has exactly `size` bytes."""
+    with path.open("ab") as fh:
+        fh.write(b"\0" * (size - path.stat().st_size))
+    return path
+
+
+def test_closed_eyes_in_a_slightly_larger_file_do_not_win(tmp_path: Path) -> None:
+    # Issue #21: the file size must not be ranked before the scores.
+    base = scene(10)
+    paths = [
+        pad_to(save(tmp_path / "A1.jpg", base), 2_400_000),
+        pad_to(save(tmp_path / "B1.jpg", base), 2_400_100),
+    ]
+    scores = {"A1": {"eyes_open": 0.95}, "B1": {"eyes_open": 0.10}}
+    verdicts = run(photos(paths, scores))
+    assert verdicts["A1"].keep and verdicts["B1"].reason == "duplicate of A1"
+
+
+def test_scores_within_the_margin_leave_the_choice_to_the_larger_file(tmp_path: Path) -> None:
+    # A lower quality re-encode of the same size picture can look a little sharper.
+    base = scene(11)
+    paths = [
+        save_quality(tmp_path / "A1_reencoded.jpg", base, 60),
+        save_quality(tmp_path / "B1_original.jpg", base, 95),
+    ]
+    scores = {"A1_reencoded": {"sharpness": 103.0}, "B1_original": {"sharpness": 100.0}}
+    verdicts = run(photos(paths, scores), rank_by=["sharpness"])
+    assert verdicts["B1_original"].keep
+    assert verdicts["A1_reencoded"].reason == "duplicate of B1_original"
+
+
+def test_a_clearly_sharper_copy_still_wins_over_a_larger_file(tmp_path: Path) -> None:
+    base = scene(12)
+    paths = [
+        save_quality(tmp_path / "A1.jpg", base, 95),
+        save_quality(tmp_path / "B1.jpg", base, 60),
+    ]
+    scores = {"A1": {"sharpness": 100.0}, "B1": {"sharpness": 130.0}}
+    verdicts = run(photos(paths, scores), rank_by=["sharpness"])
+    assert verdicts["B1"].keep and verdicts["A1"].reason == "duplicate of B1"

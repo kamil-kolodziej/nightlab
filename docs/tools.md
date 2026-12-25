@@ -63,7 +63,7 @@ Photos without a face are kept and get no score.
 
 Frames whose perceptual hash is within `hash_distance` (default 4) of the first frame of a
 group (names in alphabetical order), whatever their capture times, form a group. The best
-frame by `rank_by` (default `["eyes_open", "sharpness"]`, like `series`) stays; the others
+frame stays; the others
 are rejected as `duplicate of <best photo>`, but only those that are themselves within
 `hash_distance` of the best frame. A frame that is close to the first frame but farther from
 the best one is grouped again with the other such frames (by the same rule) and may be
@@ -72,6 +72,16 @@ best frame and the frames rejected for it).
 A frame that lacks a `rank_by` key that others of its group have ranks below all of them on
 that key; the best frame of the group then gets one hint naming the key and those frames.
 A key that no frame has is ignored.
+
+The best frame is chosen in this order: (1) the better source kind (RAW, then TIFF, then
+JPEG), so a RAW beats its JPEG twin; (2) among the same kind, the resolution (read from the
+JPEG or TIFF header; a RAW's is not read): a file with at least 10 % fewer pixels than the
+largest one is out, so an original beats a downscaled copy; (3) the scores of `rank_by`
+(default `["eyes_open", "sharpness"]`, like `series`), key by key, where scores within 5 % of
+the best score of a key count as equal; (4) the larger file, then the first name. The file
+size therefore only decides between frames that are equal on the scores, so a re-encode at a
+lower quality whose artefacts add a little apparent sharpness does not beat the original, and
+a larger file never beats open eyes.
 
 ### `series`
 
