@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import tempfile
-import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -103,7 +102,6 @@ class VlmRuntime:
         self._server: Server | None = None
         self._transport: Transport | None = None
         self._start_error: VlmStartError | None = None
-        self._notes: dict[str, dict[str, str]] = {}
         self._warned_cache = False
         self._state_dir = state_dir
         self._dead_questions = 0
@@ -378,49 +376,6 @@ class VlmRuntime:
             if tmp_name:
                 Path(tmp_name).unlink(missing_ok=True)
             raise
-
-    # -------------------------------------------------------------------- notes
-    def _notes_path(self, photo: str) -> Path | None:
-        folder = self._cache_folder()
-        if folder is None:
-            return None
-        return folder / f"notes-{hashlib.sha256(photo.encode()).hexdigest()[:24]}.json"
-
-    def remember(self, photo: str, name: str, text: str) -> None:
-        """Keep a short remark about a photo (for example its subject) for later tools."""
-        notes = self._notes.setdefault(photo, {})
-        notes[name] = clean_note(text)
-        folder = self._cache_folder(create=True)
-        path = self._notes_path(photo)
-        if folder is not None and path is not None:
-            self._write_json(path, {"photo": photo, "notes": notes})
-
-    def recall(self, photo: str, name: str) -> str | None:
-        notes = self._notes.get(photo)
-        if notes is None:
-            path = self._notes_path(photo)
-            notes = {}
-            if path is not None:
-                raw = read_small_file(path)
-                try:
-                    stored = json.loads(raw) if raw is not None else None
-                    loaded = stored.get("notes") if isinstance(stored, dict) else None
-                    if isinstance(loaded, dict):
-                        notes = {str(k): clean_note(str(v)) for k, v in loaded.items()}
-                except (ValueError, RecursionError):
-                    notes = {}
-            self._notes[photo] = notes
-        return notes.get(name)
-
-
-def clean_note(text: str, limit: int = 200) -> str:
-    """A note about a photo as one short line of plain text: control and format characters
-    (escape sequences, newlines, bidi overrides) are dropped, whitespace is collapsed. Notes
-    come from a model's answer and are used in later prompts."""
-    kept = "".join(
-        c if not unicodedata.category(c).startswith("C") or c in "\t\n" else "" for c in text
-    )
-    return " ".join(kept.split())[:limit]
 
 
 # ------------------------------------------------------------------ active session

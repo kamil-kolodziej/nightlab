@@ -172,8 +172,6 @@ def test_a_failing_cache_write_does_not_lose_the_answer(
     runtime, _, _, report = make_runtime([GOOD], cache_dir=tmp_path / "vlm-cache")
     monkeypatch.setattr(os, "replace", full)
     assert runtime.ask(request()) == GOOD
-    runtime.remember("P1", "subject", "a swing")  # must not raise either
-    assert runtime.recall("P1", "subject") == "a swing"
     assert "cannot write to the VLM cache" in caplog.text
     assert not [p for p in (tmp_path / "vlm-cache").iterdir() if p.name.startswith(".tmp")]
     assert report.problems == []

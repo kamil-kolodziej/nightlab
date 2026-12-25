@@ -266,7 +266,7 @@ Setup, the `[vlm]` table and an overview are in the [README](../README.md#local-
   moment is ranked by scores like `series` does.
 - `vlm_edit` (develop, after `basic`): up to `iterations` (default 2) rounds; each round the
   model sees the photo with the corrections so far (and the ISO, shutter time, aperture and focal
-  length, and the scene description from `vlm_judge`) and suggests more `adjust` parameters,
+  length) and suggests more `adjust` parameters,
   or says it is done. The prompt asks for natural, neutral skin and says not to warm scenes
   that are already lit by warm artificial light. The sums over the rounds are limited by
   `max_exposure` (1.0 EV), `max_temperature` (0.15), `max_tint` (0.15) and `max_other` (0.6)
@@ -328,10 +328,10 @@ server stopped answering (3 questions in a row failed)". The answer cache is key
 `[vlm] model`, not by what the external server really runs: after changing the model behind
 an endpoint, run `nightlab clean`, otherwise the answers of the old model are reused. The server's log (`OUT/.nightlab/vlm-server.log`, the
 previous one is kept as `.log.1`) and pidfile are created without following symlinks (mode 0600);
-cache entries, notes and the pidfile are read without following symlinks and without blocking on
+cache entries and the pidfile are read without following symlinks and without blocking on
 special files, and at most 1 MiB. A stale server found through the pidfile is only signalled if its
 pid, start time and command name match, and its process group only if it leads one that is not
-nightlab's own. Model notes shown to later prompts are reduced to one line of plain text.
+nightlab's own.
 `nightlab clean` also removes the pidfile and the logs.
 
 nightlab checks before every request that the server process is alive; a

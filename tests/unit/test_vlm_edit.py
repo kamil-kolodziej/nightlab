@@ -1,6 +1,7 @@
 """The `vlm_edit` tool: the model suggests `adjust` parameters in a loop."""
 
 import base64
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -152,17 +153,21 @@ def test_opposite_suggestions_cancel_out(photo: Path) -> None:
 
 
 # ---------------------------------------------------------------------- the prompt
-def test_prompt_has_exif_and_the_scene_description(tmp_path: Path, photo: Path) -> None:
+def test_prompt_has_exif_and_no_scene_description(tmp_path: Path, photo: Path) -> None:
     source = make_source_jpeg(tmp_path / "A.JPG", iso=3200)
-    runtime, transport, _, _ = make_runtime([params(done=True)])
-    runtime.remember("A", "subject", "a child on a swing")
+    cache = tmp_path / "vlm-cache"
+    cache.mkdir()
+    # a subject note left in the cache by an older version must not reach the prompt
+    stale = cache / f"notes-{hashlib.sha256(b'A').hexdigest()[:24]}.json"
+    stale.write_text('{"photo": "A", "notes": {"subject": "a child on a swing"}}')
+    runtime, transport, _, _ = make_runtime([params(done=True)], cache_dir=cache)
     ctx = ToolContext(photo_id="A", step="develop", source_files=[source])
     (tmp_path / "out").mkdir()
     with vlm.use_runtime(runtime):
         VlmEdit().run(photo, tmp_path / "out", ctx)
     text = user_text(transport.payloads[0])
     assert "ISO 3200" in text and "1/250 s" in text and "f/2.8" in text and "30 mm" in text
-    assert "a child on a swing" in text
+    assert "a child on a swing" not in text and "Scene" not in text
     assert "none yet" in text.lower()
     assert "TESTCAM" not in text and "Test Lens" not in text  # only the exposure data
     schema = transport.payloads[0]["response_format"]["json_schema"]

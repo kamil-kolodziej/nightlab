@@ -312,24 +312,6 @@ def test_without_a_cache_folder_nothing_is_cached() -> None:
     assert len(transport.payloads) == 2 and report.cache_hits == 0
 
 
-# ----------------------------------------------------------------- notes about photos
-def test_notes_are_remembered_across_runtimes(tmp_path: Path) -> None:
-    cache = tmp_path / "vlm-cache"
-    first, _, _, _ = make_runtime(cache_dir=cache)
-    first.remember("P1", "subject", "a child on a swing")
-    second, _, _, _ = make_runtime(cache_dir=cache)
-    assert second.recall("P1", "subject") == "a child on a swing"
-    assert second.recall("P2", "subject") is None
-    assert second.recall("P1", "other") is None
-    assert not [p for p in cache.iterdir() if p.name.startswith(".")]
-
-
-def test_notes_work_without_a_cache_folder() -> None:
-    runtime, _, _, _ = make_runtime(cache_dir=None)
-    runtime.remember("P1", "subject", "x")
-    assert runtime.recall("P1", "subject") == "x"
-
-
 # ------------------------------------------------------------------ server lifecycle
 def test_the_server_starts_lazily_once_and_stops_on_close() -> None:
     runtime, _, server, _ = make_runtime([GOOD])

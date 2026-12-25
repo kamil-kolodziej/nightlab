@@ -5,6 +5,10 @@
 - **`vlm_judge` no longer asks for the photo's subject:** the field is gone from the answer
   (`last_run.applied` no longer has it) and the prompt is now version 2, so cached `vlm_judge`
   answers are asked again.
+- **`vlm_edit` no longer gets a scene description from `vlm_judge`:** the tools no longer pass
+  notes to each other (the `notes-*.json` files in `vlm-cache` are gone and ignored). Each tool's
+  prompt now depends only on its own input. The `vlm_edit` prompt is now version 3, so cached
+  `vlm_edit` answers are asked again.
 - **`duplicates` twins:** a frame is rejected as `duplicate of <best>` only if it is within
   `hash_distance` of that best frame. Before, every frame within the distance of the first frame
   of the group was rejected, even when it was far from the best one. Such frames now form groups

@@ -113,7 +113,6 @@ class VlmEdit(VlmToolBase):
             size = (max(1, round(width * shrink)), max(1, round(height * shrink)))
             preview = cv2.resize(edit.image, size, interpolation=cv2.INTER_AREA)
         info = exif_summary(read_metadata(ctx.source_files))
-        subject = runtime.recall(ctx.photo_id, "subject")
         total = dict.fromkeys(PARAMETERS, 0.0)
         log: list[dict[str, Any]] = []
         for iteration in range(1, iterations + 1):
@@ -124,7 +123,7 @@ class VlmEdit(VlmToolBase):
                     tool=self.name,
                     step=ctx.step,
                     prompt=vlm.load_prompt(PROMPT_NAME),
-                    user_text=self._question(info, subject, total, iteration, iterations),
+                    user_text=self._question(info, total, iteration, iterations),
                     images=[_preview_jpeg(shown)],
                     schema=SCHEMA,
                     schema_version=SCHEMA_VERSION,
@@ -181,13 +180,9 @@ class VlmEdit(VlmToolBase):
         return float(options.get("max_other", DEFAULT_MAX_OTHER))
 
     @staticmethod
-    def _question(
-        info: str, subject: str | None, total: dict[str, float], iteration: int, iterations: int
-    ) -> str:
+    def _question(info: str, total: dict[str, float], iteration: int, iterations: int) -> str:
         so_far = ", ".join(f"{k} {v:g}" for k, v in total.items() if v != 0) or "none yet"
         lines = [f"Photo information: {info}."]
-        if subject:
-            lines.append(f"Scene: {subject}.")
         lines.append(f"Corrections applied so far: {so_far}.")
         lines.append(f"Round {iteration} of at most {iterations}. Suggest the next change.")
         return "\n".join(lines)

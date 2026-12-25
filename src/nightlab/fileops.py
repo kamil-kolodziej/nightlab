@@ -11,7 +11,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
-#: Cache entries, notes and pidfiles are tiny; anything larger is not ours.
+#: Cache entries and pidfiles are tiny; anything larger is not ours.
 MAX_SMALL_FILE = 1024 * 1024
 
 
