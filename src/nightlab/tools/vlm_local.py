@@ -44,11 +44,10 @@ FEATHER = 0.15
 MIN_COVER = 0.002
 MAX_COVER = 0.97
 #: A sky mask is plausible when it starts within this share of the height from the top (rows
-#: holding at least `SKY_ROW_MIN` of the width count) and at least `SKY_UPPER_SHARE` of its area
-#: lies in the upper half. A window, a lamp or a picture on a wall fails the first test, a wall
-#: or floor mistaken for sky the second.
+#: holding at least `SKY_ROW_MIN` of the width count) and its centre of mass (mean row) is in
+#: the upper half. A window, a lamp or a picture on a wall fails the first test, a floor or a
+#: wall mistaken for sky the second; a sky down to a low horizon, or all of the frame, passes.
 SKY_TOP_REACH = 0.2
-SKY_UPPER_SHARE = 0.7
 SKY_ROW_MIN = 0.01
 
 Mask = NDArray[Any]
@@ -138,16 +137,18 @@ def box_mask(shape: tuple[int, int], box: tuple[float, float, float, float], ell
 
 
 def sky_is_plausible(mask: Mask) -> bool:
-    """Can this mask be a sky? It must touch the top part of the frame and lie mostly in the
-    upper half (thresholds: `SKY_TOP_REACH`, `SKY_UPPER_SHARE`, `SKY_ROW_MIN`)."""
+    """Can this mask be a sky? It must touch the top part of the frame and its centre of mass
+    must lie in the upper half (thresholds: `SKY_TOP_REACH`, `SKY_ROW_MIN`)."""
     inside = mask > 0.5
-    rows = np.flatnonzero(inside.mean(axis=1) >= SKY_ROW_MIN)
+    per_row = inside.sum(axis=1)
+    rows = np.flatnonzero(per_row >= SKY_ROW_MIN * mask.shape[1])
     if rows.size == 0:
         return False
     height = mask.shape[0]
     if rows[0] / height > SKY_TOP_REACH:
         return False
-    return float(inside[: height // 2].sum()) / float(inside.sum()) >= SKY_UPPER_SHARE
+    centre = float((np.arange(height) * per_row).sum()) / float(per_row.sum())
+    return bool(centre <= 0.5 * height)
 
 
 class VlmLocal(VlmToolBase):

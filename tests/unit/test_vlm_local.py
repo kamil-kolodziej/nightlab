@@ -376,7 +376,6 @@ SKIPPED = "vlm_local: sky skipped: mask not at the top of the frame"
     [
         (0.0, 0.5, 1.0, 1.0),  # the lower half
         (0.3, 0.4, 0.7, 0.6),  # a window in the middle of a wall
-        (0.0, 0.0, 1.0, 0.9),  # reaches the top, but most of it lies in the lower half
     ],
 )
 def test_a_sky_mask_that_is_not_at_the_top_is_skipped(photo: Path, box: Any) -> None:
@@ -388,20 +387,29 @@ def test_a_sky_mask_that_is_not_at_the_top_is_skipped(photo: Path, box: Any) -> 
     assert np.array_equal(read_image(result), read_image(photo))
 
 
+@pytest.mark.parametrize(
+    "box",
+    [
+        (0.0, 0.0, 1.0, 0.4),
+        (0.0, 0.0, 1.0, 0.75),  # a landscape with a low horizon
+        (0.0, 0.0, 1.0, 0.9),
+        (0.0, 0.0, 1.0, 1.0),  # nothing but sky
+    ],
+)
+def test_a_sky_that_starts_at_the_top_and_centres_in_the_upper_half_is_applied(
+    photo: Path, box: Any
+) -> None:
+    _, ctx, _, _ = run_tool(photo, [answer(edit("sky", box, exposure_ev=-0.5))], {"mask": "box"})
+    assert [r["region"] for r in ctx.applied["regions"]] == ["sky"]
+    assert SKIPPED not in ctx.hints
+
+
 def test_a_sam_sky_mask_in_the_lower_half_is_skipped(
     photo: Path, sam: tuple[FakeEncoder, FakeDecoder]
 ) -> None:
     _, ctx, _, _ = run_tool(photo, [answer(edit("sky", (0, 600, 1000, 1000), exposure_ev=-0.5))])
     assert ctx.applied["regions"] == []
     assert SKIPPED in ctx.hints
-
-
-def test_a_sky_at_the_top_is_applied_without_a_hint(photo: Path) -> None:
-    _, ctx, _, _ = run_tool(
-        photo, [answer(edit("sky", (0.0, 0.0, 1.0, 0.4), exposure_ev=-0.5))], {"mask": "box"}
-    )
-    assert [r["region"] for r in ctx.applied["regions"]] == ["sky"]
-    assert SKIPPED not in ctx.hints
 
 
 def test_skipping_the_sky_leaves_the_other_regions_alone(photo: Path) -> None:
