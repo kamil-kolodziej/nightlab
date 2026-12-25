@@ -1,0 +1,164 @@
+"""The persistent `groups` section of report.json."""
+
+import json
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from nightlab.config import load_config, validate
+from nightlab.engine import run
+from nightlab.job import Job, create_job
+from nightlab.plugin import JudgeInput, ToolContext, Verdict
+from nightlab.report import RunReport
+from nightlab.tools.ranking import group_details
+from tests.fakes import _Judge, make_registry
+from tests.helpers import make_input, write_config
+
+
+class PrefixGroups(_Judge):
+    """Groups the photos by their first letter; groups of two or more keep the first stem."""
+
+    name = "prefix_groups"
+    group = True
+    steps = frozenset({"cull"})
+
+    def judge_group(self, photos: Sequence[JudgeInput], ctx: ToolContext) -> Mapping[str, Verdict]:
+        verdicts: dict[str, Verdict] = {}
+        for letter in sorted({p.stem[0] for p in photos}):
+            stems = sorted(p.stem for p in photos if p.stem[0] == letter)
+            if len(stems) < 2:
+                verdicts[stems[0]] = Verdict(keep=True)
+                continue
+            details = group_details("series", stems, stems[:1], stems[0])
+            for stem in stems:
+                verdicts[stem] = (
+                    Verdict(keep=True, details=details)
+                    if stem == stems[0]
+                    else Verdict(keep=False, reason=f"{stem} is an alternative", details=details)
+                )
+        return verdicts
+
+
+def make(tmp_path: Path, names: list[str]) -> tuple[Job, Path, Path]:
+    inp = make_input(tmp_path / "in", names)
+    cfg = write_config(tmp_path / "cfg.toml", cull="prefix_groups")
+    registry = make_registry(PrefixGroups)
+    config = load_config(cfg)
+    validate(config, registry)
+    return create_job(tmp_path / "out", inp, cfg, config, registry), inp, cfg
+
+
+def go(job: Job, cfg: Path) -> dict[str, Any]:
+    run(job, load_config(cfg), make_registry(PrefixGroups))
+    data: dict[str, Any] = json.loads(job.report_path.read_text())
+    return data
+
+
+def test_a_judged_group_is_recorded_with_its_rejection_reasons(tmp_path: Path) -> None:
+    job, _, cfg = make(tmp_path, ["A1.JPG", "A2.JPG", "A3.JPG", "B1.JPG"])
+    groups = go(job, cfg)["groups"]
+    assert groups == {
+        "series:A1": {
+            "kind": "series",
+            "step": "cull",
+            "tool": "prefix_groups",
+            "members": ["A1", "A2", "A3"],
+            "kept": ["A1"],
+            "best": "A1",
+            "reasons": {"A2": "A2 is an alternative", "A3": "A3 is an alternative"},
+        }
+    }
+
+
+def test_a_later_run_keeps_untouched_groups_and_adds_the_new_ones(tmp_path: Path) -> None:
+    job, inp, cfg = make(tmp_path, ["A1.JPG", "A2.JPG", "B1.JPG", "B2.JPG"])
+    first = go(job, cfg)["groups"]
+    assert sorted(first) == ["series:A1", "series:B1"]
+    (inp / "C1.JPG").write_bytes(b"c1")
+    (inp / "C2.JPG").write_bytes(b"c2")
+    for name in ("C1.JPG", "C2.JPG"):
+        (job.step_dir("import") / name).symlink_to(inp / name)
+    second = go(job, cfg)["groups"]
+    assert sorted(second) == ["series:A1", "series:B1", "series:C1"]
+    assert second["series:A1"] == first["series:A1"]  # not touched this run: stays
+    assert second["series:B1"] == first["series:B1"]
+    assert second["series:C1"]["members"] == ["C1", "C2"]
+
+
+def test_a_group_judged_again_replaces_its_entry() -> None:
+    old = {
+        "kind": "series",
+        "step": "cull",
+        "tool": "series",
+        "members": ["A1", "A2"],
+        "kept": ["A1"],
+        "best": "A1",
+        "reasons": {"A2": "series: alternative to A1"},
+    }
+    other = {**old, "members": ["B1", "B2"], "best": "B1", "kept": ["B1"], "reasons": {}}
+    report = RunReport(previous={"groups": {"series:A1": old, "series:B1": other}})
+    details = group_details("series", ["A1", "A2", "A3"], ["A3"], "A3")
+    report.add_group_member("cull", "series", "A1", details, "series: alternative to A3")
+    report.add_group_member("cull", "series", "A2", details, "series: alternative to A3")
+    report.add_group_member("cull", "series", "A3", details, "")
+    groups = report.to_dict()["groups"]
+    assert groups["series:B1"] == other  # not judged again: stays
+    assert groups["series:A1"] == {
+        "kind": "series",
+        "step": "cull",
+        "tool": "series",
+        "members": ["A1", "A2", "A3"],
+        "kept": ["A3"],
+        "best": "A3",
+        "reasons": {"A1": "series: alternative to A3", "A2": "series: alternative to A3"},
+    }
+
+
+def test_a_series_and_a_duplicates_group_with_one_first_photo_do_not_collide() -> None:
+    report = RunReport()
+    for kind, tool in (("series", "series"), ("duplicates", "duplicates")):
+        report.add_group_member(
+            "cull", tool, "A1", group_details(kind, ["A1", "A2"], ["A1"], "A1"), ""
+        )
+    assert sorted(report.to_dict()["groups"]) == ["duplicates:A1", "series:A1"]
+
+
+def test_details_that_do_not_describe_a_group_are_ignored() -> None:
+    report = RunReport()
+    report.add_group_member("cull", "plugin", "A1", {"group_key": 3, "members": "x"}, "")
+    report.add_group_member("cull", "plugin", "A2", {"reason": "sharp"}, "")
+    assert "groups" not in report.to_dict()
+
+
+def test_groups_stay_when_none_of_their_photos_is_in_the_job_any_more() -> None:
+    record = {
+        "kind": "duplicates",
+        "step": "cull",
+        "tool": "duplicates",
+        "members": ["A1", "A2"],
+        "kept": ["A2"],
+        "best": "A2",
+        "reasons": {"A1": "duplicate of A2"},
+    }
+    report = RunReport(previous={"groups": {"duplicates:A1": record}})
+    assert report.to_dict()["groups"] == {"duplicates:A1": record}
+
+
+def test_no_group_judge_means_no_groups_section(tmp_path: Path) -> None:
+    inp = make_input(tmp_path / "in", ["P1.JPG"])
+    cfg = write_config(tmp_path / "cfg.toml")
+    registry = make_registry()
+    config = load_config(cfg)
+    validate(config, registry)
+    job = create_job(tmp_path / "out", inp, cfg, config, registry)
+    run(job, load_config(cfg), registry)
+    assert "groups" not in json.loads(job.report_path.read_text())
+
+
+def test_an_unusable_groups_section_is_dropped_with_the_rest_kept(tmp_path: Path) -> None:
+    job, _, cfg = make(tmp_path, ["A1.JPG", "A2.JPG"])
+    go(job, cfg)
+    data = json.loads(job.report_path.read_text())
+    data["groups"] = {"series:X1": {"kind": 3}, "series:A1": data["groups"]["series:A1"]}
+    job.report_path.write_text(json.dumps(data))
+    assert sorted(go(job, cfg)["groups"]) == ["series:A1"]

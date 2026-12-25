@@ -26,7 +26,8 @@ HINT_FIELDS = ("photo", "step", "tool", "text")
 
 def read_last_run(report_path: Path) -> tuple[dict[str, Any], int]:
     """What a report file's `last_run` section says about hints, scores and applied data, as
-    clean data (see `clean_last_run`), and the number of entries that had to be dropped.
+    clean data (see `clean_last_run`), plus its `groups` (`clean_groups`), and the number of
+    entries that had to be dropped.
     ({}, 0) if there is no file or no such section.
 
     Raises OSError/ValueError (and RecursionError for a hostile file) if the file exists but
@@ -38,7 +39,9 @@ def read_last_run(report_path: Path) -> tuple[dict[str, Any], int]:
     section = data.get("last_run", {}) if isinstance(data, dict) else None
     if not isinstance(section, dict):
         raise ValueError("unexpected structure")
-    return clean_last_run(section)
+    clean, dropped = clean_last_run(section)
+    clean["groups"], lost = clean_groups(data.get("groups"))
+    return clean, dropped + lost
 
 
 def clean_last_run(section: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
@@ -105,6 +108,35 @@ def clean_last_run(section: Mapping[str, Any]) -> tuple[dict[str, Any], int]:
             dropped += 1
     clean = {"applied": applied, "scores": scores, "score_steps": score_steps, "hints": hints}
     return clean, dropped
+
+
+def clean_groups(raw: Any) -> tuple[dict[str, dict[str, Any]], int]:
+    """The group records of a stored `groups` section that fit (see `group_record`), and how
+    many entries were dropped. A missing section is not a drop."""
+    if raw is None:
+        return {}, 0
+    if not isinstance(raw, dict):
+        return {}, 1
+    groups: dict[str, dict[str, Any]] = {}
+    for key, record in raw.items():
+        if _is_group_record(record):
+            groups[key] = record
+    return groups, len(raw) - len(groups)
+
+
+def _is_str_list(value: Any) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _is_group_record(record: Any) -> bool:
+    return (
+        isinstance(record, dict)
+        and all(isinstance(record.get(name), str) for name in ("kind", "step", "tool", "best"))
+        and _is_str_list(record.get("members"))
+        and _is_str_list(record.get("kept"))
+        and isinstance(record.get("reasons"), dict)
+        and all(isinstance(r, str) for r in record["reasons"].values())
+    )
 
 
 def _finite(value: Any) -> float | None:
@@ -201,6 +233,8 @@ class RunReport:
     scores: dict[str, dict[str, float]] = field(default_factory=dict)
     #: the step that produced each score, by photo and score name (`last_run.score_steps`)
     score_steps: dict[str, dict[str, str]] = field(default_factory=dict)
+    #: the series and duplicate groups judged in this run, by `"<kind>:<group key>"`
+    groups: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: what the tools applied, by photo, step and tool (`last_run.applied`)
     applied: dict[str, dict[str, dict[str, dict[str, Any]]]] = field(default_factory=dict)
     #: what the run did with the vision-language model; None if no tool needed it
@@ -220,6 +254,35 @@ class RunReport:
 
     def add_applied(self, photo: str, step: str, tool: str, data: dict[str, Any]) -> None:
         self.applied.setdefault(photo, {}).setdefault(step, {}).setdefault(tool, {}).update(data)
+
+    def add_group_member(
+        self, step: str, tool: str, photo: str, details: Mapping[str, Any], reason: str
+    ) -> None:
+        """Record what a judge's `details` say about the group `photo` belongs to (the keys
+        of `tools.ranking.group_details`); `reason` is why the photo was rejected, if it was.
+        Details that do not describe a group are ignored."""
+        record: dict[str, Any] = {
+            "kind": details.get("group_kind"),
+            "step": step,
+            "tool": tool,
+            "members": details.get("members"),
+            "kept": details.get("kept"),
+            "best": details.get("best"),
+            "reasons": {},
+        }
+        key = details.get("group_key")
+        if not isinstance(key, str) or not _is_group_record(record):
+            return
+        # the key alone is not unique: a series and a duplicates group can start with one photo
+        group = self.groups.setdefault(f"{record['kind']}:{key}", record)
+        if reason:
+            group["reasons"][photo] = reason
+
+    def merged_groups(self) -> dict[str, dict[str, Any]]:
+        """The groups of the previous report that this run did not judge again, and those it did."""
+        merged = {k: v for k, v in self.previous.get("groups", {}).items() if k not in self.groups}
+        merged.update(self.groups)
+        return dict(sorted(merged.items()))
 
     def mark_processed(self, photo: str, step: str) -> None:
         """This run takes up `photo` in `step`: its data for that pair replaces the previous."""
@@ -313,6 +376,9 @@ class RunReport:
                 for photo, entry in sorted(self.rejected.items())
             },
         }
+        groups = self.merged_groups()
+        if groups:
+            data["groups"] = groups
         last: dict[str, Any] = data["last_run"]
         if self.stopped is not None:
             last["stopped"] = self.stopped
