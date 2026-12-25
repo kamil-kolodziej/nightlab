@@ -49,6 +49,16 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
   that are not a date are left alone). New files get the permissions of your umask.
 - `report.json` is internal: its layout may change between versions, so there is no table
   of its keys.
+- A run keeps the `hints`, `scores` and `applied` data of the previous `report.json` for every
+  photo and step it does not process: a resume for one photo leaves the others' data alone.
+  For each (photo, step) pair the run does process, the previous data of that pair is replaced
+  completely, also when the new run reports nothing. A photo that is no longer in the job (its
+  intermediates removed by `clean`, or delivered) is not processed, so it keeps its last data.
+  If the previous `report.json` cannot be read, the run goes on with a warning and that data
+  is lost (rejected photos then get the reason `unknown (report lost)`); entries of it that
+  do not fit (wrong types, numbers that are not finite) are dropped with a warning. Group ids
+  (`duplicate_group`, `series_id`) are numbered per run: they only mean something within the
+  run that set them, so compare them only with the scores of the same run.
 - Ctrl+C or SIGTERM stops cleanly (exit 130 / 143), removes temporary files and writes a
   partial `report.json` with `"interrupted": true` (the list of rejected photos is kept).
   Leftovers of killed runs are swept at the start of the next run.

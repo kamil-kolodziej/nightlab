@@ -13,6 +13,13 @@
   `rename = "date"` or differ only in letter case, with the same message and exit code 1 as the
   real run. Before, it showed a normal plan when the new files clashed with each other, or when
   the input of a job that did not exist yet had such a clash.
+- **Report of a resumed run:** `report.json` `last_run` no longer loses the `hints`, `scores` and
+  `applied` data of photos a run does not process again (a resume for one photo used to erase
+  the data of all the others). For every photo and step a run does process, what the previous
+  report said about that pair is replaced completely, even when the new run reports nothing
+  (no stale hints, scores or parameters). A new key `last_run.score_steps` records which step
+  produced each score. If the previous `report.json` cannot be read, the run goes on with a
+  warning and that data is lost; entries of it that do not fit are dropped with a warning.
 - **`duplicates` twins:** a frame is rejected as `duplicate of <best>` only if it is within
   `hash_distance` of that best frame. Before, every frame within the distance of the first frame
   of the group was rejected, even when it was far from the best one. Such frames now form groups
