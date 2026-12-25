@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-25)
 
 - **Progress line in `nightlab run`:** one line on stderr shows the step, the photo n of N, the
   elapsed time and an estimate of the time left (on a terminal redrawn in place, otherwise a plain
@@ -104,7 +104,7 @@
   New notes on an external `[vlm] endpoint` (only `/health` is checked; changing the model
   behind it needs `nightlab clean`) and on trimming the server log (best effort).
 
-## 0.6.0 (2026-12-26)
+## 0.6.0 (2026-12-23)
 
 - **Lens correction in the report:** `lens_correction` in the `basic` develop report is now
   `true` only when a correction was really applied (it used to repeat the option, so it said
