@@ -312,11 +312,13 @@ Setup, the `[vlm]` table and an overview are in the [README](../README.md#local-
   used is above 0.5, so a mask that covers nothing shows; when SAM returned a mask that was
   rejected, `sam_coverage` is the share it covered (it is absent when SAM could not produce
   a mask at all, for example for a box outside the picture).
-  A `sky` edit is skipped, with a hint, when its mask cannot be a sky: the mask has to start
-  within the top 20 % of the picture (rows holding at least 1 % of the width count) and its
-  centre of mass has to lie in the upper half. A window or a picture on a wall of a room, or a
-  floor mistaken for sky, fails this check; a sky down to a low horizon or filling the frame
-  passes. The other regions are not affected.
+  A `sky` edit is skipped, with a hint, when its mask is not plausible for a sky: the mask has
+  to start within the top 20 % of the picture (rows holding at least 1 % of the width count)
+  and its centre of mass has to lie in the upper half. So a mask in the lower half or a
+  window low or in the middle of a wall is skipped, and so is a sky that is first visible
+  below the top 20 % (under a tree canopy or eaves). The check is only geometric: a window
+  high on a wall or a band along the ceiling can still pass. A sky down to a low horizon or
+  filling the frame passes. The other regions are not affected.
 - `vlm_crop` (crop, off by default): proposes a crop (at most `max_crop` = 15 % per side, keeping
   the aspect ratio unless `free_aspect = true`) and confirms or vetoes the level correction that
   `level` would apply (the answer `none` while a tilt was found counts as a veto, that is no

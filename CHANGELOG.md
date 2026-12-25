@@ -3,9 +3,10 @@
 ## Unreleased
 
 - **`vlm_local` skips an implausible sky:** a `sky` edit whose mask does not start in the top
-  20 % of the picture, or whose centre of mass is in the lower half (a window or a wall of a
-  room mistaken for sky), is not applied and leaves the hint "vlm_local: sky skipped: mask not
-  at the top of the frame". The other regions are unaffected.
+  20 % of the picture, or whose centre of mass is in the lower half (a window low or in the
+  middle of a wall, or a sky first visible below the top 20 %), is not applied and leaves the
+  hint "vlm_local: sky skipped: mask not at the top of the frame". The check is geometric only:
+  a window high on a wall can still pass. The other regions are unaffected.
 - **`duplicates` keeps the better copy:** the best source wins before the scores (RAW over
   TIFF over JPEG, then a clearly larger resolution, at least 10 % more pixels); scores within
   5 % count as equal and then the larger file wins, so a downscaled or re-encoded copy no
