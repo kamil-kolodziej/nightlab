@@ -6,7 +6,7 @@
   (`last_run.applied` no longer has it) and the prompt is now version 2, so cached `vlm_judge`
   answers are asked again.
 - **`vlm_edit` no longer gets a scene description from `vlm_judge`:** the tools no longer pass
-  notes to each other (the `notes-*.json` files in `vlm-cache` are gone and ignored). Each tool's
+  notes to each other (`notes-*.json` files in `vlm-cache` are no longer written; existing ones are ignored and removed by `nightlab clean`). Each tool's
   prompt now depends only on its own input. The `vlm_edit` prompt is now version 3, so cached
   `vlm_edit` answers are asked again.
 - **`duplicates` twins:** a frame is rejected as `duplicate of <best>` only if it is within
