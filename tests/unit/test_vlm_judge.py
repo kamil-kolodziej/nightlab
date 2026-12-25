@@ -215,3 +215,8 @@ def test_a_foreign_script_in_the_reason_is_removed(tmp_path: Path) -> None:
     verdict, ctx, _ = judge(photo(tmp_path), [closed(0.9) | {"reason": "dark in昏 light"}])
     assert "昏" not in verdict.reason and "dark in light" in verdict.reason
     assert ctx.applied["answer"]["reason"] == "dark in light"
+
+
+def test_foreign_script_in_issues_is_removed_and_empty_items_dropped(tmp_path: Path) -> None:
+    _, ctx, _ = judge(photo(tmp_path), [answer(issues=["soft 昏 focus", "昏昏", "noise"])])
+    assert ctx.applied["answer"]["issues"] == ["soft focus", "noise"]

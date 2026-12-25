@@ -9,11 +9,12 @@ from nightlab.vlm import latin_text
     ("raw", "clean"),
     [
         ("visibility in昏 light", "visibility in light"),
+        ("in昏light", "in light"),
         ("sharp face, eyes open", "sharp face, eyes open"),
         ("café — naïve “quote”", "café — naïve “quote”"),
         ("  two \n lines\t here ", "two lines here"),
         ("текст и 日本語", ""),
-        ("a\x00b\x1b[31mc", "ab[31mc"),
+        ("a\x00b\x1b[31mc", "a b [31mc"),
     ],
 )
 def test_latin_text(raw: str, clean: str) -> None:

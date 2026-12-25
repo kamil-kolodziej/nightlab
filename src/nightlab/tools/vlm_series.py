@@ -89,7 +89,9 @@ def _defeat(shot: SeriesShot, best: SeriesShot, lost_to: _LostTo) -> str:
     """The reason `shot` was rejected: the model's reason in the question that decided it, and
     the shot that won that question when that is not the best shot the verdict names."""
     winner, reason = lost_to[id(shot)]
-    return reason if winner is best else f"lost to {winner.photo.stem}: {reason}"
+    if winner is best:
+        return reason
+    return f"lost to {winner.photo.stem}: {reason}" if reason else f"lost to {winner.photo.stem}"
 
 
 class _ModelFailed(Exception):
@@ -149,7 +151,8 @@ class VlmSeriesJudge(VlmToolBase, SeriesJudge):
             else:
                 verdicts[stem] = Verdict(
                     keep=False,
-                    reason=f"vlm series: alternative to {decision.best} — {decision.reason}",
+                    reason=f"vlm series: alternative to {decision.best}"
+                    + (f" — {decision.reason}" if decision.reason else ""),
                     scores=scores,
                     hints=hints,
                     details=details,
