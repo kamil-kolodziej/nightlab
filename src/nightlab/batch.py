@@ -82,8 +82,8 @@ class BatchRunner:
     #: (stats, step, judge name, stems, exception): a group judge failed for all its photos
     fail_group: Callable[[StepStats, str, str, list[str], Exception], None]
     advance: Callable[[str, str, int], None]
-    #: called with (step, stem) when a photo leaves the step without a new file (rejected)
-    left: Callable[[str, str], None] = lambda step, stem: None
+    #: called with (step, stem) after a judge rejected the photo
+    rejected: Callable[[str, str], None] = lambda step, stem: None
     #: called with the file a tool is about to write from; raises when the disk is too full
     guard_space: Callable[[Path | None], None] = lambda source: None
     #: called with (step, stem) after a step published a new file of the photo
@@ -344,7 +344,7 @@ class BatchRunner:
             finally:
                 self._drop(item)
             stats.rejected = (stats.rejected or 0) + 1
-            self.left(step, item.stem)
+            self.rejected(step, item.stem)
         return survivors
 
     def _ask_judge(

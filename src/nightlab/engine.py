@@ -176,7 +176,7 @@ class _Engine:
             fail=self._fail,
             fail_group=self._fail_group,
             advance=self._advance,
-            left=self._left,
+            rejected=self._rejected_photo,
             guard_space=self._guard_space,
             superseded=self._superseded,
             published=self._published,
@@ -359,7 +359,7 @@ class _Engine:
             raise PhotoError("deliver must be a tool")  # prevented by config validation
 
         if spec.kind == "tools" and candidates:
-            self.progress.begin_step(step, self._remaining(index))
+            self.progress.begin_step(step, self._remaining(index, positions, rejected_at))
         folder = None if step == "deliver" else self.job.step_dir(step)
         if spec.kind == "tools" and step != "deliver":
             assert folder is not None
@@ -378,11 +378,11 @@ class _Engine:
                 stats.new = (stats.new or 0) + 1
                 self._advance(step, stem, index)
 
-    def _remaining(self, index: int) -> dict[str, int]:
+    def _remaining(
+        self, index: int, positions: dict[str, int], rejected: dict[str, int]
+    ) -> dict[str, int]:
         """For the step with `index` and every later step that runs tools: how many photos
         still have to pass it. A photo waits at the first manual gate on its way."""
-        positions = self._positions()
-        rejected = self._rejected_at(positions)
         counts = dict.fromkeys(PROCESSING_STEPS[index - 2 :], 0)
         for stem, position in positions.items():
             if stem in rejected or position < index - 1:
@@ -397,7 +397,7 @@ class _Engine:
             step: count for step, count in counts.items() if self.config.steps[step].kind == "tools"
         }
 
-    def _left(self, step: str, stem: str) -> None:
+    def _rejected_photo(self, step: str, stem: str) -> None:
         """The photo has left the step without being published (rejected by a judge)."""
         self.progress.photo_done(step, stem)
 

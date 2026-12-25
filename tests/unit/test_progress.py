@@ -75,15 +75,29 @@ def test_eta_in_the_second_step_uses_that_steps_speed() -> None:
     assert drawn(stream)[-1] == "develop 10/47  28:30  eta 1:52:30"
 
 
-def test_step_not_started_uses_the_overall_average() -> None:
+def test_step_not_started_uses_the_speed_of_the_latest_measured_step() -> None:
     progress, stream, clock = make()
     progress.begin_step("cull", dict.fromkeys(STEPS6, 47))
     for stem in photos("p", 47):
         clock.advance(10)
         progress.photo_done("cull", stem)
     progress.begin_step("develop", dict.fromkeys(STEPS6[1:], 47))
-    # nothing finished in develop yet: 5 steps of 47 photos at the 10 s average
+    # nothing finished in develop yet: 5 steps of 47 photos at cull's 10 s
     assert drawn(stream)[-1] == "develop 0/47  07:50  eta 39:10"
+
+
+def test_a_slow_step_after_a_fast_one_is_not_estimated_with_the_fast_speed() -> None:
+    progress, stream, clock = make()
+    progress.begin_step("cull", dict.fromkeys(STEPS6, 47))
+    for stem in photos("p", 47):
+        clock.advance(2)
+        progress.photo_done("cull", stem)
+    progress.begin_step("develop", dict.fromkeys(STEPS6[1:], 47))
+    for stem in photos("p", 10):
+        clock.advance(30)
+        progress.photo_done("develop", stem)
+    # 37 photos left in develop and 4 later steps of 47, all at develop's 30 s
+    assert drawn(stream)[-1] == "develop 10/47  06:34  eta 1:52:30"
 
 
 def test_no_estimate_before_a_photo_is_finished() -> None:

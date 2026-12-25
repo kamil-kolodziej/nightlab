@@ -50,7 +50,8 @@ through all steps; photos imported before (delivered, rejected, removed from the
 emptied by `clean`) are never imported again. Only the top level of the input folder is read:
 subfolders and hidden files are ignored. While it works, `nightlab run` shows one progress
 line on stderr (step, photo n of N, elapsed time, estimate; on a terminal redrawn in place,
-otherwise a plain line every 30 seconds). More in
+otherwise a plain line every 30 seconds; it changes when photos leave a step, so it can stand
+still during a long judge pass). More in
 [docs/internals.md](docs/internals.md#runs-interrupts-and-input-files).
 
 ```

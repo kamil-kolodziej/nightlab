@@ -120,17 +120,15 @@ class Progress:
             self._times[self._step].ended = now
 
     def _seconds_per_photo(self, step: str, now: float) -> float | None:
-        """Measured on the photos finished in `step`; for a step with none, the average
-        over everything finished so far in the run."""
-        spent = self._times.get(step)
-        if spent is not None and spent.finished:
-            return ((spent.ended if spent.ended is not None else now) - spent.started) / (
-                spent.finished
-            )
-        finished = sum(t.finished for t in self._times.values())
-        if not finished or self._start is None:
+        """Measured on the photos finished in `step`; for a step with none, the speed of the
+        latest step that has finished photos (the steps before it may be much faster)."""
+        measured = self._times.get(step)
+        if measured is None or not measured.finished:
+            measured = next((t for t in reversed(self._times.values()) if t.finished), None)
+        if measured is None:
             return None
-        return (now - self._start) / finished
+        end = measured.ended if measured.ended is not None else now
+        return (end - measured.started) / measured.finished
 
     def _eta(self, now: float) -> float | None:
         assert self._step is not None
