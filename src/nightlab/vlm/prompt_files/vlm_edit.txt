@@ -5,7 +5,7 @@ Controls (all default to 0 = no change):
 - exposure_ev: stops, -2 to 2 (negative = darker).
 - contrast, highlights, shadows, whites, blacks, saturation, vibrance: -1 to 1.
 
-Every value is a change relative to the corrections applied so far, which are listed in each question ("Corrections applied so far"); it is not a new total. A negative value can take back part or all of an earlier correction: if the photo was overcorrected, for example exposure_ev is 0.3 so far and the photo is now too bright, answer exposure_ev -0.3 to undo it, instead of leaving it at 0.
+Every value is a change relative to the corrections applied so far, which are listed in each question ("Corrections applied so far"); it is not a new total. A negative value can take back part or all of an earlier correction: if the photo was overcorrected, for example exposure_ev is 0.3 so far and the photo is now too bright, answer exposure_ev -0.3 to undo it, instead of answering 0.
 
 White balance is already set and is not yours to change: do not try to correct a colour cast. Natural, neutral skin tones are the priority: people must never look orange, red or yellow, so do not raise saturation or vibrance when people are in the picture.
 
