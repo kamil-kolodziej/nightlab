@@ -19,7 +19,7 @@ from nightlab.tools.base import (
     Verdict,
     check_unknown_options,
 )
-from nightlab.tools.imageio import tiff_dimensions
+from nightlab.tools.imageio import open_checked, tiff_dimensions
 from nightlab.tools.judge_blur import sharpness_score
 from nightlab.tools.ranking import present_rank_keys
 
@@ -119,8 +119,9 @@ class DuplicatesJudge:
         """Judge one group (all within `max_distance` of its first frame): keep the best frame
         and reject its twins, the frames within `max_distance` of it. Returns the other frames
         (close to the first frame, not to the best one) to be grouped again."""
+        contenders = _better_source(members)  # the frames the scores are compared on
         keys, _ = present_rank_keys(
-            "duplicates", rank_by, {m.photo.stem: m.scores for m in members}
+            "duplicates", rank_by, {m.photo.stem: m.scores for m in contenders}
         )
         sharpness: dict[str, float] = {}
         if not keys:
@@ -136,10 +137,12 @@ class DuplicatesJudge:
             keys = ["sharpness"]
         else:
             values = {m.photo.stem: m.scores for m in members}
-        best = _pick_best(_better_source(members), values, keys)
+        best = _pick_best(contenders, values, keys)
         twins = [m for m in members if m is not best and _close(best, m, max_distance)]
         _, hint = present_rank_keys(
-            "duplicates", rank_by, {m.photo.stem: m.scores for m in [best, *twins]}
+            "duplicates",
+            rank_by,
+            {m.photo.stem: m.scores for m in contenders if m is best or m in twins},
         )
         scores = {"duplicate_group": float(group_id), "duplicate_size": float(len(twins) + 1)}
         for member in [best, *twins]:
@@ -163,7 +166,7 @@ def _pixels(path: Path, kind: str) -> int:
             width, height = tiff_dimensions(path)
             return width * height
         if kind == "jpeg":
-            with Image.open(path) as img:
+            with open_checked(path) as img:
                 return img.width * img.height
     except Exception:  # a broken file must not fail the whole group
         return 0
@@ -172,11 +175,12 @@ def _pixels(path: Path, kind: str) -> int:
 
 def _better_source(members: list[_Entry]) -> list[_Entry]:
     """The members with the best source: the best kind, then, among those, every file that
-    is not clearly smaller (by `CLEARLY_LARGER`) than the largest one."""
+    is not clearly smaller (by `CLEARLY_LARGER`) than the largest one; a file whose pixel count
+    is unknown (0) is never dropped for its resolution."""
     top_kind = max(m.kind_rank for m in members)
     kept = [m for m in members if m.kind_rank == top_kind]
     top_pixels = max(m.pixels for m in kept)
-    return [m for m in kept if not top_pixels or m.pixels * CLEARLY_LARGER > top_pixels]
+    return [m for m in kept if not m.pixels or m.pixels * CLEARLY_LARGER > top_pixels]
 
 
 def _pick_best(

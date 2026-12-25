@@ -5,9 +5,10 @@ from typing import Any
 
 import cv2
 import numpy as np
+import pytest
 from PIL import Image
 
-from nightlab.plugin import JudgeInput, ToolContext
+from nightlab.plugin import JudgeInput, PhotoError, ToolContext
 from nightlab.tools.judge_duplicates import DuplicatesJudge
 
 
@@ -282,5 +283,43 @@ def test_a_clearly_sharper_copy_still_wins_over_a_larger_file(tmp_path: Path) ->
         save_quality(tmp_path / "B1.jpg", base, 60),
     ]
     scores = {"A1": {"sharpness": 100.0}, "B1": {"sharpness": 130.0}}
+    verdicts = run(photos(paths, scores), rank_by=["sharpness"])
+    assert verdicts["B1"].keep and verdicts["A1"].reason == "duplicate of B1"
+
+
+def test_no_missing_score_hint_when_the_source_decides(tmp_path: Path) -> None:
+    # The RAW wins on its kind, before any score: the JPEG's eyes_open is not a reason to
+    # say that the RAW lacks it.
+    base = scene(13)
+    jpeg = save(tmp_path / "A1.jpg", base)
+    camera = save(tmp_path / "Bcam.jpg", base)
+    raw = tmp_path / "B1.dng"
+    raw.write_bytes(b"raw")
+    inputs = [
+        JudgeInput("A1", jpeg, "jpeg", [], {"eyes_open": 0.95}),
+        JudgeInput("B1", raw, "raw", [camera], {}),
+    ]
+    verdicts = run(inputs)
+    assert verdicts["B1"].keep and not verdicts["A1"].keep
+    assert not verdicts["B1"].hints
+
+
+def test_a_file_whose_size_cannot_be_read_is_not_dropped_by_resolution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nightlab.tools import judge_duplicates
+
+    base = scene(14)
+    smaller = cv2.resize(base, (600, 450), interpolation=cv2.INTER_AREA)
+    paths = [save(tmp_path / "A1.jpg", base), save(tmp_path / "B1.jpg", smaller)]
+    real = judge_duplicates.open_checked
+
+    def failing(source: Any, what: str = "image") -> Any:
+        if Path(source).name == "B1.jpg":
+            raise PhotoError("unreadable header")
+        return real(source, what)
+
+    monkeypatch.setattr(judge_duplicates, "open_checked", failing)
+    scores = {"A1": {"sharpness": 100.0}, "B1": {"sharpness": 150.0}}
     verdicts = run(photos(paths, scores), rank_by=["sharpness"])
     assert verdicts["B1"].keep and verdicts["A1"].reason == "duplicate of B1"

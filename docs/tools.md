@@ -73,15 +73,24 @@ A frame that lacks a `rank_by` key that others of its group have ranks below all
 that key; the best frame of the group then gets one hint naming the key and those frames.
 A key that no frame has is ignored.
 
-The best frame is chosen in this order: (1) the better source kind (RAW, then TIFF, then
-JPEG), so a RAW beats its JPEG twin; (2) among the same kind, the resolution (read from the
-JPEG or TIFF header; a RAW's is not read): a file with at least 10 % fewer pixels than the
-largest one is out, so an original beats a downscaled copy; (3) the scores of `rank_by`
-(default `["eyes_open", "sharpness"]`, like `series`), key by key, where scores within 5 % of
-the best score of a key count as equal; (4) the larger file, then the first name. The file
-size therefore only decides between frames that are equal on the scores, so a re-encode at a
-lower quality whose artefacts add a little apparent sharpness does not beat the original, and
-a larger file never beats open eyes.
+The best frame is chosen in this order:
+
+1. The better source kind (RAW, then TIFF, then JPEG), so a RAW beats its JPEG twin. The kind
+   comes before the resolution: a small TIFF export beats the full-size JPEG of the same frame.
+2. Among the same kind, the resolution, read from the JPEG or TIFF header (a RAW's is not
+   read, and a file whose header cannot be read counts as unknown and is not dropped for it):
+   a file with at least 10 % fewer pixels than the largest one is out, so an original beats a
+   downscaled copy.
+3. The scores of `rank_by` (default `["eyes_open", "sharpness"]`, like `series`), key by key.
+   Scores within 5 % of the best score of a key count as equal (`series` ranks strictly, with
+   no margin). The same margin applies when `duplicates` measures the sharpness itself because
+   no `rank_by` key is available.
+4. The larger file, then the first name.
+
+The file size therefore only decides between frames that are equal on the scores, so a
+re-encode at a lower quality whose artefacts add a little apparent sharpness does not beat the
+original, and a larger file never beats open eyes. The hint about a missing `rank_by` key only
+names frames that were compared on the scores (steps 1 and 2 may already have decided).
 
 ### `series`
 
