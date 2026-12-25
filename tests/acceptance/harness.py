@@ -9,11 +9,14 @@ and may carry these machine-checkable fields; entries without them are ignored:
   `exposure`, `eyes`, `duplicates`, or a VLM judge, which is only checked on a run report).
 - `level_deg` (float): the rotation the `level` tool should apply, in degrees, counter-clockwise
   positive; `0` = it should leave the photo alone. `level_tol` (float, default 0.5): tolerance.
-- `known_issue` (int): issue number; a failing check is then an expected failure.
+- `known_issue` (int): issue number; the failing check named by `known_issue_check` is then an
+  expected failure. `known_issue_check` (`"cull"`, `"level"` or `"report"`): default `"level"`
+  when `level_deg` is present, else `"cull"`; only that check is an expected failure.
 - `input` (bool, default true): `false` for entries without a photo in `input/`.
 
 The tool level runs the built-in non-VLM judges and the `level` estimate on the same
-previews and inputs the pipeline gives them, with the options of the default pipeline.
+previews and inputs the pipeline gives them (for `level`: after `develop/basic` for a RAW and
+after `local/clahe`), with the options of the default pipeline.
 """
 
 import importlib.util
@@ -24,7 +27,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from nightlab import config, models
+from nightlab import config, models, registry
+from nightlab.kinds import kind_of
 from nightlab.photos import Photo, scan_folder
 from nightlab.tools import crop_level
 from nightlab.tools.base import GroupJudge, JudgeInput, SingleJudge, ToolContext, Verdict
@@ -34,14 +38,20 @@ from nightlab.tools.judge_blur import BlurJudge
 from nightlab.tools.judge_duplicates import DuplicatesJudge
 from nightlab.tools.judge_exposure import ExposureJudge
 from nightlab.tools.judge_eyes import EyesJudge
+from nightlab.tools.judge_series import SeriesJudge
+from nightlab.tools.local_clahe import ClaheTool
 
 MANIFEST = "testset-manifest.toml"
+#: Judges that run even if no manifest entry names them: the default pipeline's non-VLM ones.
+DEFAULT_JUDGES = ("blur", "series")
+CHECKS = ("cull", "level", "report")
 DEFAULT_LEVEL_TOL = 0.5
 #: The non-VLM cull judges, in pipeline order (a photo rejected by one is not seen by the next).
 JUDGES: dict[str, SingleJudge | GroupJudge] = {
     "blur": BlurJudge(),
     "exposure": ExposureJudge(),
     "eyes": EyesJudge(),
+    "series": SeriesJudge(),
     "duplicates": DuplicatesJudge(),
 }
 
@@ -54,6 +64,7 @@ class Expectation:
     level_deg: float | None = None
     level_tol: float = DEFAULT_LEVEL_TOL
     known_issue: int | None = None
+    known_issue_check: str | None = None
     has_input: bool = True
 
 
@@ -68,6 +79,7 @@ class Outcome:
 
 def load_expectations(root: Path) -> list[Expectation]:
     """The entries of the manifest that carry structured fields (ValueError if malformed)."""
+    cull_judges = set(registry.Registry.from_entry_points().available("cull"))
     data = tomllib.loads((root / MANIFEST).read_text(encoding="utf-8"))
     result = []
     for entry in data.get("photo", []):
@@ -88,6 +100,11 @@ def load_expectations(root: Path) -> list[Expectation]:
                 raise ValueError(f"{pid}: {name} must be a number")
         if issue is not None and (isinstance(issue, bool) or not isinstance(issue, int)):
             raise ValueError(f"{pid}: known_issue must be an issue number")
+        if tool is not None and tool not in cull_judges:
+            raise ValueError(f"{pid}: reject_tool {tool!r} is not a cull judge")
+        check = entry.get("known_issue_check", "level" if deg is not None else "cull")
+        if check not in CHECKS:
+            raise ValueError(f"{pid}: known_issue_check must be one of {', '.join(CHECKS)}")
         result.append(
             Expectation(
                 pid,
@@ -96,6 +113,7 @@ def load_expectations(root: Path) -> list[Expectation]:
                 None if deg is None else float(deg),
                 float(tol),
                 issue,
+                check,
                 bool(entry.get("input", True)),
             )
         )
@@ -120,9 +138,9 @@ def judge_input(photo: Photo, scores: Mapping[str, float] | None = None) -> Judg
 
 
 def usable_judges(expectations: list[Expectation]) -> list[str]:
-    """Judges to run: `blur` (the default pipeline's), every judge a manifest entry names, in
-    pipeline order; `eyes` only if onnxruntime and its models are there."""
-    wanted = {"blur"} | {e.reject_tool for e in expectations if e.reject_tool}
+    """Judges to run: the default pipeline's (`blur`, `series`) and every judge a manifest entry
+    names, in pipeline order; `eyes` only if onnxruntime and its models are there."""
+    wanted = set(DEFAULT_JUDGES) | {e.reject_tool for e in expectations if e.reject_tool}
     return [name for name in JUDGES if name in wanted and _available(name)]
 
 
@@ -143,18 +161,30 @@ def run_judges(photos: Mapping[str, Photo], names: list[str]) -> dict[str, Outco
         ctx = ToolContext(photo_id="", options=default_options(name), step="cull")
         alive = [p for p in photos.values() if outcomes[p.stem].rejected_by is None]
         inputs = [judge_input(p, outcomes[p.stem].scores) for p in alive]
-        verdicts: Mapping[str, Verdict]
+        verdicts: dict[str, Verdict] = {}
         if isinstance(judge, GroupJudge) and judge.group:
-            verdicts = judge.judge_group(inputs, ctx)
+            try:
+                verdicts = dict(judge.judge_group(inputs, ctx))
+            except Exception as exc:  # the pipeline fails the group's photos the same way
+                for item in inputs:
+                    _fail(outcomes[item.stem], name, exc)
         else:
             assert isinstance(judge, SingleJudge)
-            verdicts = {i.stem: judge.judge(i, _context(ctx, i)) for i in inputs}
+            for item in inputs:
+                try:
+                    verdicts[item.stem] = judge.judge(item, _context(ctx, item))
+                except Exception as exc:  # one broken photo drops out, the others go on
+                    _fail(outcomes[item.stem], name, exc)
         for stem, verdict in verdicts.items():
             out = outcomes[stem]
             out.scores.update(verdict.scores)
             if not verdict.keep:
                 out.rejected_by, out.reason = name, verdict.reason
     return outcomes
+
+
+def _fail(outcome: Outcome, name: str, exc: Exception) -> None:
+    outcome.rejected_by, outcome.reason = "error", f"{name} failed: {exc}"
 
 
 def _context(ctx: ToolContext, item: JudgeInput) -> ToolContext:
@@ -188,19 +218,27 @@ def cull_problem(exp: Expectation, outcome: Outcome) -> str | None:
 
 
 def level_input(photo: Photo, work_dir: Path) -> Path:
-    """The file the `level` tool would receive: the photo itself if it is a TIFF or JPEG, for a
-    RAW the output of `develop/basic` (the default pipeline's develop step)."""
-    if photo.kind != "raw":
-        return photo.working_file
+    """The file the `level` tool would receive in the default pipeline: the photo itself (a
+    TIFF or JPEG) or, for a RAW, the output of `develop/basic`; then `local/clahe`."""
+    path = photo.working_file
+    sources = list(photo.files.values())
+    if photo.kind == "raw":
+        ctx = ToolContext(
+            photo_id=photo.stem,
+            options=default_options("basic"),
+            input_kind="raw",
+            source_files=sources,
+            step="develop",
+        )
+        path = BasicDevelop().run(path, Path(tempfile.mkdtemp(dir=work_dir)), ctx)
     ctx = ToolContext(
         photo_id=photo.stem,
-        options=default_options("basic"),
-        input_kind="raw",
-        source_files=list(photo.files.values()),
-        step="develop",
+        options=default_options("clahe"),
+        input_kind=kind_of(path) or "",
+        source_files=sources,
+        step="local",
     )
-    out_dir = Path(tempfile.mkdtemp(dir=work_dir))
-    return BasicDevelop().run(photo.working_file, out_dir, ctx)
+    return ClaheTool().run(path, Path(tempfile.mkdtemp(dir=work_dir)), ctx)
 
 
 def level_angle(path: Path) -> tuple[float, float | None]:
@@ -244,6 +282,7 @@ def report_problem(exp: Expectation, report: Mapping[str, Any]) -> str | None:
     rejected: Mapping[str, Any] = report.get("rejected", {})
     names = set(rejected) | set(last.get("applied", {})) | set(last.get("scores", {}))
     names |= {str(e.get("photo", "")) for e in last.get("errors", [])}
+    names |= {str(h.get("photo", "")) for h in last.get("hints", [])}
     name = report_name(names, exp.id)
     if name is None:
         return f"{exp.id}: not in the report"

@@ -154,10 +154,12 @@ test is skipped otherwise. Every `[[photo]]` entry has an `id` (the file name st
 `keep` (bool; `false` means a judge must reject it), `reject_tool` (with `keep = false`: the judge
 that must reject it, such as `blur`, `exposure`, `eyes` or `duplicates`), `level_deg` (the
 rotation `level` should apply, counter-clockwise positive, `0` = leave alone) with `level_tol`
-(default 0.5), `known_issue` (an issue number: a failure is then an expected failure) and
-`input = false` for entries without a file. The judges run in pipeline order on the same previews
-as a run, with the default pipeline's options (`blur` and the judges the manifest names;
-`eyes` only with its models, VLM judges never); a RAW's `level` input is the `basic` develop
-output. With `NIGHTLAB_TESTSET_REPORT` pointing to the `report.json` of a full run on the set,
+(default 0.5), `known_issue` (an issue number) with `known_issue_check` (`cull`, `level` or
+`report`; default `level` if the entry has `level_deg`, else `cull`): only that check is then an
+expected failure; and `input = false` for entries without a file. `reject_tool` must name a
+cull judge. The judges run in pipeline order on the same previews
+as a run, with the default pipeline's options (`blur`, `series` and the judges the manifest names;
+`eyes` only with its models, VLM judges never); `level` gets what it gets in the default pipeline: a RAW's `basic`
+develop output, then `clahe`. With `NIGHTLAB_TESTSET_REPORT` pointing to the `report.json` of a full run on the set,
 the `keep`/`reject_tool` expectations are also checked against it. A failure is one line per
 photo: id, expected, got, scores.

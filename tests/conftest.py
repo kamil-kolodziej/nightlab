@@ -108,17 +108,6 @@ def _isolated_environment(
 
     Tests that need a particular setting set it explicitly with `monkeypatch`.
     """
-    if "tests/integration/" in request.node.nodeid or "tests/acceptance/" in request.node.nodeid:
-        # the optional real-photo tests use the real setup
-        return
-    import os
-
-    for name in list(os.environ):
-        if name.startswith("NIGHTLAB_") or name in ("XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
-            monkeypatch.delenv(name)
-    cache = tmp_path / "isolated-model-cache"
-    monkeypatch.setenv("NIGHTLAB_MODELS_DIR", str(cache))
-
     from nightlab import faces, models, onnx_runtime, vlm
     from nightlab.tools import external, lens
 
@@ -128,6 +117,15 @@ def _isolated_environment(
     external._VERSIONS.clear()
     lens.clear_database()
     vlm.reset()
+    if "tests/integration/" in request.node.nodeid or "tests/acceptance/" in request.node.nodeid:
+        return  # the optional real-photo tests use the real setup (with clean caches)
+    import os
+
+    for name in list(os.environ):
+        if name.startswith("NIGHTLAB_") or name in ("XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
+            monkeypatch.delenv(name)
+    cache = tmp_path / "isolated-model-cache"
+    monkeypatch.setenv("NIGHTLAB_MODELS_DIR", str(cache))
     monkeypatch.setattr("nightlab.tools.judge_blur._auto_hint_given", False)
     # the free-space guard must not depend on the disk of the machine that runs the tests
     monkeypatch.setattr("nightlab.storage.free_bytes", lambda path: 10**12)

@@ -20,26 +20,24 @@ from tests.acceptance.harness import Expectation, Outcome
 _ROOT = Path(os.environ["NIGHTLAB_TESTSET"]) if os.environ.get("NIGHTLAB_TESTSET") else None
 _REPORT = os.environ.get("NIGHTLAB_TESTSET_REPORT")
 
+_READY = _ROOT is not None and (_ROOT / harness.MANIFEST).is_file() and (_ROOT / "input").is_dir()
+
 pytestmark = pytest.mark.skipif(
-    _ROOT is None or not (_ROOT / harness.MANIFEST).is_file(),
-    reason="NIGHTLAB_TESTSET does not point to a test set with testset-manifest.toml",
+    not _READY,
+    reason="NIGHTLAB_TESTSET does not point to a test set with testset-manifest.toml and input/",
 )
 
-EXPECTATIONS = (
-    [e for e in harness.load_expectations(_ROOT) if e.has_input]
-    if _ROOT is not None and (_ROOT / harness.MANIFEST).is_file()
-    else []
-)
+EXPECTATIONS = [e for e in harness.load_expectations(_ROOT) if e.has_input] if _READY else []
 
 
-def _params(select: Any) -> list[Any]:
+def _params(check: str, select: Any) -> list[Any]:
     result = []
     for exp in EXPECTATIONS:
         if not select(exp):
             continue
         marks = (
             [pytest.mark.xfail(reason=f"known issue #{exp.known_issue}", strict=False)]
-            if exp.known_issue
+            if exp.known_issue and exp.known_issue_check == check
             else []
         )
         result.append(pytest.param(exp, id=exp.id, marks=marks))
@@ -62,7 +60,7 @@ def outcomes(photos: dict[str, Any], judges: list[str]) -> dict[str, Outcome]:
     return harness.run_judges(photos, judges)
 
 
-@pytest.mark.parametrize("exp", _params(lambda e: e.keep is not None))
+@pytest.mark.parametrize("exp", _params("cull", lambda e: e.keep is not None))
 def test_cull(
     exp: Expectation, photos: dict[str, Any], judges: list[str], outcomes: dict[str, Outcome]
 ) -> None:
@@ -73,7 +71,7 @@ def test_cull(
     assert problem is None, problem
 
 
-@pytest.mark.parametrize("exp", _params(lambda e: e.level_deg is not None))
+@pytest.mark.parametrize("exp", _params("level", lambda e: e.level_deg is not None))
 def test_level(exp: Expectation, photos: dict[str, Any], tmp_path: Path) -> None:
     assert exp.id in photos, f"{exp.id}: no such file in input/"
     path = harness.level_input(photos[exp.id], tmp_path)
@@ -83,7 +81,7 @@ def test_level(exp: Expectation, photos: dict[str, Any], tmp_path: Path) -> None
 
 
 @pytest.mark.skipif(not _REPORT, reason="NIGHTLAB_TESTSET_REPORT not set")
-@pytest.mark.parametrize("exp", _params(lambda e: e.keep is not None))
+@pytest.mark.parametrize("exp", _params("report", lambda e: e.keep is not None))
 def test_report(exp: Expectation) -> None:
     assert _REPORT is not None
     report = json.loads(Path(_REPORT).read_text(encoding="utf-8"))

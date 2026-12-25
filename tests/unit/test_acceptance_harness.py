@@ -78,7 +78,7 @@ def test_judges_run_on_the_set_and_agree_with_the_manifest(testset: Path) -> Non
     exps = harness.load_expectations(testset)
     names = harness.usable_judges(exps)
     outcomes = harness.run_judges(harness.input_photos(testset), names)
-    assert names == ["blur"]
+    assert names == ["blur", "series"]
     assert outcomes["soft"].rejected_by == "blur"
     assert outcomes["sharp"].rejected_by is None
     assert [harness.cull_problem(e, outcomes[e.id]) for e in exps] == [None, None, None]
@@ -131,3 +131,53 @@ def test_report_check_matches_names_with_a_date_prefix() -> None:
         "a: expected rejected by any judge, report has it kept"
     )
     assert harness.report_problem(Expectation("zz", keep=True), report) == "zz: not in the report"
+
+
+def test_a_photo_rejected_earlier_is_not_seen_by_duplicates(testset: Path) -> None:
+    (testset / "input" / "soft2.jpg").write_bytes((testset / "input" / "soft.jpg").read_bytes())
+    photos = harness.input_photos(testset)
+    outcomes = harness.run_judges(photos, ["blur", "duplicates"])
+    assert outcomes["soft"].rejected_by == outcomes["soft2"].rejected_by == "blur"
+    (testset / "input" / "sharp2.jpg").write_bytes((testset / "input" / "sharp.jpg").read_bytes())
+    outcomes = harness.run_judges(harness.input_photos(testset), ["blur", "duplicates"])
+    assert [outcomes[s].rejected_by for s in ("sharp", "sharp2")] == [None, "duplicates"]
+
+
+def test_a_failing_judge_drops_only_that_photo(
+    testset: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = harness.JUDGES["blur"].judge  # type: ignore[union-attr]
+
+    def judge(photo: Any, ctx: Any) -> Any:
+        if photo.stem == "sharp":
+            raise RuntimeError("boom")
+        return real(photo, ctx)
+
+    monkeypatch.setattr(harness.JUDGES["blur"], "judge", judge)
+    outcomes = harness.run_judges(harness.input_photos(testset), ["blur"])
+    assert (outcomes["sharp"].rejected_by, outcomes["sharp"].reason) == (
+        "error",
+        "blur failed: boom",
+    )
+    assert outcomes["soft"].rejected_by == "blur"
+
+
+def test_known_issue_check_defaults_to_the_level_check_when_there_is_a_level(
+    testset: Path,
+) -> None:
+    exps = {e.id: e for e in harness.load_expectations(testset)}
+    assert (exps["soft"].known_issue_check, exps["tilted"].known_issue_check) == ("cull", "level")
+
+
+@pytest.mark.parametrize(
+    "fields", ["keep = false\nreject_tool = 'nope'", "keep = true\nknown_issue_check = 'x'"]
+)
+def test_unknown_judge_and_check_names_are_rejected(tmp_path: Path, fields: str) -> None:
+    (tmp_path / harness.MANIFEST).write_text(f'[[photo]]\nid = "a"\n{fields}\n')
+    with pytest.raises(ValueError, match="a:"):
+        harness.load_expectations(tmp_path)
+
+
+def test_hint_photo_names_count_for_the_report_match() -> None:
+    report = {"last_run": {"hints": [{"photo": "2026-a"}]}, "rejected": {}}
+    assert harness.report_problem(Expectation("a", keep=True), report) is None
