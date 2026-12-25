@@ -299,7 +299,8 @@ Setup, the `[vlm]` table and an overview are in the [README](../README.md#local-
   its prompt asks for natural, neutral skin. The sums over the rounds are limited by
   `max_exposure` (1.0 EV) and `max_other` (0.6) and applied once to the original, after the
   [skin guard](#skin-guard) (`skin_guard = true`). The options `max_temperature` and `max_tint`
-  of earlier versions are gone and are now rejected as unknown options.
+  of earlier versions are deprecated: they are still accepted, have no effect and log one
+  warning per run; remove them.
 - `vlm_local` (local): up to `max_regions` (default 3) edits of `sky`, `main_subject`, `faces`
   or `background` with `exposure_ev`, `contrast`, `saturation` and `temperature`, clamped by
   `max_exposure` (0.7) and `max_other` (0.4). The model gives each box as integers on its own

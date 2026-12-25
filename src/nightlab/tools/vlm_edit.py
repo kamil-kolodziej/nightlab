@@ -31,6 +31,8 @@ DEFAULT_MAX_OTHER = 0.6
 #: White balance belongs to the camera and the develop step: the model does not touch it.
 WHITE_BALANCE = ("temperature", "tint")
 EDIT_PARAMETERS = {k: v for k, v in PARAMETERS.items() if k not in WHITE_BALANCE}
+#: Options of earlier versions: accepted and ignored, with one warning per run.
+IGNORED_OPTIONS = ("max_temperature", "max_tint")
 
 SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -72,11 +74,14 @@ class VlmEdit(VlmToolBase):
     accepts = frozenset({"tiff", "jpeg"})
     produces: str | None = None
 
+    def __init__(self) -> None:
+        self._warned_in: object = None  # the model session that has seen the warning
+
     def validate_options(self, options: dict[str, Any]) -> list[str]:
         return [
             *check_unknown_options(
                 options,
-                {"iterations", "max_exposure", "max_other", "skin_guard"},
+                {"iterations", "max_exposure", "max_other", "skin_guard", *IGNORED_OPTIONS},
             ),
             *check_number(options, "iterations", 1, MAX_ITERATIONS, integer=True),
             *check_number(options, "max_exposure", 0, 2.0, low_open=True),
@@ -93,6 +98,15 @@ class VlmEdit(VlmToolBase):
 
     def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
         runtime = vlm.active_runtime()
+        if self._warned_in is not runtime:
+            self._warned_in = runtime
+            for option in IGNORED_OPTIONS:
+                if option in ctx.options:
+                    ctx.logger.warning(
+                        "vlm_edit: option '%s' has no effect any more "
+                        "(the model no longer edits white balance); remove it",
+                        option,
+                    )
         iterations = int(ctx.options.get("iterations", DEFAULT_ITERATIONS))
         limits = {name: self._limit(name, ctx) for name in EDIT_PARAMETERS}
         edit = load_edit(input_path)

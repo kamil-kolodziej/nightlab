@@ -242,10 +242,44 @@ def test_the_schema_and_the_prompt_have_no_white_balance() -> None:
     assert not any(word in prompt.text.lower() for word in WHITE_BALANCE)
 
 
-@pytest.mark.parametrize("name", ["max_temperature", "max_tint"])
-def test_the_white_balance_limits_are_unknown_options(name: str) -> None:
-    errors = VlmEdit().validate_options({name: 0.1})
-    assert any(f"unknown option '{name}'" in e for e in errors)
+def test_the_old_white_balance_limits_are_accepted_but_have_no_effect(photo: Path) -> None:
+    options = {"max_temperature": 0.15, "max_tint": 0.15}
+    assert VlmEdit().validate_options(options) == []
+    result, ctx, _, _ = run_tool(photo, [params(done=True, exposure_ev=0.3)], options)
+    assert ctx.applied["total"] == {"exposure_ev": pytest.approx(0.3)}
+    assert read_image(result).mean() > read_image(photo).mean()
+
+
+def test_the_old_white_balance_limits_warn_once_per_run(
+    photo: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    runtime, _, _, _ = make_runtime([params(done=True)])
+    (tmp_path / "out").mkdir()
+    options = {"max_temperature": 0.15, "max_tint": 0.15}
+    tool = VlmEdit()  # the registry keeps one instance for the whole run
+    with caplog.at_level("WARNING"), vlm.use_runtime(runtime):
+        for photo_id in ("A", "B"):
+            ctx = ToolContext(photo_id=photo_id, options=options, step="develop")
+            tool.run(photo, tmp_path / "out", ctx)
+    messages = [r.getMessage() for r in caplog.records if r.name.startswith("nightlab.tool")]
+    assert messages == [
+        f"vlm_edit: option '{name}' has no effect any more "
+        "(the model no longer edits white balance); remove it"
+        for name in ("max_temperature", "max_tint")
+    ]
+
+
+def test_without_the_old_options_there_is_no_warning(
+    photo: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("WARNING"):
+        run_tool(photo, [params(done=True)])
+    assert not [r for r in caplog.records if r.name.startswith("nightlab.tool")]
+
+
+def test_other_unknown_options_are_still_errors() -> None:
+    errors = VlmEdit().validate_options({"max_blue": 1})
+    assert any("unknown option 'max_blue'" in e for e in errors)
 
 
 def test_an_answer_with_white_balance_is_rejected_and_nothing_is_applied(photo: Path) -> None:
