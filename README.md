@@ -167,7 +167,7 @@ and how each tool works: [docs/tools.md](docs/tools.md).
 | `duplicates` | cull | near-identical frames regardless of time: keeps the best | - |
 | `series` (default) | cull | keeps the best shot of a moment (frames seconds apart or one camera burst) | exiftool (optional) |
 | `aesthetic` | cull | aesthetic score 1-10 for ranking; rejects only if asked | `ai`, 1 model |
-| `basic` (default) | develop | RAW to 16-bit TIFF: lens correction, white balance, auto exposure, filmic curve, denoise (built-in or AI) | `lensfunpy`; `ai` + 1 model for AI denoise |
+| `basic` (default) | develop | RAW to 16-bit TIFF: lens correction, white balance, auto exposure (weighted by faces if the `yunet` model is installed), filmic curve, denoise (built-in or AI) | `lensfunpy`; `ai` + 1 model for AI denoise |
 | `darktable` | develop | RAW to 16-bit TIFF with `darktable-cli`, optionally a style or the RAW's sidecar | `darktable-cli` |
 | `nafnet` | develop | RGB denoise (for JPEGs or as an extra pass) | `ai`, 1 model |
 | `adjust` | develop, local, style, retouch | fixed global adjustments (exposure, white balance, contrast, tones, saturation) | - |

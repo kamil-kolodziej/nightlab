@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **`basic` exposes for faces:** when the YuNet model is installed, the automatic exposure of a RAW
+  with faces is weighted towards them (up to 60 % in EV, less for small faces: the weight rises
+  with the share of the frame the faces cover), so a face in front of a bright background is
+  no longer left dark; a guard keeps the brightest 1 % of the frame from clipping because of it.
+  Photos without faces, or without the model (one hint per run), are developed as before. `applied`
+  records `face_weight` (the weight really used), `face_gain_ev` and, if it held the gain back,
+  `face_gain_limited`.
+
 ## 0.7.0 (2026-12-25)
 
 - **Progress line in `nightlab run`:** one line on stderr shows the step, the photo n of N, the

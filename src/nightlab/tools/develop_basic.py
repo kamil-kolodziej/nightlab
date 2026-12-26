@@ -10,6 +10,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from nightlab import faces
 from nightlab.onnx_runtime import get_session
 from nightlab.tools.base import ToolContext, check_unknown_options, is_nan
 from nightlab.tools.colour import luminance, saturate, srgb_encode
@@ -35,11 +36,143 @@ SATURATION = 1.08
 
 
 # ----------------------------------------------------------------------- pure maths
-def auto_exposure(lin: F32, target_key: float) -> tuple[F32, float]:
-    """Scale linear data so the geometric-mean luminance hits `target_key` (gain clamped)."""
-    geo_mean = float(np.exp(np.mean(np.log(luminance(lin) + 1e-6))))
-    gain = float(np.clip(target_key / max(geo_mean, 1e-9), GAIN_MIN, GAIN_MAX))
+#: Where the mean luminance of the faces is aimed (scene-linear: about sRGB 0.58 after the curve).
+FACE_KEY = 0.18
+#: Largest share of the exposure decision that comes from the faces (the rest is whole-frame
+#: metering). It is a weight on the log of the two gains: 0.6 puts the result 60 % of the way
+#: (in EV) from the whole-frame gain to the gain that would put the faces at `FACE_KEY`.
+FACE_WEIGHT = 0.6
+#: The weight depends on how much of the frame the faces cover (the sum of their boxes): none
+#: up to `FACE_AREA_MIN`, then rising linearly to the full `FACE_WEIGHT` at `FACE_AREA_FULL`, so a
+#: small face in a big scene does not decide the exposure of the whole frame.
+FACE_AREA_MIN = 0.001
+FACE_AREA_FULL = 0.015
+#: Clipping guard: the brightest 1 % of the frame (its 99th percentile) is not lifted above this
+#: scene-linear level because of the faces, unless whole-frame metering already put it higher.
+#: 1.0 is not display white: the filmic curve gives 0.80 there (sRGB about 0.91), so the guard
+#: limits how far the highlights go into the shoulder of the curve.
+HIGHLIGHT_LIMIT = 1.0
+#: How much brighter (in EV) the copy is that faces are looked for on when none is found at the
+#: whole-frame exposure, where a backlit face is darkest.
+FACE_RETRY_EV = 2.0
+#: Long side of the reduced copy the faces are detected on.
+FACE_DETECT_SIDE = 1024
+MAX_FACES = 5
+#: Part of the face box that is measured (relative to the box): across and down.
+FACE_CENTRE_X = (0.25, 0.75)
+FACE_CENTRE_Y = (0.25, 0.75)
+
+
+@dataclass(frozen=True)
+class Exposure:
+    """The gain chosen for an image and how it came about."""
+
+    gain: float
+    #: the gain whole-frame metering alone gives (`gain` without faces)
+    whole_gain: float
+    #: the weight the faces had (0 to `FACE_WEIGHT`; 0 without faces)
+    face_weight: float = 0.0
+    #: the clipping guard (not the gain limits) held the gain back
+    limited: bool = False
+
+
+def _whole_frame_ratio(luma: F32, target_key: float) -> float:
+    """The gain that puts the geometric-mean luminance of `luma` at `target_key` (unclamped)."""
+    return target_key / max(float(np.exp(np.mean(np.log(luma + 1e-6)))), 1e-9)
+
+
+def face_weight(share: float) -> float:
+    """The weight of faces that cover `share` of the frame: 0 up to `FACE_AREA_MIN`, rising
+    linearly to `FACE_WEIGHT` at `FACE_AREA_FULL`."""
+    ramp = (share - FACE_AREA_MIN) / (FACE_AREA_FULL - FACE_AREA_MIN)
+    return FACE_WEIGHT * min(max(ramp, 0.0), 1.0)
+
+
+def exposure_gain(
+    lin: F32,
+    target_key: float,
+    face_mean: float | None = None,
+    face_share: float = FACE_AREA_FULL,
+) -> Exposure:
+    """The gain for `lin`: the geometric-mean luminance goes to `target_key`. With `face_mean`
+    (the mean scene-linear luminance of the faces, which cover `face_share` of the frame) the
+    log-gain is moved `face_weight(face_share)` of the way towards the gain that puts the faces
+    at `FACE_KEY`, but never so far that the brightest 1 % goes above `HIGHLIGHT_LIMIT` (or
+    above where whole-frame metering put it). The gain is always within `GAIN_MIN`..`GAIN_MAX`."""
+    luma = luminance(lin)
+    whole_gain = float(np.clip(_whole_frame_ratio(luma, target_key), GAIN_MIN, GAIN_MAX))
+    if face_mean is None:
+        return Exposure(whole_gain, whole_gain)
+    face = FACE_KEY / max(face_mean, 1e-6)
+    weight = face_weight(face_share)
+    wanted = math.exp((1 - weight) * math.log(whole_gain) + weight * math.log(face))
+    highlights = max(float(np.percentile(luma, 99)), 1e-6)
+    ceiling = max(HIGHLIGHT_LIMIT / highlights, whole_gain)
+    unguarded = float(np.clip(wanted, GAIN_MIN, GAIN_MAX))
+    gain = float(np.clip(min(wanted, ceiling), GAIN_MIN, GAIN_MAX))
+    return Exposure(gain, whole_gain, weight, limited=gain < unguarded)
+
+
+def auto_exposure(
+    lin: F32, target_key: float, face_mean: float | None = None, face_share: float = FACE_AREA_FULL
+) -> tuple[F32, float]:
+    """Scale linear data by `exposure_gain`; returns the scaled data and the gain."""
+    gain = exposure_gain(lin, target_key, face_mean, face_share).gain
     return (lin * np.float32(gain)).astype(np.float32, copy=False), gain
+
+
+def _face_centre(face: faces.Face, height: int, width: int) -> tuple[slice, slice]:
+    """The measured part of `face`, clipped to an image of that size (possibly empty)."""
+    left = max(0, round(face.x + FACE_CENTRE_X[0] * face.w))
+    right = min(width, round(face.x + FACE_CENTRE_X[1] * face.w))
+    top = max(0, round(face.y + FACE_CENTRE_Y[0] * face.h))
+    bottom = min(height, round(face.y + FACE_CENTRE_Y[1] * face.h))
+    return slice(top, max(top, bottom)), slice(left, max(left, right))
+
+
+def face_luminance(lin: F32, target_key: float) -> tuple[float, float] | None:
+    """Mean scene-linear luminance of the faces in `lin` and the share of the frame their boxes
+    cover, or None if there are no faces to use.
+
+    Faces are found (YuNet, with the size rule of the other face edits) on a reduced copy
+    shown the way the whole-frame exposure would develop it; if none is found there, once more
+    on a copy lifted by `FACE_RETRY_EV`. Larger faces count more.
+    """
+    height, width = lin.shape[:2]
+    factor = max(1.0, max(height, width) / FACE_DETECT_SIDE)
+    small = lin
+    if factor > 1.0:
+        size = (max(1, round(width / factor)), max(1, round(height / factor)))
+        small = cv2.resize(lin, size, interpolation=cv2.INTER_AREA)
+    luma = luminance(small)
+    gain = float(np.clip(_whole_frame_ratio(luma, target_key), GAIN_MIN, GAIN_MAX))
+    for lift in (1.0, 2.0**FACE_RETRY_EV):
+        preview = srgb_encode(tonemap(small * np.float32(gain * lift)))
+        found = faces.usable(faces.detect(preview)[:MAX_FACES], preview.shape, faces.EDITED_FACES)
+        if found:
+            break
+    total, count = 0.0, 0
+    for face in found:
+        window = luma[_face_centre(face, *luma.shape)]
+        total += float(window.sum())
+        count += window.size
+    if not count:
+        return None
+    return total / count, sum(face.area for face in found) / (luma.shape[0] * luma.shape[1])
+
+
+_faces_hint_given = False
+
+
+def _hint_faces_missing(ctx: ToolContext) -> None:
+    """One hint per run: the face model is not downloaded, exposure uses the whole frame."""
+    global _faces_hint_given
+    if not _faces_hint_given:
+        _faces_hint_given = True
+        ctx.add_hint(
+            "faces not used for exposure: run `nightlab models download yunet` "
+            "to meter exposure by faces"
+        )
 
 
 def tonemap(lin: F32) -> F32:
@@ -312,9 +445,22 @@ class BasicDevelop:
                 applied["lens_correction"] = True
                 applied["lens_profile"] = corrected.profile
             lin = corrected.image
-        exposed, gain = auto_exposure(lin, target_key)
+        face_mean, face_share = None, 0.0
+        if faces.available():
+            metered = face_luminance(lin, target_key)
+            if metered is not None:
+                face_mean, face_share = metered
+        else:
+            _hint_faces_missing(ctx)
+        exposure = exposure_gain(lin, target_key, face_mean, face_share)
+        gain = exposure.gain
+        exposed = (lin * np.float32(gain)).astype(np.float32, copy=False)
         del lin
         applied["exposure_gain_ev"] = round(math.log2(gain), 3)
+        applied["face_weight"] = round(exposure.face_weight, 3)
+        applied["face_gain_ev"] = round(math.log2(gain / exposure.whole_gain), 3)
+        if exposure.limited:
+            applied["face_gain_limited"] = True
         ctx.logger.debug(
             "%s: auto exposure gain %.3f (%.2f EV)", ctx.photo_id, gain, math.log2(gain)
         )

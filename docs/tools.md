@@ -156,6 +156,28 @@ correction. The default is a deliberately partial correction that keeps some nat
 vignetting, so the corners are not lifted to the brightness of the centre. Distortion and
 chromatic aberration are always corrected fully.
 
+`basic` meters exposure on the whole frame (the geometric-mean luminance goes to `target_key`)
+and, when it finds faces, weights it towards them: the gain moves up to 60 % of the way (in EV)
+from the whole-frame gain to the gain that puts the mean luminance of the faces at a mid-tone
+(0.18, scene-linear). A face in front of a near-white background is therefore no longer left
+dark, and a bright face pulls a dark scene down. The weight depends on how much of the frame
+the faces cover (the sum of their boxes): 0 up to 0.1 % of the frame area, rising linearly to
+the full 0.6 at 1.5 %, so a small face in a big scene hardly moves the exposure of the whole
+frame. Faces are found with YuNet on a reduced copy (1024 px) and must be at least 3 % of the
+image width, like for `skin` and `face_light`; up to five faces are measured, larger ones count
+more. If no face is found at the whole-frame exposure (where a backlit face is darkest), it
+looks once more on a copy lifted by 2 EV. A clipping guard keeps the brightest 1 % of the frame
+from going above scene-linear 1.0 because of the faces, unless whole-frame metering already put
+it higher; that is not display white (the filmic curve gives 0.80 there, sRGB about 0.91), it
+limits how far the highlights go into the shoulder of the curve. Without faces, or without the
+model (`nightlab models download yunet`; one hint per run says so), the result is the
+whole-frame exposure. The gain stays within -3 and +3 EV. `face_light` still only closes what
+remains of the gap after the global exposure. Known limit: a bright face in a dark scene pulls
+the exposure down with no protection for the shadows. The report records `face_weight` (the
+weight the faces really had, 0 to 0.6, 0 without faces), `face_gain_ev` (the EV the faces moved
+the gain from whole-frame metering) and `face_gain_limited: true` when the guard (not the gain
+limits) held the gain back, next to `exposure_gain_ev` (the final gain).
+
 `darktable` runs `darktable-cli` and needs darktable installed. The RAW is copied into a
 private temporary folder, together with darktable's configuration, cache and an in-memory
 library, and sidecar writing is turned off: your originals and your darktable library are

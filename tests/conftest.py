@@ -127,6 +127,9 @@ def _isolated_environment(
     cache = tmp_path / "isolated-model-cache"
     monkeypatch.setenv("NIGHTLAB_MODELS_DIR", str(cache))
     monkeypatch.setattr("nightlab.tools.judge_blur._auto_hint_given", False)
+    # `basic` hints once per run that the face model is missing; tests that do not check that
+    # (e.g. `ctx.hints == []`) start as if it had been said already
+    monkeypatch.setattr("nightlab.tools.develop_basic._faces_hint_given", True)
     # the free-space guard must not depend on the disk of the machine that runs the tests
     monkeypatch.setattr("nightlab.storage.free_bytes", lambda path: 10**12)
 
