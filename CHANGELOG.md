@@ -9,6 +9,14 @@
   Photos without faces, or without the model (one hint per run), are developed as before. `applied`
   records `face_weight` (the weight really used), `face_gain_ev` and, if it held the gain back,
   `face_gain_limited`.
+- **`clahe` and the `sky` contrast no longer depend on Lab quantisation or image size:** CLAHE
+  used a coarsely quantised Lab lightness and a clip limit that depended on the image size, so on
+  smooth areas such as skies it was nearly a no-op and its strength varied with noise and
+  resolution. It now uses a dense float lightness (the histogram is 8-bit, the change is added to
+  the float value) and a size-independent clip limit. The options keep their scale: an internal
+  factor of 0.65, calibrated on a set of real photos, makes the summed local-contrast gain at
+  `amount = 0.5` match the old CLAHE's. Skies now get a visible effect (about 1.3x the old
+  one, which barely touched them), and small pictures behave like large ones.
 
 ## 0.7.0 (2026-12-25)
 

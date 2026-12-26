@@ -236,6 +236,16 @@ darktable's contract: sRGB input, and for images with large near-black areas a s
 boost in linear light that is undone afterwards. `strength` (0 to 1, default 1) blends with
 the original. Use it for JPEG-only photos or as an extra pass.
 
+### `clahe`
+
+Contrast-limited adaptive histogram equalisation on lightness (L of Lab; clip limit 1.5, 8x8
+tiles), blended with the original by `amount` (0-1, default 0.5). The histogram is built from
+an 8-bit L computed in float, and the change it asks for is added to the float L, so the
+strength no longer depends on OpenCV's coarse Lab quantisation or on the picture's size
+(before, the quantisation suppressed the effect on smooth areas such as skies, which now get
+a visible effect). Internally `amount` is scaled by 0.65, calibrated on a set of real photos
+so that the summed local-contrast gain at `amount = 0.5` matches the old CLAHE's. Takes TIFF and JPEG; an embedded ICC profile is kept.
+
 ### `face_light` and `sky`
 
 Both tools assume sRGB-encoded data; an embedded ICC profile is passed through unchanged.

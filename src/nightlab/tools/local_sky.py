@@ -13,7 +13,7 @@ from nightlab.tools.colour import saturate, srgb_decode, srgb_encode
 from nightlab.tools.editio import load_edit, save_edit, save_unchanged
 from nightlab.tools.guided import guided_filter
 from nightlab.tools.imageio import F32
-from nightlab.tools.local_clahe import apply_clahe
+from nightlab.tools.local_clahe import STRENGTH_SCALE, apply_clahe
 from nightlab.tools.sam import sam_from_models
 
 MODEL_NAME = "segformer-b0-ade"
@@ -161,7 +161,7 @@ class SkyTool:
         contrast = float(options.get("contrast", DEFAULT_CONTRAST))
         saturation = float(options.get("saturation", DEFAULT_SATURATION))
         darker = srgb_encode(srgb_decode(image) * np.float32(2.0**-darken))
-        contrasted = apply_clahe(np.ascontiguousarray(darker), contrast)
+        contrasted = apply_clahe(np.ascontiguousarray(darker), contrast * STRENGTH_SCALE)
         return saturate(contrasted, 1.0 + saturation)
 
 
