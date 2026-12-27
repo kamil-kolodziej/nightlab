@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 (2026-12-27)
 
 - **`basic` keeps the hue of each colour through the tone curve:** the per-channel filmic curve
   turned hues, so skin drifted towards yellow (by about 4 degrees). The curve's lightness and
