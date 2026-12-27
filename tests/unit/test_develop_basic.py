@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from nightlab.tools import develop_basic
-from nightlab.tools.colour import luminance, saturate, srgb_encode
+from nightlab.tools.colour import luminance, saturate, srgb_encode, to_oklab
 from nightlab.tools.develop_basic import (
     BasicDevelop,
     auto_exposure,
@@ -68,6 +68,55 @@ def test_tonemap_and_encode_monotonic_and_bounded() -> None:
     enc = srgb_encode(np.linspace(0, 1, 100, dtype=np.float32))
     assert enc[0] == 0 and enc[-1] == pytest.approx(1.0)
     assert srgb_encode(np.float32(0.5)) == pytest.approx(0.7354, abs=1e-3)
+
+
+def _aces_per_channel(x: np.ndarray) -> np.ndarray:  # type: ignore[type-arg]
+    """The plain Narkowicz ACES fit on each channel: the reference curve of the tests."""
+    y = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)
+    return np.clip(y, 0.0, 1.0).astype(np.float32)
+
+
+def _oklch(bgr: np.ndarray) -> tuple[float, float, float]:  # type: ignore[type-arg]
+    """(L, C, hue in degrees) of one linear BGR colour."""
+    lightness, a, b = (float(v) for v in to_oklab(np.asarray(bgr, dtype=np.float32)[::-1]))
+    return lightness, float(np.hypot(a, b)), float(np.degrees(np.arctan2(b, a)))
+
+
+#: Saturated scene-linear colours in BGR order, inside the output gamut after the curve.
+SKIN_BGR = np.array([0.14, 0.22, 0.45], dtype=np.float32)
+GREEN_BGR = np.array([0.08, 0.50, 0.30], dtype=np.float32)
+
+
+@pytest.mark.parametrize("colour", [SKIN_BGR, GREEN_BGR], ids=["skin", "green"])
+def test_tonemap_keeps_the_hue_of_the_input(colour: np.ndarray) -> None:  # type: ignore[type-arg]
+    hue = _oklch(colour)[2]
+    # the curve alone shifts these colours, so the check below means something
+    assert abs(_oklch(_aces_per_channel(colour))[2] - hue) > 3.0
+    out = tonemap(colour[None, None, :])
+    assert out.dtype == np.float32
+    assert _oklch(out[0, 0])[2] == pytest.approx(hue, abs=0.5)
+
+
+@pytest.mark.parametrize("colour", [SKIN_BGR, GREEN_BGR], ids=["skin", "green"])
+def test_tonemap_keeps_the_lightness_and_chroma_of_the_curve(colour: np.ndarray) -> None:  # type: ignore[type-arg]
+    lightness, chroma, _ = _oklch(_aces_per_channel(colour))
+    out = _oklch(tonemap(colour[None, None, :])[0, 0])
+    assert out[0] == pytest.approx(lightness, abs=1e-4)
+    assert out[1] == pytest.approx(chroma, abs=1e-4)
+
+
+def test_tonemap_maps_greys_exactly_as_the_curve() -> None:
+    greys = np.linspace(0, 20, 500, dtype=np.float32)[None, :, None].repeat(3, axis=2)
+    np.testing.assert_allclose(tonemap(greys), _aces_per_channel(greys), rtol=0, atol=1e-7)
+
+
+def test_tonemap_is_finite_and_bounded_for_extreme_input() -> None:
+    pixels = [[0, 0, 0], [1e4, 1e4, 1e4], [1e4, 0, 0], [0, 0, 1e4], [-1, -1, -1], [-1, 0.5, 2]]
+    out = tonemap(np.array([pixels], dtype=np.float32))
+    assert np.isfinite(out).all()
+    assert out.min() >= 0 and out.max() <= 1
+    np.testing.assert_array_equal(out[0, 0], 0)
+    np.testing.assert_array_equal(out[0, 4], 0)
 
 
 def test_saturate_scales_chroma() -> None:

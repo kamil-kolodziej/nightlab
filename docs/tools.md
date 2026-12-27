@@ -156,6 +156,13 @@ correction. The default is a deliberately partial correction that keeps some nat
 vignetting, so the corners are not lifted to the brightness of the centre. Distortion and
 chromatic aberration are always corrected fully.
 
+The tone curve is a filmic (ACES) fit applied to each channel, which sets the contrast and
+saturation. On its own it also turns hues (skin drifts towards yellow, by about 4 degrees), so
+`basic` keeps the lightness and chroma of the curve's result and takes the hue of each colour
+from the linear input. Where that colour does not fit in sRGB it is clipped, and the hue can
+differ slightly there. The yellow shift that comes from LibRaw's colour rendering, compared with
+the camera JPEG, is not addressed.
+
 `basic` meters exposure on the whole frame (the geometric-mean luminance goes to `target_key`)
 and, when it finds faces, weights it towards them: the gain moves up to 60 % of the way (in EV)
 from the whole-frame gain to the gain that puts the mean luminance of the faces at a mid-tone

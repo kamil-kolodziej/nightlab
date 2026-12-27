@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`basic` keeps the hue of each colour through the tone curve:** the per-channel filmic curve
+  turned hues, so skin drifted towards yellow (by about 4 degrees). The curve's lightness and
+  chroma are now kept and the hue is taken from the linear input, so contrast and saturation
+  stay as before. The LibRaw part of the yellow shift compared with the camera JPEG is not
+  addressed.
 - **`basic` exposes for faces:** when the YuNet model is installed, the automatic exposure of a RAW
   with faces is weighted towards them (up to 60 % in EV, less for small faces: the weight rises
   with the share of the frame the faces cover), so a face in front of a bright background is

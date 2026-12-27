@@ -13,7 +13,7 @@ import numpy as np
 from nightlab import faces
 from nightlab.onnx_runtime import get_session
 from nightlab.tools.base import ToolContext, check_unknown_options, is_nan
-from nightlab.tools.colour import luminance, saturate, srgb_encode
+from nightlab.tools.colour import from_oklab, luminance, saturate, srgb_encode, to_oklab
 from nightlab.tools.exif import read_metadata
 from nightlab.tools.imageio import F32, U16, check_pixels, from_float, write_tiff16
 from nightlab.tools.lens import apply_lens_correction
@@ -33,6 +33,7 @@ log = logging.getLogger(__name__)
 GAIN_MIN = 0.125  # -3 EV
 GAIN_MAX = 8.0  # +3 EV
 SATURATION = 1.08
+_TONEMAP_BLOCK = 1 << 14  # pixels
 
 
 # ----------------------------------------------------------------------- pure maths
@@ -176,10 +177,35 @@ def _hint_faces_missing(ctx: ToolContext) -> None:
 
 
 def tonemap(lin: F32) -> F32:
-    """Filmic curve (Narkowicz ACES fit) mapping scene-linear to display-linear [0, 1]."""
+    """Filmic curve (Narkowicz ACES fit) mapping scene-linear BGR to display-linear [0, 1].
+
+    The curve runs on each channel, which gives its contrast and saturation but turns hues
+    (skin towards yellow). So the OkLab lightness and chroma of the curve's result are kept,
+    and the hue is taken from the input.
+    """
+    pixels = lin.reshape(-1, 3)
+    result = np.empty(pixels.shape, dtype=np.float32)
+    # in blocks: the temporaries stay in the CPU cache, which is much faster on a large frame
+    for start in range(0, len(pixels), _TONEMAP_BLOCK):
+        block = slice(start, start + _TONEMAP_BLOCK)
+        result[block] = _tonemap_block(pixels[block])
+    return result.reshape(lin.shape)
+
+
+def _tonemap_block(lin: F32) -> F32:
+    """`tonemap` of an (N, 3) array."""
     x = np.maximum(lin, 0.0)
     mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)
-    return np.clip(mapped, 0.0, 1.0).astype(np.float32, copy=False)
+    mapped = np.clip(mapped, 0.0, 1.0).astype(np.float32, copy=False)
+    lab = to_oklab(mapped[:, ::-1])
+    hue = to_oklab(x[:, ::-1])[:, 1:]
+    chroma = np.hypot(lab[:, 1], lab[:, 2])
+    scale = chroma / np.maximum(np.hypot(hue[:, 0], hue[:, 1]), np.float32(1e-12))
+    lab[:, 1:] = hue * scale[:, None]
+    restored = np.clip(from_oklab(lab)[:, ::-1], 0.0, 1.0)
+    # greys have no hue to restore: keep the curve's exact values, free of round-trip noise
+    grey = (x[:, 0] == x[:, 1]) & (x[:, 1] == x[:, 2])
+    return np.where(grey[:, None], mapped, restored).astype(np.float32, copy=False)
 
 
 def denoise_strength(iso: int | None) -> int:
