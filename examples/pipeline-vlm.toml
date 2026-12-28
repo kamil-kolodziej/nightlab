@@ -66,7 +66,8 @@ hash_distance = 4
 
 # Only clear cases are rejected: closed eyes with high confidence, unless the person is laughing
 # or it is a group photo (3 or more people). Rejecting by the technical score is off unless
-# `reject_technical_below` is set (below N is rejected, N is kept).
+# `reject_technical_below` is set (below N is rejected, N is kept). The `eyes` judge, which runs
+# first here, has no laughing or group exception.
 [options.vlm_judge]
 reject_eyes = true
 eyes_confidence = 0.8

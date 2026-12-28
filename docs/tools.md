@@ -319,7 +319,8 @@ Setup, the `[vlm]` table and an overview are in the [README](../README.md#local-
   more people who are subjects of it); if it is kept, a hint says why. Rejecting by a low
   technical score, which also applies to such a photo, is off unless `reject_technical_below`
   (1-10) is set (a score below N is rejected, N itself is kept). Reasons start with `vlm:`. Put
-  it before `vlm_series`, or use `rank_by = ["vlm_aesthetic"]` with `series`.
+  it before `vlm_series`, or use `rank_by = ["vlm_aesthetic"]` with `series`. The `eyes` judge has
+  no laughing or group exception: placed before `vlm_judge`, it still rejects such a photo.
 - `vlm_series` (cull): the options of `series` (the same moments) plus `group_size` (default
   4). Moments with more photos than `keep` are decided by the model; larger ones as a tournament
   of groups of `group_size`. For every group the model gives the `best` photo, `same_scene`
