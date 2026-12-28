@@ -63,7 +63,7 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
 - `report.json` also has a top-level `groups` section for the groups of `series`, `vlm_series`
   and `duplicates` (absent until one was judged). Its keys are `"<kind>:<group key>"` (kind
   `series` or `duplicates`), where the group key is the name of the group's first member in name
-  order, so the same members give the same key in every run. Each entry has `kind`, `step`,
+  order at the time it was judged. Each entry has `kind`, `step`,
   `tool`, `members` and `kept` (names in name order), `best` (the best of the group; for a
   `vlm_series` series with several scenes, that of the scene of the first member), `reasons`
   (the rejection reason of each rejected member) and `run_started` (the `started` of the run
@@ -71,13 +71,15 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
   member, so check `rejected` or the photo's own verdict. If two judges of a run produce the
   same key, the later one replaces the entry. The judges report `group_key`, `group_kind`,
   `members`, `kept` and `best` per photo in their details; under `applied` only `group_key`,
-  `group_kind` and `best` are repeated, the lists are in `groups` alone. A run replaces the
-  entry of a group it judged again (same key). A photo it processes again in the step of
-  another earlier entry leaves that entry: its name is removed from `members` and `kept`, and
-  its reason from `reasons`. An entry that loses its `best` this way, or is left with fewer
-  than two members, is dropped. Entries nothing is removed from are kept as they are, also
-  those whose photos are gone (cleaned or delivered). An entry that does not fit is dropped
-  with a warning, like the other data of the previous report.
+  `group_kind` and `best` are repeated, the lists are in `groups` alone. A photo a run
+  processes again in the step of an earlier entry leaves that entry: its name is removed from
+  `members` and `kept`, and its reason from `reasons`. An entry that loses its `best` this way,
+  or is left with fewer than two members, is dropped. An entry keeps its key when members
+  leave, unless a group of the new run takes that key: then the older entry moves to the key of
+  its first remaining member (`group_key` under `applied` is not rewritten), and is replaced if
+  that key is the same or taken. All other entries are kept, also those whose photos are gone
+  (cleaned or delivered). An entry that does not fit is dropped with a warning, like the other
+  data of the previous report.
 - Ctrl+C or SIGTERM stops cleanly (exit 130 / 143), removes temporary files and writes a
   partial `report.json` with `"interrupted": true` (the list of rejected photos is kept).
   Leftovers of killed runs are swept at the start of the next run.

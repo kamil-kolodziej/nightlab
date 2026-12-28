@@ -301,3 +301,36 @@ def test_the_partial_report_of_an_interrupted_run_trims_the_group_too(tmp_path: 
     data = json.loads(job.report_path.read_text())
     assert data["last_run"]["interrupted"] is True
     assert data["groups"]["series:A1"]["members"] == ["A1", "A3"]
+
+
+def judged_again(previous: dict[str, Any], processed: list[str], group: list[str]) -> RunReport:
+    """A later cull run that takes up `processed` and judges `group` (if any) as one series."""
+    report = RunReport(previous={"groups": previous})
+    for name in processed:
+        report.mark_processed(name, "cull")
+    if group:
+        details = group_details("series", group, group[:1], group[0])
+        for name in group:
+            report.add_group_member("cull", "series", name, details, "")
+    return report
+
+
+def test_a_new_group_does_not_replace_the_members_left_in_an_earlier_one() -> None:
+    record = earlier_group(["A1", "A2", "A3", "A4"], "A3")
+    second = judged_again({"series:A1": record}, ["A1"], []).to_dict()["groups"]
+    groups = judged_again(second, ["A1", "A5"], ["A1", "A5"]).to_dict()["groups"]
+    assert sorted(groups) == ["series:A1", "series:A2"]
+    assert groups["series:A1"]["members"] == ["A1", "A5"]
+    assert groups["series:A2"] == second["series:A1"]
+
+
+def test_a_part_of_a_group_judged_again_leaves_the_rest_under_a_new_key() -> None:
+    record = earlier_group(["A1", "A2", "A3", "A4"], "A3")
+    groups = judged_again({"series:A1": record}, ["A1", "A2"], ["A1", "A2"]).to_dict()["groups"]
+    assert sorted(groups) == ["series:A1", "series:A3"]
+    assert groups["series:A1"]["members"] == ["A1", "A2"]
+    assert groups["series:A3"] == {
+        **record,
+        "members": ["A3", "A4"],
+        "reasons": {"A4": "series: alternative to A3"},
+    }

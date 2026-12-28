@@ -296,13 +296,19 @@ class RunReport:
 
     def merged_groups(self) -> dict[str, dict[str, Any]]:
         """The groups of the previous report that this run did not judge again, and those it did.
-        A photo processed again in the step of a previous group leaves that group."""
-        merged = {}
+        A photo processed again in the step of a previous group leaves that group. A previous
+        group whose key this run uses moves to the key of its first remaining member, unless
+        that key is taken."""
+        merged = dict(self.groups)
+        moved = {}
         for key, record in self.previous.get("groups", {}).items():
-            if key not in self.groups and (left := self._without_processed(record)) is not None:
+            if (left := self._without_processed(record)) is None:
+                continue
+            if key in self.groups:
+                moved[f"{left['kind']}:{left['members'][0]}"] = left
+            else:
                 merged[key] = left
-        merged.update(self.groups)
-        return dict(sorted(merged.items()))
+        return dict(sorted({**moved, **merged}.items()))
 
     def _without_processed(self, record: dict[str, Any]) -> dict[str, Any] | None:
         """`record` without the members processed again in its step. None if that removes its
