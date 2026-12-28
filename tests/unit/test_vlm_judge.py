@@ -208,6 +208,15 @@ def test_a_photo_kept_despite_closed_eyes_gets_a_hint(
     assert verdict.keep and verdict.hints == (hint,)
 
 
+@pytest.mark.parametrize("confidence, options", [(0.9, {"reject_eyes": False}), (0.79, {})])
+def test_no_hint_when_the_closed_eyes_would_not_reject_anyway(
+    tmp_path: Path, confidence: float, options: dict[str, Any]
+) -> None:
+    value = closed(confidence, laughing=True, people=4)
+    verdict, _, _ = judge(photo(tmp_path), [value], options)
+    assert verdict.keep and verdict.hints == ()
+
+
 def test_keep_recommendation_alone_never_rejects(tmp_path: Path) -> None:
     assert judge(photo(tmp_path), [answer(keep_recommendation=False)])[0].keep
 
