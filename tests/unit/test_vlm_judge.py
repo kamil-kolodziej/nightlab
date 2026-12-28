@@ -183,6 +183,17 @@ def test_a_score_equal_to_the_threshold_is_kept(tmp_path: Path) -> None:
     assert judge(photo(tmp_path), [answer(technical=3)], options)[0].keep
 
 
+@pytest.mark.parametrize("excuse", [{"laughing": True}, {"people": 4}])
+def test_excused_closed_eyes_do_not_skip_the_technical_check(
+    tmp_path: Path, excuse: dict[str, Any]
+) -> None:
+    options = {"reject_technical_below": 3}
+    value = closed(0.9, **excuse) | {"technical": 2}
+    verdict, ctx, _ = judge(photo(tmp_path), [value], options)
+    assert not verdict.keep and verdict.reason.startswith("vlm: technical quality 2/10")
+    assert ctx.applied["rejected"] == verdict.reason
+
+
 def test_keep_recommendation_alone_never_rejects(tmp_path: Path) -> None:
     assert judge(photo(tmp_path), [answer(keep_recommendation=False)])[0].keep
 
