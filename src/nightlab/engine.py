@@ -180,6 +180,7 @@ class _Engine:
             guard_space=self._guard_space,
             superseded=self._superseded,
             published=self._published,
+            checkpoint=self.checkpoint,
         )
 
     # ------------------------------------------------------------------ driver
@@ -247,6 +248,12 @@ class _Engine:
                 raise
             log.debug("could not determine the rejected photos: %s", exc)
             self.report.rejected = self._carried_over_rejected()
+
+    def checkpoint(self) -> None:
+        """Write the report in the middle of a run, so that a hard stop (power loss, SIGKILL)
+        does not lose why the photos linked into `_rejected/` were rejected."""
+        self.sync_rejected(best_effort=True)
+        self.report.write_json(self.job.report_path)
 
     def _carried_over_rejected(self) -> dict[str, RejectedEntry]:
         """Fallback when the folders cannot be examined (interruption): the previous report's

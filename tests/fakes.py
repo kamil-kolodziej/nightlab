@@ -150,6 +150,20 @@ class Terminator(_Base):
         return input_path
 
 
+class Killer(_Base):
+    """A hard stop: the process dies by SIGKILL, so nothing can clean up or write."""
+
+    name = "killer"
+    steps = EDIT_STEPS | {"develop", "export"}
+
+    def run(self, input_path: Path, out_dir: Path, ctx: ToolContext) -> Path:
+        import os
+        import signal
+
+        os.kill(os.getpid(), signal.SIGKILL)
+        return input_path
+
+
 JUDGE_STEPS = frozenset({"cull", "develop", "local", "style", "retouch", "crop", "export"})
 
 
@@ -353,6 +367,7 @@ FAKE_TOOLS = [
     Escaper,
     Interrupter,
     Terminator,
+    Killer,
     FakeDevelop,
     FakeA,
     FakeB,

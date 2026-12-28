@@ -3,6 +3,9 @@
 import json
 import os
 import re
+import signal
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -157,6 +160,56 @@ def test_interrupted_run_keeps_the_rejected_section(tmp_path: Path) -> None:
     assert data["last_run"]["interrupted"] is True
     assert sorted(data["rejected"]) == ["P1", "P3"]
     assert data["rejected"]["P1"]["reason"] == "odd number"
+
+
+def run_in_a_child(job: Any, cfg: Path) -> int:
+    """The job run by a process of its own (with the fake tools); returns its exit code."""
+    code = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from nightlab import storage\n"
+        "from nightlab.config import load_config\n"
+        "from nightlab.engine import run\n"
+        "from nightlab.job import Job\n"
+        "from tests.fakes import make_registry\n"
+        "storage.free_bytes = lambda path: 10**12\n"
+        "run(Job(Path(sys.argv[1])), load_config(Path(sys.argv[2])), make_registry())\n"
+    )
+    repo = Path(__file__).parents[2]
+    child = subprocess.run(
+        [sys.executable, "-c", code, str(job.output), str(cfg)],
+        cwd=repo,
+        check=False,
+        timeout=60,
+    )
+    return child.returncode
+
+
+def test_a_killed_run_keeps_the_rejection_reasons_and_the_earlier_data(tmp_path: Path) -> None:
+    job, inp, cfg = four(tmp_path, cull="reject_odd", develop="noted")
+    do_run(job, cfg)
+    before = read_report(job)
+    for name in ("P5.JPG", "P6.JPG"):
+        (inp / name).write_bytes(name.encode())
+        os.symlink(inp / name, folder(job, "import") / name)
+
+    # dies in the step after the judge that rejects P5
+    write_config(cfg, cull="reject_odd", develop="killer")
+    assert run_in_a_child(job, cfg) == -signal.SIGKILL
+    write_config(cfg, cull="reject_odd", develop="noted")
+    do_run(job, cfg)
+
+    after = read_report(job)
+    entry = after["rejected"]["P5"]
+    assert (entry["step"], entry["tool"], entry["reason"]) == ("cull", "reject_odd", "odd number")
+    assert entry["scores"] == {"odd": 1.0} and entry["since"]
+    assert after["rejected"]["P1"] == before["rejected"]["P1"]
+    assert after["rejected"]["P3"] == before["rejected"]["P3"]
+    for key in ("scores", "applied"):
+        assert after["last_run"][key]["P2"] == before["last_run"][key]["P2"]
+    kept_hints = [h for h in before["last_run"]["hints"] if h["photo"] == "P2"]
+    assert kept_hints
+    assert [h for h in after["last_run"]["hints"] if h["photo"] == "P2"] == kept_hints
 
 
 def test_dry_run_reports_without_writing(tmp_path: Path) -> None:

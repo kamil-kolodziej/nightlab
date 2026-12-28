@@ -90,6 +90,8 @@ class BatchRunner:
     superseded: Callable[[str, str], None] = lambda step, stem: None
     #: called with the file a step has just published into its folder
     published: Callable[[Path], None] = lambda target: None
+    #: called after a judge's rejections were linked, to save what a hard stop would lose
+    checkpoint: Callable[[], None] = lambda: None
 
     # --------------------------------------------------------------- one step
     def process(
@@ -345,6 +347,7 @@ class BatchRunner:
                 self._drop(item)
             stats.rejected = (stats.rejected or 0) + 1
             self.rejected(step, item.stem)
+        self.checkpoint()
         return survivors
 
     def _ask_judge(
