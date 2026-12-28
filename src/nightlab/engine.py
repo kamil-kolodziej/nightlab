@@ -252,7 +252,9 @@ class _Engine:
     def checkpoint(self) -> None:
         """Write the report in the middle of a run, so that a hard stop (power loss, SIGKILL)
         does not lose why the photos linked into `_rejected/` were rejected."""
-        self.sync_rejected(best_effort=True)
+        scans, rejected_scans = self.scans, self.rejected_scans
+        self.sync_rejected(best_effort=True)  # rescans the folders
+        self.scans, self.rejected_scans = scans, rejected_scans
         try:
             replace(self.report, interrupted=True).write_json(self.job.report_path)
         except Exception as exc:  # it is only a safeguard: never let it stop the run

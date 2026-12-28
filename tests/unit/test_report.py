@@ -13,10 +13,12 @@ from typing import Any
 import pytest
 
 from nightlab.cli import main
-from nightlab.config import parse_config
+from nightlab.config import load_config, parse_config
+from nightlab.engine import run
 from nightlab.registry import Registry
 from nightlab.report import RejectedEntry, RunReport, StepStats
-from tests.fakes import Noted, make_registry
+from nightlab.tools.base import JudgeInput, ToolContext, Verdict
+from tests.fakes import Noted, Recorder, RejectOdd, make_registry
 from tests.helpers import make_input, write_config
 from tests.unit.test_engine import delivered, do_run, folder, make_job
 
@@ -272,6 +274,26 @@ def test_a_failing_checkpoint_is_one_warning_and_the_run_goes_on(
     warnings = read_report(job)["last_run"]["warnings"]
     assert len(warnings) == 1
     assert "checkpoint" in warnings[0] and str(error) in warnings[0]
+
+
+def test_a_checkpoint_does_not_change_what_the_rest_of_the_step_sees(tmp_path: Path) -> None:
+    job, _, cfg = four(tmp_path)
+    write_config(cfg, develop='["raw_appears", "recorder"]')
+
+    class RawAppears(RejectOdd):
+        """The user adds a RAW of P2 while the step runs."""
+
+        name = "raw_appears"
+
+        def judge(self, photo: JudgeInput, ctx: ToolContext) -> Verdict:
+            if photo.stem == "P2":
+                (folder(job, "import") / "P2.ARW").write_bytes(b"late")
+            return super().judge(photo, ctx)
+
+    run(job, load_config(cfg), make_registry(RawAppears))
+    seen = {c.photo_id: [p.name for p in c.source_files] for c in Recorder.calls}
+    # the sources as the step began: the file in 01_import and the one in 02_cull, no P2.ARW
+    assert seen == {"P2": ["P2.JPG", "P2.JPG"], "P4": ["P4.JPG", "P4.JPG"]}
 
 
 def test_dry_run_reports_without_writing(tmp_path: Path) -> None:
