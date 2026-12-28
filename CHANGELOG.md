@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A killed run keeps its rejection reasons:** `report.json` is now also written after each
+  judge that rejected a photo, so after a power loss or SIGKILL the next run no longer lists
+  those photos as `unknown (report lost)`.
 - **`report.json` drops more outdated data of a photo processed again:** it now leaves the
   `groups` entry of an earlier run of that step; an entry that loses its best photo or is left
   with fewer than two members is dropped, and one whose key a new group takes moves to the key

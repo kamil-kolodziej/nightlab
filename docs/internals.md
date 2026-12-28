@@ -83,6 +83,12 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
 - Ctrl+C or SIGTERM stops cleanly (exit 130 / 143), removes temporary files and writes a
   partial `report.json` with `"interrupted": true` (the list of rejected photos is kept).
   Leftovers of killed runs are swept at the start of the next run.
+- A hard stop (power loss, SIGKILL, the OOM killer) leaves no chance to write anything at the
+  end, so the report is also written during the run: after each judge of a step that rejected a
+  photo, marked `"interrupted": true`. The next run lists those photos with their reasons. A
+  stop while the rejections of a judge are being linked into `_rejected/` can still leave them
+  `unknown (report lost)`. A failure to write the report at that point is a warning and the run
+  goes on.
 - Deleting an original (or a file or link in a step folder) while a tool is working on it is
   reported for that photo as `source file disappeared during processing`. A file whose size,
   modification time, inode or status change time (ctime) changed counts as "modified its
