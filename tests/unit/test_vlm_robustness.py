@@ -355,6 +355,20 @@ def test_a_server_without_a_usable_gpu_is_stopped_with_the_fixes(
     assert_gone(*(int(x) for x in fake_server["pids"].read_text().split()))
 
 
+def test_without_gpu_layers_the_cpu_is_on_purpose(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_NO_GPU", "1")
+    instance = make_server(fake_server, tmp_path, gpu_layers=0)
+    instance.start_timeout = 10
+    try:
+        instance.start()
+        instance.check()
+    finally:
+        instance.stop()
+    assert b"no usable GPU" in (tmp_path / "server.log").read_bytes()
+
+
 # ----------------------------------------------------------- stale server after SIGKILL
 def spawn_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Path]:
     install_llama_server(tmp_path, monkeypatch)

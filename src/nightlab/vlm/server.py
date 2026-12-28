@@ -344,7 +344,7 @@ class LlamaServer:
                     f"{PROGRAM} exited with code {code} before it was ready: {self._log_tail()}"
                 )
             if transport.health() == 200:
-                if self._found_no_gpu():
+                if self.settings.gpu_layers > 0 and self._found_no_gpu():
                     raise VlmStartError(
                         f"{PROGRAM} found no usable GPU and would run on the CPU (about 20x "
                         "slower): there is no GPU device, no permission to open it (add your "
