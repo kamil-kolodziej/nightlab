@@ -149,6 +149,23 @@ def test_eyes_closed_without_a_face_is_ignored(tmp_path: Path) -> None:
     assert verdict.keep and verdict.scores["vlm_eyes_closed"] == 0.0
 
 
+def test_closed_eyes_of_a_laughing_person_keep_the_photo(tmp_path: Path) -> None:
+    verdict, ctx, _ = judge(photo(tmp_path), [closed(0.9, laughing=True)])
+    assert verdict.keep and verdict.scores["vlm_eyes_closed"] == pytest.approx(0.9)
+    assert ctx.applied["rejected"] is None
+
+
+def test_closed_eyes_in_a_group_of_three_keep_the_photo(tmp_path: Path) -> None:
+    verdict, ctx, _ = judge(photo(tmp_path), [closed(0.9, people=3)])
+    assert verdict.keep and verdict.scores["vlm_eyes_closed"] == pytest.approx(0.9)
+    assert ctx.applied["rejected"] is None
+
+
+def test_closed_eyes_with_only_two_people_reject_the_photo(tmp_path: Path) -> None:
+    verdict, _, _ = judge(photo(tmp_path), [closed(0.9, people=2)])
+    assert not verdict.keep and "eyes closed" in verdict.reason
+
+
 def test_low_technical_score_does_not_reject_by_default(tmp_path: Path) -> None:
     assert judge(photo(tmp_path), [answer(technical=1)])[0].keep
 

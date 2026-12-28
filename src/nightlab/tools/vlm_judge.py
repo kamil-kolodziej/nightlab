@@ -16,6 +16,8 @@ from nightlab.vlm.images import photo_preview
 PROMPT_NAME = "vlm_judge"
 SCHEMA_VERSION = 2
 DEFAULT_EYES_CONFIDENCE = 0.8
+#: from this many subjects, one of them with closed eyes does not reject the photo
+GROUP_PEOPLE = 3
 
 SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -124,7 +126,9 @@ class VlmJudge(VlmToolBase):
         why = str(answer["reason"]).strip()
         suffix = f" - {why}" if why else ""
         threshold = float(options.get("eyes_confidence", DEFAULT_EYES_CONFIDENCE))
-        if options.get("reject_eyes", True) and eyes and eyes >= threshold:
+        closed = options.get("reject_eyes", True) and eyes and eyes >= threshold
+        excused = answer["main_face"]["laughing"] or answer["people"] >= GROUP_PEOPLE
+        if closed and not excused:
             return f"vlm: eyes closed (confidence {eyes:.2f}){suffix}"
         below = int(options.get("reject_technical_below", 0))
         if below and int(answer["technical"]) < below:
