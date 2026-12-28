@@ -21,6 +21,7 @@ from nightlab.tools.base import JudgeInput, ToolContext, Verdict
 from tests.fakes import Noted, Recorder, RejectOdd, make_registry
 from tests.helpers import make_input, write_config
 from tests.unit.test_engine import delivered, do_run, folder, make_job
+from tests.unit.test_report_groups import go, make
 
 
 def read_report(job: Any) -> dict[str, Any]:
@@ -175,8 +176,9 @@ def run_in_a_child(job: Any, cfg: Path) -> int:
         "from nightlab.engine import run\n"
         "from nightlab.job import Job\n"
         "from tests.fakes import make_registry\n"
+        "from tests.unit.test_report_groups import PrefixGroups\n"
         "storage.free_bytes = lambda path: 10**12\n"
-        "run(Job(Path(sys.argv[1])), load_config(Path(sys.argv[2])), make_registry())\n"
+        "run(Job(Path(sys.argv[1])), load_config(Path(sys.argv[2])), make_registry(PrefixGroups))\n"
     )
     repo = Path(__file__).parents[2]
     child = subprocess.run(
@@ -213,6 +215,23 @@ def test_a_killed_run_keeps_the_rejection_reasons_and_the_earlier_data(tmp_path:
     kept_hints = [h for h in before["last_run"]["hints"] if h["photo"] == "P2"]
     assert kept_hints
     assert [h for h in after["last_run"]["hints"] if h["photo"] == "P2"] == kept_hints
+
+
+def test_a_killed_run_keeps_the_groups(tmp_path: Path) -> None:
+    job, inp, cfg = make(tmp_path, ["A1.JPG", "A2.JPG"])
+    first = go(job, cfg)["groups"]
+    for name in ("C1.JPG", "C2.JPG"):
+        (inp / name).write_bytes(name.encode())
+        os.symlink(inp / name, folder(job, "import") / name)
+
+    # dies in the step after the judge that groups C1 and C2
+    write_config(cfg, cull="prefix_groups", develop="killer")
+    assert run_in_a_child(job, cfg) == -signal.SIGKILL
+    write_config(cfg, cull="prefix_groups")
+    after = go(job, cfg)["groups"]
+
+    assert after["series:A1"] == first["series:A1"]  # from the report before the killed run
+    assert after["series:C1"]["members"] == ["C1", "C2"]  # judged by the killed run
 
 
 def record_writes(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
