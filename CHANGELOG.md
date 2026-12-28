@@ -3,10 +3,10 @@
 ## Unreleased
 
 - **`report.json` drops more outdated data of a photo processed again:** it now leaves the
-  `groups` entry of an earlier run of that step, unless it is judged into a group of the same
-  key, which replaces the entry; an entry that loses its best photo or is left with fewer than
-  two members is dropped. Passing through a `none` step counts as processing, so it also drops
-  the photo's earlier hints, scores, applied data and group membership of that step.
+  `groups` entry of an earlier run of that step; an entry that loses its best photo or is left
+  with fewer than two members is dropped, and one whose key a new group takes moves to the key
+  of its first remaining member. Passing through a `none` step counts as processing, so it also
+  drops the photo's earlier hints, scores, applied data and group membership of that step.
 - **`vlm_judge` keeps closed eyes when laughing or in a group photo:** closed eyes no longer
   reject a photo if the main person is laughing or 3 or more people are subjects of it. Such a
   photo is still subject to `reject_technical_below`, and if it is kept a hint says why. The
