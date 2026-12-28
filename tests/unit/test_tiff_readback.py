@@ -61,7 +61,8 @@ class WritesTiff:
     allowed_options: frozenset[str] = frozenset()
     contexts: ClassVar[list[ToolContext]] = []
     #: what the tool does besides writing: "" (nothing), "tamper" (appends to its input in
-    #: its first call), "hint" (adds a hint), "subdir" (leaves a folder in `out_dir`)
+    #: its first call), "report" (adds a hint, a score and applied data named after the
+    #: attempt), "subdir" (leaves a folder in `out_dir`)
     extra: ClassVar[str] = ""
 
     def validate_options(self, options: dict[str, Any]) -> list[str]:
@@ -72,8 +73,11 @@ class WritesTiff:
         if self.extra == "tamper" and len(self.contexts) == 1:
             with input_path.open("ab") as handle:
                 handle.write(b"tampered")
-        if self.extra == "hint":
-            ctx.add_hint("tried")
+        if self.extra == "report":
+            attempt = f"attempt {len(self.contexts)}"
+            ctx.add_hint(attempt)
+            ctx.add_score(attempt, 1.0)
+            ctx.add_applied({attempt: True})
         if self.extra == "subdir":
             (out_dir / "junk").mkdir()
             (out_dir / "junk" / "x").write_bytes(b"x")
@@ -102,16 +106,18 @@ def test_a_corrupt_write_is_retried_once_with_a_fresh_context(
     assert report.ok
     assert len(WritesTiff.contexts) == 2
     assert WritesTiff.contexts[0] is not WritesTiff.contexts[1]
+    assert WritesTiff.contexts[0].options is not WritesTiff.contexts[1].options
     assert delivered(job) == ["A.tif"]
 
 
 def test_a_second_corrupt_write_fails_the_photo(tmp_path: Path, damaged_writes: list[int]) -> None:
     damaged_writes[0] = 2
-    job, report = run_job(tmp_path)
+    job, report = run_job(tmp_path, "report")
     assert [(p.step, p.photo) for p in report.problems] == [("local", "A")]
     assert "output TIFF unreadable after retry" in report.problems[0].message
     assert len(WritesTiff.contexts) == 2
     assert delivered(job) == []
+    assert (report.hints, report.scores, report.applied) == ([], {}, {})
 
 
 def test_a_first_attempt_that_modified_its_input_still_fails_the_photo(
@@ -125,13 +131,15 @@ def test_a_first_attempt_that_modified_its_input_still_fails_the_photo(
     assert delivered(job) == []
 
 
-def test_the_hints_of_the_failed_attempt_are_not_reported(
+def test_hints_scores_and_applied_data_of_the_failed_attempt_are_dropped(
     tmp_path: Path, damaged_writes: list[int]
 ) -> None:
     damaged_writes[0] = 1
-    _, report = run_job(tmp_path, "hint")
+    _, report = run_job(tmp_path, "report")
     assert report.ok
-    assert [h.text for h in report.hints] == ["tried"]
+    assert [h.text for h in report.hints] == ["attempt 2"]
+    assert report.scores == {"A": {"attempt 2": 1.0}}
+    assert report.applied == {"A": {"local": {"writes_tiff": {"attempt 2": True}}}}
 
 
 def test_a_folder_left_by_the_failed_attempt_does_not_stop_the_retry(
