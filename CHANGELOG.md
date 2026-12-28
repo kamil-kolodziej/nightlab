@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **`vlm_judge` keeps closed eyes when laughing or in a group photo:** closed eyes no longer
+  reject a photo if the main person is laughing or 3 or more people are subjects of it. Such a
+  photo is still subject to `reject_technical_below`, and if it is kept a hint says why. The
+  model is now also asked for `laughing` and `people`; the prompt is version 4, so cached
+  `vlm_judge` answers are asked again.
+
 ## 0.8.0 (2026-12-27)
 
 - **`basic` keeps the hue of each colour through the tone curve:** the per-channel filmic curve

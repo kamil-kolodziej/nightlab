@@ -314,10 +314,12 @@ Setup, the `[vlm]` table and an overview are in the [README](../README.md#local-
 
 - `vlm_judge` (cull): scores `vlm_technical` and `vlm_aesthetic` (1-10) and `vlm_eyes_closed`
   (0-1, confidence times closed). By default it rejects only a photo whose main face has closed
-  eyes with confidence of at least 0.8 (`reject_eyes = true`, `eyes_confidence = 0.8`); rejecting
-  by a low technical score is off unless `reject_technical_below` (1-10) is set (a score below
-  N is rejected, N itself is kept). Reasons start
-  with `vlm:`. Put it before `vlm_series`, or use `rank_by = ["vlm_aesthetic"]` with `series`.
+  eyes with confidence of at least 0.8 (`reject_eyes = true`, `eyes_confidence = 0.8`). Such a
+  photo is not rejected for its eyes if the main person is laughing or it is a group photo (3 or
+  more people who are subjects of it); if it is kept, a hint says why. Rejecting by a low
+  technical score, which also applies to such a photo, is off unless `reject_technical_below`
+  (1-10) is set (a score below N is rejected, N itself is kept). Reasons start with `vlm:`. Put
+  it before `vlm_series`, or use `rank_by = ["vlm_aesthetic"]` with `series`.
 - `vlm_series` (cull): the options of `series` (the same moments) plus `group_size` (default
   4). Moments with more photos than `keep` are decided by the model; larger ones as a tournament
   of groups of `group_size`. For every group the model gives the `best` photo, `same_scene`
