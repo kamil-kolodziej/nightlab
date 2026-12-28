@@ -1,5 +1,6 @@
 """Report schema, rejected-state synchronisation, hints and the console summary."""
 
+import errno
 import json
 import os
 import re
@@ -17,7 +18,7 @@ from nightlab.registry import Registry
 from nightlab.report import RejectedEntry, RunReport, StepStats
 from tests.fakes import Noted, make_registry
 from tests.helpers import make_input, write_config
-from tests.unit.test_engine import do_run, folder, make_job
+from tests.unit.test_engine import delivered, do_run, folder, make_job
 
 
 def read_report(job: Any) -> dict[str, Any]:
@@ -249,6 +250,28 @@ def test_one_checkpoint_for_each_judge_that_rejects(
         ["P1", "P3", "P4"],
         ["P1", "P3", "P4"],  # the end of the run
     ]
+
+
+@pytest.mark.parametrize(
+    "error", [OSError(errno.ENOSPC, "No space left on device"), RecursionError("too deep")]
+)
+def test_a_failing_checkpoint_is_one_warning_and_the_run_goes_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    job, _, cfg = four(tmp_path, cull="reject_odd")
+    write = RunReport.write_json
+
+    def failing(self: RunReport, path: Path) -> None:
+        if self.interrupted:  # the checkpoint only
+            raise error
+        write(self, path)
+
+    monkeypatch.setattr(RunReport, "write_json", failing)
+    report = do_run(job, cfg)
+    assert report.ok and delivered(job) == ["P2.JPG", "P4.JPG"]
+    warnings = read_report(job)["last_run"]["warnings"]
+    assert len(warnings) == 1
+    assert "checkpoint" in warnings[0] and str(error) in warnings[0]
 
 
 def test_dry_run_reports_without_writing(tmp_path: Path) -> None:

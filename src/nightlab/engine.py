@@ -253,7 +253,10 @@ class _Engine:
         """Write the report in the middle of a run, so that a hard stop (power loss, SIGKILL)
         does not lose why the photos linked into `_rejected/` were rejected."""
         self.sync_rejected(best_effort=True)
-        replace(self.report, interrupted=True).write_json(self.job.report_path)
+        try:
+            replace(self.report, interrupted=True).write_json(self.job.report_path)
+        except Exception as exc:  # it is only a safeguard: never let it stop the run
+            log.warning("could not write the report checkpoint: %s", exc)
 
     def _carried_over_rejected(self) -> dict[str, RejectedEntry]:
         """Fallback when the folders cannot be examined (interruption): the previous report's
