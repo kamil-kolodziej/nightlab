@@ -232,3 +232,11 @@ def test_a_record_without_a_run_start_is_dropped() -> None:
         "reasons": {},
     }
     assert clean_groups({"series:A1": record}) == ({}, 1)
+
+
+def test_a_rejected_member_judged_again_alone_leaves_the_old_group(tmp_path: Path) -> None:
+    job, _, cfg = make(tmp_path, ["A1.JPG", "A2.JPG", "A3.JPG"])
+    first = go(job, cfg)["groups"]["series:A1"]
+    (job.step_dir("cull") / "_rejected" / "A2.JPG").unlink()
+    second = go(job, cfg)["groups"]["series:A1"]
+    assert second == {**first, "members": ["A1", "A3"], "reasons": {"A3": "A3 is an alternative"}}

@@ -295,10 +295,24 @@ class RunReport:
         return True
 
     def merged_groups(self) -> dict[str, dict[str, Any]]:
-        """The groups of the previous report that this run did not judge again, and those it did."""
-        merged = {k: v for k, v in self.previous.get("groups", {}).items() if k not in self.groups}
+        """The groups of the previous report that this run did not judge again, and those it did.
+        A photo processed again in the step of a previous group leaves that group."""
+        merged = {
+            key: self._without_processed(record)
+            for key, record in self.previous.get("groups", {}).items()
+            if key not in self.groups
+        }
         merged.update(self.groups)
         return dict(sorted(merged.items()))
+
+    def _without_processed(self, record: dict[str, Any]) -> dict[str, Any]:
+        gone = {name for name in record["members"] if (name, record["step"]) in self.processed}
+        return {
+            **record,
+            "members": [name for name in record["members"] if name not in gone],
+            "kept": [name for name in record["kept"] if name not in gone],
+            "reasons": {n: r for n, r in record["reasons"].items() if n not in gone},
+        }
 
     def mark_processed(self, photo: str, step: str) -> None:
         """This run takes up `photo` in `step`: its data for that pair replaces the previous."""
