@@ -14,7 +14,7 @@ from nightlab.tools.vlm_base import VlmToolBase
 from nightlab.vlm.images import photo_preview
 
 PROMPT_NAME = "vlm_judge"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 DEFAULT_EYES_CONFIDENCE = 0.8
 
 SCHEMA: dict[str, Any] = {
@@ -28,10 +28,12 @@ SCHEMA: dict[str, Any] = {
                 "present": {"type": "boolean"},
                 "eyes_closed": {"type": "boolean"},
                 "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                "laughing": {"type": "boolean"},
             },
-            "required": ["present", "eyes_closed", "confidence"],
+            "required": ["present", "eyes_closed", "confidence", "laughing"],
             "additionalProperties": False,
         },
+        "people": {"type": "integer", "minimum": 0, "maximum": 100},
         "exposure_intent": {
             "type": "string",
             "enum": ["ok", "intentionally dark/bright", "underexposed", "overexposed"],
@@ -48,6 +50,7 @@ SCHEMA: dict[str, Any] = {
         "technical",
         "aesthetic",
         "main_face",
+        "people",
         "exposure_intent",
         "issues",
         "keep_recommendation",

@@ -20,7 +20,8 @@ def answer(**changes: Any) -> dict[str, Any]:
     value: dict[str, Any] = {
         "technical": 8,
         "aesthetic": 6,
-        "main_face": {"present": True, "eyes_closed": False, "confidence": 0.9},
+        "main_face": {"present": True, "eyes_closed": False, "confidence": 0.9, "laughing": False},
+        "people": 1,
         "exposure_intent": "ok",
         "issues": ["slightly soft"],
         "keep_recommendation": True,
@@ -30,8 +31,16 @@ def answer(**changes: Any) -> dict[str, Any]:
     return value
 
 
-def closed(confidence: float, present: bool = True) -> dict[str, Any]:
-    return answer(main_face={"present": present, "eyes_closed": True, "confidence": confidence})
+def closed(
+    confidence: float, present: bool = True, laughing: bool = False, people: int = 1
+) -> dict[str, Any]:
+    face = {
+        "present": present,
+        "eyes_closed": True,
+        "confidence": confidence,
+        "laughing": laughing,
+    }
+    return answer(main_face=face, people=people)
 
 
 def photo(tmp_path: Path, size: tuple[int, int] = (800, 600), name: str = "P1") -> JudgeInput:
@@ -74,6 +83,16 @@ def test_the_judge_asks_for_no_subject_and_writes_no_note(tmp_path: Path) -> Non
     assert "subject" not in schema["properties"] and "subject" not in schema["required"]
     assert "subject" not in ctx.applied["answer"]
     assert not [p for p in cache.iterdir() if p.name.startswith("notes-")]
+
+
+def test_the_model_is_asked_about_laughing_and_the_number_of_people(tmp_path: Path) -> None:
+    _, _, (transport, _) = judge(photo(tmp_path), [answer()])
+    schema = transport.payloads[0]["response_format"]["json_schema"]["schema"]
+    face = schema["properties"]["main_face"]
+    assert face["properties"]["laughing"] == {"type": "boolean"}
+    assert "laughing" in face["required"]
+    assert schema["properties"]["people"] == {"type": "integer", "minimum": 0, "maximum": 100}
+    assert "people" in schema["required"]
 
 
 def test_one_preview_image_within_the_configured_side_is_sent(tmp_path: Path) -> None:
