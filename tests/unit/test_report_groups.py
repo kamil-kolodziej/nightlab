@@ -287,3 +287,17 @@ def test_a_photo_passed_through_by_a_none_step_leaves_its_group(tmp_path: Path) 
     assert second["groups"]["series:A1"]["members"] == ["A1", "A3"]
     assert "A2" not in second["last_run"]["applied"]
     assert second["last_run"]["applied"]["A3"] == first["last_run"]["applied"]["A3"]
+
+
+def test_the_partial_report_of_an_interrupted_run_trims_the_group_too(tmp_path: Path) -> None:
+    job, _, cfg = make(tmp_path, ["A1.JPG", "A2.JPG", "A3.JPG"])
+    go(job, cfg)
+    (job.step_dir("cull") / "_rejected" / "A2.JPG").unlink()
+    interrupting = write_config(
+        tmp_path / "interrupting.toml", cull="prefix_groups", develop="interrupter"
+    )
+    with pytest.raises(KeyboardInterrupt):
+        go(job, interrupting)
+    data = json.loads(job.report_path.read_text())
+    assert data["last_run"]["interrupted"] is True
+    assert data["groups"]["series:A1"]["members"] == ["A1", "A3"]

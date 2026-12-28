@@ -52,7 +52,8 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
 - A run keeps the `hints`, `scores` and `applied` data of the previous `report.json` for every
   photo and step it does not process: a resume for one photo leaves the others' data alone.
   For each (photo, step) pair the run does process, the previous data of that pair is replaced
-  completely, also when the new run reports nothing. A photo that is no longer in the job (its
+  completely, also when the new run reports nothing. A `none` step processes the photos it
+  passes on; a manual gate does not. A photo that is no longer in the job (its
   intermediates removed by `clean`, or delivered) is not processed, so it keeps its last data.
   If the previous `report.json` cannot be read, the run goes on with a warning and that data
   is lost (rejected photos then get the reason `unknown (report lost)`); entries of it that
@@ -71,9 +72,12 @@ Details behind the [README](../README.md) sections on storage, rejection, clean 
   same key, the later one replaces the entry. The judges report `group_key`, `group_kind`,
   `members`, `kept` and `best` per photo in their details; under `applied` only `group_key`,
   `group_kind` and `best` are repeated, the lists are in `groups` alone. A run replaces the
-  entry of a group it judged again and keeps all others, also those whose photos are gone
-  (cleaned or delivered). An entry that does not fit is dropped with a warning, like the other
-  data of the previous report.
+  entry of a group it judged again (same key). A photo it processes again in the step of
+  another earlier entry leaves that entry: its name is removed from `members` and `kept`, and
+  its reason from `reasons`. An entry that loses its `best` this way, or is left with fewer
+  than two members, is dropped. Entries nothing is removed from are kept as they are, also
+  those whose photos are gone (cleaned or delivered). An entry that does not fit is dropped
+  with a warning, like the other data of the previous report.
 - Ctrl+C or SIGTERM stops cleanly (exit 130 / 143), removes temporary files and writes a
   partial `report.json` with `"interrupted": true` (the list of rejected photos is kept).
   Leftovers of killed runs are swept at the start of the next run.
