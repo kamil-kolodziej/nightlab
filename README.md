@@ -450,10 +450,14 @@ Tools are Python classes registered under the entry point group `nightlab.tools`
 ## Development
 
 ```bash
-uv run pytest                 # unit tests, no real photos needed
-uv run ruff check . && uv run ruff format --check . && uv run mypy src
+scripts/check.sh              # ruff check, ruff format, mypy, pytest (what CI runs)
+uv run pytest                 # unit tests only, no real photos needed
 NIGHTLAB_TEST_RAW_DIR=/path/to/raws uv run pytest tests/integration   # optional
 ```
+
+`scripts/check.sh` stops at the first failing check, exits with its status and ends with a
+`check: OK` or `check: FAILED` line. A pipe hides that status (`scripts/check.sh | tail` exits
+with `tail`'s), so use `set -o pipefail` or redirect the output to a file.
 
 CC0 sample RAW files for the integration test: <https://raw.pixls.us/>. Changes:
 [CHANGELOG.md](CHANGELOG.md).
