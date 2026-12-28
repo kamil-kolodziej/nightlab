@@ -212,6 +212,29 @@ def test_a_killed_run_keeps_the_rejection_reasons_and_the_earlier_data(tmp_path:
     assert [h for h in after["last_run"]["hints"] if h["photo"] == "P2"] == kept_hints
 
 
+def record_writes(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """The content of `report.json` after every write of it from now on."""
+    writes: list[dict[str, Any]] = []
+    write = RunReport.write_json
+
+    def recording(self: RunReport, path: Path) -> None:
+        write(self, path)
+        writes.append(json.loads(path.read_text()))
+
+    monkeypatch.setattr(RunReport, "write_json", recording)
+    return writes
+
+
+def test_a_checkpoint_is_marked_interrupted_and_the_finished_run_is_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, _, cfg = four(tmp_path, cull="reject_odd")
+    writes = record_writes(monkeypatch)
+    report = do_run(job, cfg)
+    assert [w["last_run"]["interrupted"] for w in writes] == [True, False]
+    assert report.interrupted is False
+
+
 def test_dry_run_reports_without_writing(tmp_path: Path) -> None:
     job, _, cfg = four(tmp_path, cull="reject_odd")
     do_run(job, cfg)

@@ -6,7 +6,7 @@ import shutil
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from nightlab import storage
@@ -253,7 +253,7 @@ class _Engine:
         """Write the report in the middle of a run, so that a hard stop (power loss, SIGKILL)
         does not lose why the photos linked into `_rejected/` were rejected."""
         self.sync_rejected(best_effort=True)
-        self.report.write_json(self.job.report_path)
+        replace(self.report, interrupted=True).write_json(self.job.report_path)
 
     def _carried_over_rejected(self) -> dict[str, RejectedEntry]:
         """Fallback when the folders cannot be examined (interruption): the previous report's
