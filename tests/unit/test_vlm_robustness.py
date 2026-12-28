@@ -337,6 +337,24 @@ def test_preexec_is_skipped_off_linux(monkeypatch: pytest.MonkeyPatch) -> None:
     assert server.pdeathsig_preexec() is None
 
 
+# ---------------------------------------------------------------- no usable GPU
+def test_a_server_without_a_usable_gpu_is_stopped_with_the_fixes(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_NO_GPU", "1")
+    instance = make_server(fake_server, tmp_path)
+    instance.start_timeout = 10
+    try:
+        with pytest.raises(VlmStartError, match="no usable GPU") as failure:
+            instance.start()
+    finally:
+        instance.stop()
+    message = str(failure.value)
+    assert "'render'" in message and "gpu_layers = 0" in message
+    assert str(tmp_path / "server.log") in message
+    assert_gone(*(int(x) for x in fake_server["pids"].read_text().split()))
+
+
 # ----------------------------------------------------------- stale server after SIGKILL
 def spawn_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Path]:
     install_llama_server(tmp_path, monkeypatch)

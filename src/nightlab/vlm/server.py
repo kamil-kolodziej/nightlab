@@ -41,6 +41,10 @@ LOG_TAIL = 600
 #: The server's log is trimmed to its last `LOG_KEEP` bytes when it grows beyond `LOG_MAX`.
 LOG_MAX = 4 * 1024 * 1024
 LOG_KEEP = 512 * 1024
+#: What llama.cpp's warning says when it cannot use a GPU; it comes before anything else, so
+#: only the first `LOG_HEAD` bytes of the log are read.
+NO_GPU_WARNING = b"--gpu-layers option will be ignored"
+LOG_HEAD = 64 * 1024
 
 
 class Transport(Protocol):
@@ -340,6 +344,15 @@ class LlamaServer:
                     f"{PROGRAM} exited with code {code} before it was ready: {self._log_tail()}"
                 )
             if transport.health() == 200:
+                if self._found_no_gpu():
+                    raise VlmStartError(
+                        f"{PROGRAM} found no usable GPU and would run on the CPU (about 20x "
+                        "slower): there is no GPU device, no permission to open it (add your "
+                        "user to the group 'render' or 'video' and log in again), or llama.cpp "
+                        "was built without GPU support (use a Vulkan or CUDA build). To run on "
+                        "the CPU on purpose, set [vlm] gpu_layers = 0. "
+                        f"Server log: {self.log_path}"
+                    )
                 self._verify_identity(transport)
                 return
             if time.monotonic() >= deadline:
@@ -348,6 +361,17 @@ class LlamaServer:
                     f"(last output: {self._log_tail()})"
                 )
             time.sleep(POLL_INTERVAL)
+
+    def _found_no_gpu(self) -> bool:
+        """Did this start's server warn that it cannot use a GPU? Read with `pread`: the
+        server shares the file offset of the log and writes at it."""
+        if self._log is None:
+            return False
+        try:
+            head = os.pread(self._log.fileno(), LOG_HEAD, 0)
+        except OSError:
+            return False
+        return NO_GPU_WARNING in head
 
     def _verify_identity(self, transport: HttpTransport) -> None:
         """The process is still ours and the server on the port runs the expected model (a

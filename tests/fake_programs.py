@@ -86,6 +86,8 @@ cat "$FAKE_JSON"
 #: arguments (one per line), $FAKE_PID_FILE its pid and the pid of a child process.
 #: $FAKE_MODE: ok, die (exits at once), hang (never healthy), slow (503 for two polls),
 #: $FAKE_ANSWER: the JSON text returned as the model's answer.
+#: $FAKE_NO_GPU: prints to stderr, before listening, what llama.cpp prints when it finds no
+#: usable GPU.
 LLAMA_SERVER = r"""#!__PYTHON__
 import json, os, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -103,6 +105,14 @@ else:
     child = subprocess.Popen(["sleep", "60"])
 with open(os.environ["FAKE_PID_FILE"], "w") as handle:
     handle.write(f"{os.getpid()} {child.pid}\n")
+if os.environ.get("FAKE_NO_GPU"):
+    option = "--gpu-layers"
+    sys.stderr.write(
+        f"warning: no usable GPU found, {option} option will be ignored\n"
+        "warning: one possible reason is that llama.cpp was compiled without GPU support\n"
+        "warning: consult docs/build.md for compilation instructions\n"
+    )
+    sys.stderr.flush()
 host = args[args.index("--host") + 1]
 port = int(args[args.index("--port") + 1])
 polls = {"n": 0}
