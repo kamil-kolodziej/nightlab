@@ -235,6 +235,22 @@ def test_a_checkpoint_is_marked_interrupted_and_the_finished_run_is_not(
     assert report.interrupted is False
 
 
+def test_one_checkpoint_for_each_judge_that_rejects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # reject_odd rejects P1 and P3, keep_first then rejects P4; score_spy rejects nothing
+    job, _, cfg = four(tmp_path, cull='["reject_odd", "keep_first"]', develop="score_spy")
+    writes = record_writes(monkeypatch)
+    do_run(job, cfg, dry_run=True)
+    assert writes == []
+    do_run(job, cfg)
+    assert [sorted(w["rejected"]) for w in writes] == [
+        ["P1", "P3"],
+        ["P1", "P3", "P4"],
+        ["P1", "P3", "P4"],  # the end of the run
+    ]
+
+
 def test_dry_run_reports_without_writing(tmp_path: Path) -> None:
     job, _, cfg = four(tmp_path, cull="reject_odd")
     do_run(job, cfg)

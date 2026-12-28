@@ -326,6 +326,7 @@ class BatchRunner:
                 )
         verdicts, failed = self._ask_judge(step, planned, accepted, stats)
         survivors = []
+        linked = len(self.report.new_rejections)
         for item in items:
             if item.stem in failed:
                 self._drop(item)
@@ -347,7 +348,8 @@ class BatchRunner:
                 self._drop(item)
             stats.rejected = (stats.rejected or 0) + 1
             self.rejected(step, item.stem)
-        self.checkpoint()
+        if len(self.report.new_rejections) > linked:
+            self.checkpoint()
         return survivors
 
     def _ask_judge(
