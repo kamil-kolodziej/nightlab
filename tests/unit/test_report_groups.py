@@ -240,3 +240,40 @@ def test_a_rejected_member_judged_again_alone_leaves_the_old_group(tmp_path: Pat
     (job.step_dir("cull") / "_rejected" / "A2.JPG").unlink()
     second = go(job, cfg)["groups"]["series:A1"]
     assert second == {**first, "members": ["A1", "A3"], "reasons": {"A3": "A3 is an alternative"}}
+
+
+def earlier_group(members: list[str], best: str) -> dict[str, Any]:
+    return {
+        "kind": "series",
+        "step": "cull",
+        "tool": "series",
+        "members": members,
+        "kept": [best],
+        "best": best,
+        "reasons": {m: f"series: alternative to {best}" for m in members if m != best},
+        "run_started": "2026-01-02T03:04:05+01:00",
+    }
+
+
+def test_a_group_whose_best_is_processed_again_is_dropped() -> None:
+    record = earlier_group(["A1", "A2", "A3"], "A2")
+    report = RunReport(previous={"groups": {"series:A1": record}})
+    report.mark_processed("A2", "cull")
+    assert "groups" not in report.to_dict()
+
+
+def test_a_group_left_with_fewer_than_two_members_is_dropped() -> None:
+    record = earlier_group(["A1", "A2"], "A1")
+    report = RunReport(previous={"groups": {"series:A1": record}})
+    report.mark_processed("A2", "cull")
+    assert "groups" not in report.to_dict()
+
+
+def test_a_group_nothing_was_removed_from_stays_as_it_is() -> None:
+    single = earlier_group(["A1"], "A1")  # not written by nightlab, but readable
+    other_step = earlier_group(["B1", "B2"], "B1")
+    previous = {"series:A1": single, "series:B1": other_step}
+    report = RunReport(previous={"groups": previous})
+    report.mark_processed("B2", "develop")
+    report.mark_processed("C1", "cull")
+    assert report.to_dict()["groups"] == previous

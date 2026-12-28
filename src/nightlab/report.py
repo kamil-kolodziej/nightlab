@@ -297,19 +297,25 @@ class RunReport:
     def merged_groups(self) -> dict[str, dict[str, Any]]:
         """The groups of the previous report that this run did not judge again, and those it did.
         A photo processed again in the step of a previous group leaves that group."""
-        merged = {
-            key: self._without_processed(record)
-            for key, record in self.previous.get("groups", {}).items()
-            if key not in self.groups
-        }
+        merged = {}
+        for key, record in self.previous.get("groups", {}).items():
+            if key not in self.groups and (left := self._without_processed(record)) is not None:
+                merged[key] = left
         merged.update(self.groups)
         return dict(sorted(merged.items()))
 
-    def _without_processed(self, record: dict[str, Any]) -> dict[str, Any]:
+    def _without_processed(self, record: dict[str, Any]) -> dict[str, Any] | None:
+        """`record` without the members processed again in its step. None if that removes its
+        `best` or leaves fewer than two members."""
         gone = {name for name in record["members"] if (name, record["step"]) in self.processed}
+        if not gone:
+            return record
+        members = [name for name in record["members"] if name not in gone]
+        if record["best"] in gone or len(members) < 2:
+            return None
         return {
             **record,
-            "members": [name for name in record["members"] if name not in gone],
+            "members": members,
             "kept": [name for name in record["kept"] if name not in gone],
             "reasons": {n: r for n, r in record["reasons"].items() if n not in gone},
         }
