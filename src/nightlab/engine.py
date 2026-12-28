@@ -607,6 +607,7 @@ class _Engine:
         if step == "deliver":
             return self._deliver(spec, stem, working)
         assert folder is not None
+        self.report.mark_processed(stem, step)
         symlink_to_real(working, folder / working.name)  # `none`
         return True
 

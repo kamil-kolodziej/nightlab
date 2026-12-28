@@ -531,3 +531,32 @@ def test_the_valid_data_next_to_malformed_data_is_kept(tmp_path: Path) -> None:
     assert last["applied"] == {"P3": {"develop": {"noted": {"a": 1}}}}
     assert last["scores"] == {"P1": {"c": 2.0}}
     assert last["hints"] == [{"photo": "P1", "step": "develop", "tool": "t", "text": "ok"}]
+
+
+def test_a_photo_passed_through_by_a_none_step_loses_the_data_of_that_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, _, cfg = four(tmp_path, cull="reject_odd", develop="noted")
+    noted_round(monkeypatch, 1)
+    do_run(job, cfg)
+    put_back(job, "P2")
+    do_run(job, write_config(tmp_path / "none.toml", cull="reject_odd", develop="none"))
+    last = read_report(job)["last_run"]
+    assert "P2" not in last["applied"]
+    assert [h["step"] for h in last["hints"] if h["photo"] == "P2"] == []
+    assert last["scores"]["P2"] == {"odd": 0.0}  # the cull step did not run again
+    assert last["applied"]["P4"] == {"develop": {"noted": {"round": 1}}}
+    assert last["scores"]["P4"] == {"odd": 0.0, "quality": 1.0}
+    assert [h["step"] for h in last["hints"] if h["photo"] == "P4"] == ["develop"]
+
+
+def test_a_dry_run_over_a_none_step_keeps_the_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, _, cfg = four(tmp_path, develop="noted")
+    noted_round(monkeypatch, 1)
+    do_run(job, cfg)
+    put_back(job, "P2")
+    before = job.report_path.read_bytes()
+    do_run(job, write_config(tmp_path / "none.toml", develop="none"), dry_run=True)
+    assert job.report_path.read_bytes() == before

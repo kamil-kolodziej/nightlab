@@ -277,3 +277,13 @@ def test_a_group_nothing_was_removed_from_stays_as_it_is() -> None:
     report.mark_processed("B2", "develop")
     report.mark_processed("C1", "cull")
     assert report.to_dict()["groups"] == previous
+
+
+def test_a_photo_passed_through_by_a_none_step_leaves_its_group(tmp_path: Path) -> None:
+    job, _, cfg = make(tmp_path, ["A1.JPG", "A2.JPG", "A3.JPG"])
+    first = go(job, cfg)
+    (job.step_dir("cull") / "_rejected" / "A2.JPG").unlink()
+    second = go(job, write_config(tmp_path / "none.toml", cull="none"))
+    assert second["groups"]["series:A1"]["members"] == ["A1", "A3"]
+    assert "A2" not in second["last_run"]["applied"]
+    assert second["last_run"]["applied"]["A3"] == first["last_run"]["applied"]["A3"]
