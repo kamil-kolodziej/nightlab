@@ -65,8 +65,9 @@ SCHEMA: dict[str, Any] = {
 class VlmJudge(VlmToolBase):
     """Scores `vlm_technical`, `vlm_aesthetic` and `vlm_eyes_closed` (0 to 1) for every photo.
 
-    By default it rejects only photos whose main face has closed eyes with high confidence;
-    rejecting by technical score is available but off.
+    By default it rejects only photos whose main face has closed eyes with high confidence,
+    unless that person is laughing or it is a group photo; rejecting by technical score is
+    available but off.
     """
 
     name = "vlm_judge"
@@ -114,23 +115,29 @@ class VlmJudge(VlmToolBase):
             "vlm_aesthetic": float(answer["aesthetic"]),
             "vlm_eyes_closed": eyes,
         }
-        reason = self._rejection(answer, eyes, ctx.options)
+        reason, hints = self._rejection(answer, eyes, ctx.options)
         ctx.add_applied({"answer": answer, "rejected": reason})
         if reason:
             return Verdict(keep=False, reason=reason, scores=scores)
-        return Verdict(keep=True, scores=scores)
+        return Verdict(keep=True, scores=scores, hints=hints)
 
     @staticmethod
-    def _rejection(answer: dict[str, Any], eyes: float, options: dict[str, Any]) -> str | None:
-        """The reason to reject the photo (prefixed `vlm:`), or None."""
+    def _rejection(
+        answer: dict[str, Any], eyes: float, options: dict[str, Any]
+    ) -> tuple[str | None, list[str]]:
+        """The reason to reject the photo (prefixed `vlm:`) or None, and the hints of a kept one."""
         why = str(answer["reason"]).strip()
         suffix = f" - {why}" if why else ""
         threshold = float(options.get("eyes_confidence", DEFAULT_EYES_CONFIDENCE))
-        closed = options.get("reject_eyes", True) and eyes and eyes >= threshold
-        excused = answer["main_face"]["laughing"] or answer["people"] >= GROUP_PEOPLE
-        if closed and not excused:
-            return f"vlm: eyes closed (confidence {eyes:.2f}){suffix}"
+        hints: list[str] = []
+        if options.get("reject_eyes", True) and eyes and eyes >= threshold:
+            if answer["main_face"]["laughing"]:
+                hints.append("closed eyes kept: the person is laughing")
+            elif answer["people"] >= GROUP_PEOPLE:
+                hints.append(f"closed eyes kept: group photo ({answer['people']} people)")
+            else:
+                return f"vlm: eyes closed (confidence {eyes:.2f}){suffix}", []
         below = int(options.get("reject_technical_below", 0))
         if below and int(answer["technical"]) < below:
-            return f"vlm: technical quality {answer['technical']}/10{suffix}"
-        return None
+            return f"vlm: technical quality {answer['technical']}/10{suffix}", []
+        return None, hints

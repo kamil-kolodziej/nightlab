@@ -194,6 +194,20 @@ def test_excused_closed_eyes_do_not_skip_the_technical_check(
     assert ctx.applied["rejected"] == verdict.reason
 
 
+@pytest.mark.parametrize(
+    "excuse, hint",
+    [
+        ({"laughing": True}, "closed eyes kept: the person is laughing"),
+        ({"people": 3}, "closed eyes kept: group photo (3 people)"),
+    ],
+)
+def test_a_photo_kept_despite_closed_eyes_gets_a_hint(
+    tmp_path: Path, excuse: dict[str, Any], hint: str
+) -> None:
+    verdict, _, _ = judge(photo(tmp_path), [closed(0.9, **excuse)])
+    assert verdict.keep and verdict.hints == (hint,)
+
+
 def test_keep_recommendation_alone_never_rejects(tmp_path: Path) -> None:
     assert judge(photo(tmp_path), [answer(keep_recommendation=False)])[0].keep
 
