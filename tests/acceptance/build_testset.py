@@ -24,6 +24,7 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import cv2
 import numpy as np
@@ -40,10 +41,10 @@ USER_AGENT = "nightlab-testset-builder/1.0 (downloads openly licensed test photo
 #: Ids, file names and stage names: single path parts that are not hidden.
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 MAX_SIZE = 200_000_000  # bytes of one download
-PAUSE = 5  # seconds between two downloads
-RETRIES = 5  # of one download, when the server is busy
-MIN_WAIT = 30
-MAX_WAIT = 120  # seconds of `Retry-After` that are honoured
+PAUSE = 20  # seconds between two downloads
+MIN_WAIT = 30  # seconds before a busy server is asked again, at least
+MAX_WAIT = 900  # seconds; a server that asks for more is left alone
+MAX_REFUSALS = 3  # of one file in a row; then the host is left alone
 #: Operations of derived photos and the values each one takes.
 OPS: dict[str, tuple[str, ...]] = {
     "ev": ("ev",),
@@ -183,29 +184,36 @@ def spec_of(entry: Entry) -> models.ModelSpec:
     )
 
 
-def retry_wait(retry_after: str | None, retry: int) -> int:
-    """Seconds to wait before the given retry (1, 2, ...)."""
+def retry_wait(retry_after: str | None, refusals: int) -> int:
+    """Seconds to wait after the given refusal (1, 2, ...), as long as the server asks."""
     value = (retry_after or "").strip()
     if value.isascii() and value.isdigit():
-        return min(MAX_WAIT, max(MIN_WAIT, int(value)))
-    return MIN_WAIT * retry
+        return max(MIN_WAIT, int(value))
+    return MIN_WAIT * refusals
 
 
 def download(
     spec: models.ModelSpec, dest: Path, fetch: models.Fetch, sleep: Callable[[float], None]
-) -> None:
-    """One file with nightlab's model downloader, retried while the server is busy."""
+) -> bool:
+    """One file with nightlab's model downloader, asked again while the server is busy.
+
+    False: the server is too busy and its host should get no more requests in this run.
+    """
     deadline = models.download_deadline(spec.size)
-    retry = 0
+    refusals = 0
     while True:
         try:
             models._download(spec, dest, fetch, models.DEFAULT_TIMEOUT, deadline)
-            return
+            return True
         except urllib.error.HTTPError as exc:
-            if exc.code not in (429, 503) or retry == RETRIES:
+            if exc.code not in (429, 503):
                 raise
-            retry += 1
-            sleep(retry_wait(exc.headers.get("Retry-After"), retry))
+            refusals += 1
+            wait = retry_wait(exc.headers.get("Retry-After"), refusals)
+            if refusals == MAX_REFUSALS or wait > MAX_WAIT:
+                return False
+            print(f"server busy, waiting {wait} s", flush=True)
+            sleep(wait)
 
 
 def download_all(
@@ -213,6 +221,7 @@ def download_all(
 ) -> dict[str, str]:
     """Download the missing sources one at a time; returns why each failed id failed."""
     failed: dict[str, str] = {}
+    busy: set[str] = set()  # hosts that get no more requests
     requested = False
     for entry in photos:
         if "url" not in entry:
@@ -220,14 +229,19 @@ def download_all(
         spec, dest = spec_of(entry), sources / entry["file"]
         if dest.is_file() and models.file_sha256(dest) == spec.sha256:
             continue
-        if requested:
-            sleep(PAUSE)
-        requested = True
-        print(f"download {entry['id']}: {spec.url}", flush=True)
-        try:
-            download(spec, dest, fetch, sleep)
-        except (models.ModelError, OSError, ValueError, http.client.HTTPException) as exc:
-            failed[entry["id"]] = str(exc)
+        host = urlsplit(spec.url).hostname or ""
+        if host not in busy:
+            if requested:
+                sleep(PAUSE)
+            requested = True
+            print(f"download {entry['id']}: {spec.url}", flush=True)
+            try:
+                if not download(spec, dest, fetch, sleep):
+                    busy.add(host)
+            except (models.ModelError, OSError, ValueError, http.client.HTTPException) as exc:
+                failed[entry["id"]] = str(exc)
+        if host in busy:
+            failed[entry["id"]] = f"{host} is busy, run again later"
     return failed
 
 

@@ -67,10 +67,16 @@ def jpeg(seed: int = 0, exif: Image.Exif | None = None, size: tuple[int, int] = 
     return out.getvalue()
 
 
-def downloaded(server: Server, pid: str, data: bytes | None = None, **extra: Any) -> dict[str, Any]:
+def downloaded(
+    server: Server,
+    pid: str,
+    data: bytes | None = None,
+    host: str = "photos.example.org",
+    **extra: Any,
+) -> dict[str, Any]:
     """A manifest entry of a photo that the server serves."""
     data = jpeg(len(server.files)) if data is None else data
-    url = f"https://photos.example.org/{pid}.jpg"
+    url = f"https://{host}/{pid}.jpg"
     server.files[url] = data
     entry = {
         "id": pid,
@@ -322,7 +328,7 @@ def test_pauses_between_downloads(tmp_path: Path, server: Server) -> None:
     assert build(tmp_path, server, *photos) == 0
 
     first, second, third = (photo["url"] for photo in photos)
-    assert server.log == [first, 5, second, 5, third]
+    assert server.log == [first, 20, second, 20, third]
 
 
 def test_downloads_only_what_is_missing_or_wrong(
@@ -344,13 +350,19 @@ def test_downloads_only_what_is_missing_or_wrong(
         (429, "45", 45),
         (503, "45", 45),
         (429, "0", 30),
-        (429, "3600", 120),
+        (429, "600", 600),
+        (429, "900", 900),
         (429, None, 30),
         (429, "Mon, 28 Dec 2026 10:00:00 GMT", 30),
     ],
 )
 def test_waits_and_retries_when_the_server_is_busy(
-    tmp_path: Path, server: Server, code: int, retry_after: str | None, waited: int
+    tmp_path: Path,
+    server: Server,
+    code: int,
+    retry_after: str | None,
+    waited: int,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     photo = downloaded(server, "a-01")
     server.errors[photo["url"]] = [busy(photo["url"], code, retry_after)]
@@ -358,17 +370,60 @@ def test_waits_and_retries_when_the_server_is_busy(
     assert build(tmp_path, server, photo) == 0
 
     assert server.log == [photo["url"], waited, photo["url"]]
+    assert f"server busy, waiting {waited} s" in capsys.readouterr().out
 
 
-def test_gives_up_after_five_retries(tmp_path: Path, root: Path, server: Server) -> None:
-    photo = downloaded(server, "a-01")
-    server.errors[photo["url"]] = [busy(photo["url"]) for _ in range(6)]
+def test_counts_the_refusals_of_each_file_on_its_own(tmp_path: Path, server: Server) -> None:
+    photos = [downloaded(server, f"a-0{n}") for n in (1, 2)]
+    first, second = (photo["url"] for photo in photos)
+    for url in (first, second):
+        server.errors[url] = [busy(url), busy(url, 503)]
 
-    assert build(tmp_path, server, photo) == 1
+    assert build(tmp_path, server, *photos) == 0
 
-    assert server.sleeps == [30, 60, 90, 120, 150]
-    assert len(server.requests) == 6
-    assert not (root / "input" / "a-01.jpg").exists()
+    assert server.log == [first, 30, first, 60, first, 20, second, 30, second, 60, second]
+
+
+def test_a_third_refusal_ends_the_downloads_from_that_host(
+    tmp_path: Path, root: Path, server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    refused = downloaded(server, "a-01")
+    server.errors[refused["url"]] = [busy(refused["url"]) for _ in range(3)]
+    same_host = downloaded(server, "a-02")
+    other_host = downloaded(server, "b-01", host="other.example.org")
+    entries = [refused, same_host, other_host, derived("d-02", "a-02", [])]
+
+    assert build(tmp_path, server, *entries) == 1
+
+    url = refused["url"]
+    assert server.log == [url, 30, url, 60, url, 20, other_host["url"]]
+    assert [p.name for p in (root / "input").iterdir()] == ["b-01.jpg"]
+    reason = "photos.example.org is busy, run again later"
+    assert capsys.readouterr().err.splitlines() == [
+        f"left out a-01: {reason}",
+        f"left out a-02: {reason}",
+        "left out d-02: its source a-02 was not downloaded",
+    ]
+
+
+def test_a_long_retry_after_ends_the_downloads_but_present_sources_are_used(
+    tmp_path: Path, root: Path, server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    present = downloaded(server, "a-02")
+    assert build(tmp_path, server, present) == 0
+    server.log.clear()
+    refused = downloaded(server, "a-01")
+    server.errors[refused["url"]] = [busy(refused["url"], retry_after="901")]
+    missing = downloaded(server, "a-03")
+
+    assert build(tmp_path, server, refused, present, missing) == 1
+
+    assert server.log == [refused["url"]]
+    assert [p.name for p in (root / "input").iterdir()] == ["a-02.jpg"]
+    err = capsys.readouterr().err
+    assert "left out a-01: photos.example.org is busy" in err
+    assert "left out a-03: photos.example.org is busy" in err
+    assert "a-02" not in err
 
 
 def picture(pixels: np.ndarray, orientation: int | None = None) -> bytes:
