@@ -5,6 +5,7 @@
 downloads the photos into `ROOT/sources/`, puts them into `ROOT/input/`, links them into
 `ROOT/sets/<stage>/` and copies the manifest, so that `NIGHTLAB_TESTSET=ROOT` works with the
 harness. The fields of a manifest entry are described at the top of `testset-manifest.toml`.
+Run one builder per set at a time: it clears the unfinished downloads it finds.
 """
 
 import argparse
