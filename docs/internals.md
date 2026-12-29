@@ -188,7 +188,11 @@ manifest. `tests/acceptance/pipeline-light.toml` is a CPU-only config for a full
 (needs `uv sync --extra ai`).
 
 Set `NIGHTLAB_TESTSET` to `ROOT`, or to any folder with `input/` (all photos, flat) and
-`testset-manifest.toml`; the test is skipped otherwise. Every `[[photo]]` entry has an `id` (the file name stem) and may add
+`testset-manifest.toml`; the test is skipped otherwise. Developing `raw-16` of
+the shipped set (61 MP) takes more than 4 GB of memory; with less, leave it out:
+`--deselect 'tests/acceptance/test_acceptance.py::test_level[raw-16]'`.
+
+Every `[[photo]]` entry has an `id` (the file name stem) and may add
 `keep` (bool; `false` means a judge must reject it), `reject_tool` (with `keep = false`: the judge
 that must reject it, such as `blur`, `exposure`, `eyes` or `duplicates`), `level_deg` (the
 rotation `level` should apply, counter-clockwise positive, `0` = leave alone) with `level_tol`

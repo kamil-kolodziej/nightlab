@@ -1,0 +1,1397 @@
+# The acceptance test set: openly licensed photos, a few per pipeline stage, plus files derived from
+# them where the open sources have no good example (series, duplicates, tilted horizon, extreme
+# exposure). The photos are not in the repository; `build_testset.py` downloads and derives them:
+#
+#   uv run python -m tests.acceptance.build_testset /path/to/set
+#
+# Fields the builder reads:
+#   id, file        name of the photo; the stem of `file` is the id
+#   url, sha256, size, page, license, license_url, author, title    a download and its attribution
+#   from, ops       a derived photo: the source id and the operations applied in order
+#   time            capture time written into the photo (otherwise a derived photo has none)
+#   stages          `sets/<stage>/` folders with the photo; `input = false`: only a source
+# Fields the acceptance test checks (keep, reject_tool, level_deg, known_issue, ...): `harness.py`.
+# `expect` says in words what a correct run does, for a person looking at the result.
+
+[[photo]]
+id = "raw-01"
+file = "raw-01.ARW"
+url = "https://raw.pixls.us/getfile.php/7826/nice/Sony%20-%20ILCE-6400A%20-%2014bit%20(3:2).ARW"
+page = "https://raw.pixls.us/"
+sha256 = "a8a45e9b6c437eba6724fcda24c3efd084c05389711b955d84b2af67635e241b"
+size = 25287424
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Sony ILCE-6400A"
+stages = ["develop.basic", "orientation", "local.vlm_local"]
+purpose = "Sony A6400 + E PZ 16-50 mm OSS II, ISO 100, street with an old van; portrait frame stored as landscape + Orientation tag"
+expect = "kept; output upright (portrait); lens correction uses the 16-50 II profile; sky with clouds not posterized"
+keep = true
+
+[[photo]]
+id = "raw-02"
+file = "raw-02.ARW"
+url = "https://raw.pixls.us/getfile.php/979/nice/Sony%20-%20ILCE-6300%20-%2014bit%2014bit%20compressed%20(3:2).ARW"
+page = "https://raw.pixls.us/"
+sha256 = "d96dc154ed8811d52548dab52d32f9e25a654b574ce702325fae47c86e2a624a"
+size = 25296896
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Sony ILCE-6300"
+stages = ["develop.basic"]
+purpose = "Sony a6300 + Sigma 30 mm f/1.4 DC DN, ISO 100, rooftops with solar panels"
+expect = "kept; lens correction finds the Sigma 30 profile (vignetting 0.5)"
+keep = true
+
+[[photo]]
+id = "raw-03"
+file = "raw-03.ARW"
+url = "https://raw.pixls.us/getfile.php/3151/nice/Sony%20-%20ILCE-6400%20-%2014bit%2014bit%20compressed%20(3:2).ARW"
+page = "https://raw.pixls.us/"
+sha256 = "339e7d83e030b31509ff201d4130a9bcede9945a12b07ec6a48a8b02cd499802"
+size = 25094912
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Sony ILCE-6400"
+stages = ["develop.basic", "crop.level", "local.vlm_local"]
+purpose = "Sony A6400 + 18-135 mm, ISO 160, sea with two ships and a horizon line, cloudy sky"
+expect = "kept; level: rotation at most ~1 deg (horizon close to level); sky region darkened gently"
+keep = true
+level_deg = 0
+level_tol = 1.0
+
+[[photo]]
+id = "raw-04"
+file = "raw-04.ARW"
+url = "https://raw.pixls.us/getfile.php/7895/nice/Sony%20-%20ILCE-6400A%20-%2014bit%20(3:2).ARW"
+page = "https://raw.pixls.us/"
+sha256 = "0bd1d7f0e5666d1d0a72830e03f95fe173fd7b4c854b30f5e79585c9d86a6107"
+size = 25430784
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Sony ILCE-6400A"
+stages = ["develop.basic", "develop.vlm_edit"]
+purpose = "Sony A6400 + Sigma 18-50 mm f/2.8, ISO 100, green hillside and hazy distance: the 'flat landscape' case"
+expect = "kept; vlm_edit adds contrast/clarity moderately (within max_other), no oversaturated greens"
+keep = true
+
+[[photo]]
+id = "raw-05"
+file = "raw-05.ARW"
+url = "https://raw.pixls.us/getfile.php/3837/nice/Sony%20-%20ILCE-6100%20-%2014bit%2014bit%20compressed%20(3:2).ARW"
+page = "https://raw.pixls.us/"
+sha256 = "0205f5086cc20a0e4aaf0f5468da26bdf0adba5c0b3a63d2c1930777d90b85fd"
+size = 25033472
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Sony ILCE-6100"
+stages = ["develop.basic", "local.vlm_local"]
+purpose = "Sony a6100 + E PZ 16-50 mm at 16 mm (wide end: distortion, vignetting), ISO 100, large blue sky over fields"
+expect = "kept; distortion corrected; SAM sky mask covers most of the sky (not 0 %); no banding in the sky"
+keep = true
+
+[[photo]]
+id = "raw-06"
+file = "raw-06.ARW"
+url = "https://raw.pixls.us/getfile.php/6874/nice/Sony%20-%20ILME-FX3%20-%2014bit%20(3:2).ARW"
+page = "https://raw.pixls.us/"
+sha256 = "394ceb1a356be8b17f18dc013bfd22895ba6ec7195f578b9be1c2fd0d5ea4773"
+size = 14589952
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Sony ILME-FX3"
+stages = ["develop.basic", "cull.blur"]
+purpose = "Sony FX3, ISO 20000, dim cluttered interior, shallow focus: extreme noise for the AI raw denoise"
+expect = "AI raw denoise (okeinla) runs within memory/time and removes most noise without a plastic look; blur may reject it (soft focus) - note which"
+
+[[photo]]
+id = "raw-07"
+file = "raw-07.ARW"
+url = "https://raw.pixls.us/getfile.php/4050/nice/Sony%20-%20DSC-RX1R%20-%2014bit%2014bit%20compressed%20(3:2).ARW"
+page = "https://raw.pixls.us/"
+sha256 = "1778498069d68feec90d824bfacbe7bc1cc69f1e74d1b187b96c40b22457e95f"
+size = 24879872
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Sony DSC-RX1R"
+stages = ["develop.basic", "cull.exposure"]
+purpose = "Sony RX1R, ISO 6400, dark close-up of worn metal and red paint"
+expect = "kept (dark but not a failure); denoise keeps the texture"
+keep = true
+
+[[photo]]
+id = "raw-08"
+file = "raw-08.CR2"
+url = "https://raw.pixls.us/getfile.php/2062/nice/Canon%20-%20EOS%20Kiss%20X9%20-%20RAW%20(3:2).CR2"
+page = "https://raw.pixls.us/"
+sha256 = "f50cea4641c97c1154a214a686226ba900002f00f4f844af858ef80b9ec8dea6"
+size = 38437278
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Canon EOS Kiss X9"
+stages = ["develop.basic", "develop.vlm_edit"]
+purpose = "Canon Kiss X9 (APS-C), ISO 6400, kitchen table with cake: mixed indoor light"
+expect = "kept; noise reduced; white balance moves at most max_temperature/max_tint"
+keep = true
+
+[[photo]]
+id = "raw-09"
+file = "raw-09.CR2"
+url = "https://raw.pixls.us/getfile.php/1332/nice/Canon%20-%20EOS%2077D%20-%20RAW%20(3:2).CR2"
+page = "https://raw.pixls.us/"
+sha256 = "811df582d97918987312fa0fceae3ad19a20532a64ebda9782764ac7e629c265"
+size = 36249925
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Canon EOS 77D"
+stages = ["develop.basic"]
+purpose = "Canon 77D (APS-C), ISO 3200, flower pot and figurine by a window"
+expect = "kept; denoise at mid ISO, fine flower detail survives"
+keep = true
+
+[[photo]]
+id = "raw-10"
+file = "raw-10.NEF"
+url = "https://raw.pixls.us/getfile.php/5812/nice/Nikon%20-%20Z%2030%20-%2012bit%2012bit%20compressed%20(Lossless)%20(3:2).NEF"
+page = "https://raw.pixls.us/"
+sha256 = "75249c11a3a845367c7a322a1c4e7076f33c785ec2518fc6594c34c185b41161"
+size = 19789738
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Nikon Z 30"
+stages = ["develop.basic", "cull.exposure"]
+purpose = "Nikon Z 30 + DX 16-50 mm kit, ISO 1800, toy on a dark background (low-key)"
+expect = "kept; dark background stays dark (no lifted grey blacks)"
+keep = true
+known_issue = 3
+
+[[photo]]
+id = "family-01"
+file = "family-01.jpg"
+title = "Time together on the couch (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/5/55/Time_together_on_the_couch_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Time_together_on_the_couch_(Unsplash).jpg"
+sha256 = "41fe862aab1c1bac100117df0a82c1d406cabce6c09dd5144128903f1a2951be"
+size = 22827880
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Alexander Dummer 4dgraphic"
+stages = ["cull.vlm_judge", "develop.vlm_edit", "local.vlm_local", "skin_guard"]
+purpose = "mother with a toddler and a baby on a couch, indoor daylight"
+expect = "kept; faces natural (no orange skin); vlm_local may lift the faces a little"
+keep = true
+
+[[photo]]
+id = "family-02"
+file = "family-02.jpg"
+title = "Tanaphong Toochinda 2017 (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/1/17/Tanaphong_Toochinda_2017_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Tanaphong_Toochinda_2017_(Unsplash).jpg"
+sha256 = "97b01f033345b708ea85a9c6a3da9fe83604b6998ee7f7830640851695d24b0e"
+size = 6298299
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Tanaphong Toochinda daen_2chinda"
+stages = ["develop.vlm_edit", "local.vlm_local"]
+purpose = "baby in a high chair against a bright window (backlight)"
+expect = "kept; shadows on the baby lifted, window not blown further"
+keep = true
+
+[[photo]]
+id = "family-03"
+file = "family-03.jpg"
+title = "Priscilla Du Preez 2017-04-05 (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/d/db/Priscilla_Du_Preez_2017-04-05_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Priscilla_Du_Preez_2017-04-05_(Unsplash).jpg"
+sha256 = "06278225e198403c557595de9ca713096affbf777524680be5e502e0ee2e7e05"
+size = 12874426
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Priscilla Du Preez artographybyp"
+stages = ["cull.eyes", "cull.vlm_judge"]
+purpose = "toddler walking, held by the hands; adult faces cut off"
+expect = "kept; toddler's eyes open, cropped adult faces do not trigger eyes rejection"
+keep = true
+
+[[photo]]
+id = "family-04"
+file = "family-04.jpg"
+title = "Child about to jump rope (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/8/82/Child_about_to_jump_rope_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Child_about_to_jump_rope_(Unsplash).jpg"
+sha256 = "0c270e9a455e3f75ee1c4ebe1ba7acb76b8e11f705417a99ff832698ba3db4f8"
+size = 8908037
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Caleb Woods caleb_woods"
+stages = ["cull.blur", "develop.vlm_edit"]
+purpose = "girl dancing in a living room against a window, some motion"
+expect = "kept (motion acceptable at strictness low); interior brightened moderately"
+keep = true
+
+[[photo]]
+id = "family-05"
+file = "family-05.jpg"
+title = "Happy Birthday! (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/5/54/Happy_Birthday%21_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Happy_Birthday!_(Unsplash).jpg"
+sha256 = "0ccb8472ed1895203aa92e184e068d4e243eb4f9ace308ae2c13b461f4ea8bf3"
+size = 3224100
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Sergei Solovev snight"
+stages = ["develop.vlm_edit", "skin_guard", "cull.exposure"]
+purpose = "birthday cake with candles in the dark, girl in profile"
+expect = "kept; candle warmth stays (white balance limited by max_temperature), skin not orange"
+keep = true
+
+[[photo]]
+id = "family-06"
+file = "family-06.jpg"
+title = "Boy and Banjo (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/6/64/Boy_and_Banjo_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Boy_and_Banjo_(Unsplash).jpg"
+sha256 = "7c7ea72c4bc1395c1b91b945cd6751f9215e2bbf7e7002e6a1c132f8b427aaa9"
+size = 9090682
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Priscilla Du Preez artographybyp"
+stages = ["cull.exposure", "develop.vlm_edit"]
+purpose = "man with a banjo in a dark barn, warm side light (low-key, intentional)"
+expect = "kept; not brightened into flat grey"
+keep = true
+
+[[photo]]
+id = "family-07"
+file = "family-07.jpg"
+title = "Woman among couch cushions (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/3/31/Woman_among_couch_cushions_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Woman_among_couch_cushions_(Unsplash).jpg"
+sha256 = "aadc9c0bd3f9f179c0c7ee49a023efa32a69ec1de25a2d52d6f0ee7dc199b03e"
+size = 2956413
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Zachary Nelson zacharytnelson"
+stages = ["cull.exposure", "develop.vlm_edit"]
+purpose = "woman among couch cushions in a dark room (low-key)"
+expect = "kept; brightened at most ~1 EV (max_exposure)"
+keep = true
+
+[[photo]]
+id = "skin-01"
+file = "skin-01.jpg"
+title = "Child with thumbs in her mouth (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/0/07/Child_with_thumbs_in_her_mouth_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Child_with_thumbs_in_her_mouth_(Unsplash).jpg"
+sha256 = "42a4965d93f1432e72ee8de7f598c8f84785415351a3cad0f7b218651e484836"
+size = 4211048
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Les Anderson lesanderson"
+stages = ["skin_guard", "local.vlm_local"]
+purpose = "close-up of a child with dark skin, soft background"
+expect = "kept; dark skin not turned grey/ashy or orange; calibration point for skin thresholds"
+keep = true
+
+[[photo]]
+id = "skin-02"
+file = "skin-02.jpg"
+title = "Happy Child (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/d/d1/Happy_Child_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Happy_Child_(Unsplash).jpg"
+sha256 = "3ee2c752430b7acfa0615de047bd72ead4da4a6ab2b25c7e969607947cbc7961"
+size = 8091850
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Annie Spratt anniespratt"
+stages = ["skin_guard", "cull.eyes"]
+purpose = "child with dark skin laughing, eyes narrowed by the smile"
+expect = "kept: a laughing squint is not 'eyes closed'; calibration point for skin thresholds"
+keep = true
+
+[[photo]]
+id = "skin-03"
+file = "skin-03.jpg"
+title = "Girl in red dress (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/9/9a/Girl_in_red_dress_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Girl_in_red_dress_(Unsplash).jpg"
+sha256 = "54ceccaa73174051071b3571e8d9da7c4046f7f4b6b0c7f499e2f5e3923cd352"
+size = 11660192
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Mi PHAM phammi"
+stages = ["skin_guard", "develop.vlm_edit"]
+purpose = "girl in a red dress, warm golden backlight"
+expect = "kept; already warm light: no further warming, skin within the guard"
+keep = true
+
+[[photo]]
+id = "skin-04"
+file = "skin-04.jpg"
+title = "Little boy blue (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/7/7c/Little_boy_blue_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Little_boy_blue_(Unsplash).jpg"
+sha256 = "d35a6fd5cd08608abceef92e0118e1f46a0ea51c0cce725856f0eb14994de7b6"
+size = 4066613
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Séan Gorman oakandwillow"
+stages = ["skin_guard", "cull.eyes", "cull.blur"]
+purpose = "boy with light skin, side light, dark background; eyes open (control)"
+expect = "kept (the sharp original of blur-04)"
+keep = true
+
+[[photo]]
+id = "skin-05"
+file = "skin-05.jpg"
+title = "Monochrome boy in straw hat (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/f/f8/Monochrome_boy_in_straw_hat_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Monochrome_boy_in_straw_hat_(Unsplash).jpg"
+sha256 = "f297965626c80a0d06e25ab8e389526845caba9a6ef1ffa79b3c8e278ffca294"
+size = 4163103
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Nick Karvounis nickkarvounis"
+stages = ["skin_guard", "develop.vlm_edit"]
+purpose = "black-and-white portrait of a boy in a straw hat"
+expect = "kept; stays neutral black-and-white (no colour cast added); skin guard does not misfire"
+keep = true
+
+[[photo]]
+id = "skin-06"
+file = "skin-06.jpg"
+title = "Boy with guinea pig (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/c/ce/Boy_with_guinea_pig_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Boy_with_guinea_pig_(Unsplash).jpg"
+sha256 = "6a37395ac4d1b3bb4e35007f23f447c63ac87e91510574ca6fac0c3aa3178071"
+size = 6262994
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Dawn dawnhylon"
+stages = ["cull.duplicates", "skin_guard"]
+purpose = "boy with a guinea pig outdoors (original of dup-01)"
+expect = "kept (higher resolution than dup-01)"
+keep = true
+
+[[photo]]
+id = "eyes-01"
+file = "eyes-01.jpg"
+title = "Boy under a leaf blanket (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/e/ec/Boy_under_a_leaf_blanket_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Boy_under_a_leaf_blanket_(Unsplash).jpg"
+sha256 = "765058cae7c614c28604a0549b6423aec7e9792e70567a4579c8e47577e6cfee"
+size = 1356897
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Annie Spratt anniespratt"
+stages = ["cull.eyes", "cull.vlm_judge"]
+purpose = "boy lying in autumn leaves with both eyes closed (posed)"
+expect = "rejected by eyes or vlm_judge (both eyes closed); reversible"
+keep = false
+reject_tool = "vlm_judge"
+
+[[photo]]
+id = "eyes-02"
+file = "eyes-02.jpg"
+title = "007 Tourist woman in Norway enjoying late evening sun onboard ferry crossing Bindalsfjorden, Nordland, Norway.jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/3/3a/007_Tourist_woman_in_Norway_enjoying_late_evening_sun_onboard_ferry_crossing_Bindalsfjorden%2C_Nordland%2C_Norway.jpg"
+page = "https://commons.wikimedia.org/wiki/File:007_Tourist_woman_in_Norway_enjoying_late_evening_sun_onboard_ferry_crossing_Bindalsfjorden,_Nordland,_Norway.jpg"
+sha256 = "097dbdb2681c617f1fce6150e5eaea16d870080a12eff79b17fdb63158f78cee"
+size = 6208422
+license = "CC BY 3.0"
+license_url = "https://creativecommons.org/licenses/by/3.0"
+author = "Marek Ślusarczyk (Tupungato) Photo portfolio"
+stages = ["cull.eyes", "cull.vlm_judge", "local.vlm_local"]
+purpose = "woman with closed eyes enjoying evening sun on a ferry, fjord and sky behind"
+expect = "rejected by eyes or vlm_judge (both eyes closed); reversible"
+keep = false
+reject_tool = "vlm_judge"
+
+[[photo]]
+id = "eyes-03"
+file = "eyes-03.jpg"
+title = "Closed eye smile in field (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/7/7e/Closed_eye_smile_in_field_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Closed_eye_smile_in_field_(Unsplash).jpg"
+sha256 = "7aee31db07d13f9db570a8aa6c9e7b7db16492d894ff683d0e694e41befa5795"
+size = 11771243
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Priscilla Du Preez artographybyp"
+stages = ["cull.eyes", "cull.vlm_judge"]
+purpose = "woman laughing in a field, eyes closed by laughter"
+expect = "kept: laughing closed eyes are OK"
+keep = true
+
+[[photo]]
+id = "blur-01"
+file = "blur-01.jpg"
+title = "Ethan Cull 2017 (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/1/14/Ethan_Cull_2017_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Ethan_Cull_2017_(Unsplash).jpg"
+sha256 = "f6158c54bd8e8d8e5954acde1b6661bb2f2c5eacd0bbd0772a39acc7307a939e"
+size = 13345816
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Ethan Cull natruls"
+stages = ["cull.blur"]
+purpose = "whole frame out of focus (branches, nothing sharp)"
+expect = "rejected by blur"
+keep = false
+reject_tool = "blur"
+known_issue = 3
+
+[[photo]]
+id = "blur-02"
+file = "blur-02.jpg"
+title = "A Pause in New York (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/f/f5/A_Pause_in_New_York_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:A_Pause_in_New_York_(Unsplash).jpg"
+sha256 = "d2ebf02f0651e7e8cd28a5390fdac7ce8de3fdd5d05f836192e1cb0c3ecf0f4c"
+size = 3785532
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Alasdair Elmes alelmes"
+stages = ["cull.blur"]
+purpose = "street in New York with motion blur of passers-by and traffic"
+expect = "kept (intentional motion, sharp background)"
+keep = true
+
+[[photo]]
+id = "blur-03"
+file = "blur-03.jpg"
+title = "Mikael Kristenson 2017 (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/a/a1/Mikael_Kristenson_2017_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Mikael_Kristenson_2017_(Unsplash).jpg"
+sha256 = "23fa95244b95a6ecee8d3e47e33100b1723797f658053bd58cac925ed858091e"
+size = 12678352
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Mikael Kristenson mikael_k"
+stages = ["cull.blur"]
+purpose = "light bulb with strong bokeh (intentional shallow focus)"
+expect = "kept (sharp subject)"
+keep = true
+known_issue = 3
+
+[[photo]]
+id = "expo-01"
+file = "expo-01.jpg"
+title = "Girl with white Christmas lights (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/a/a2/Girl_with_white_Christmas_lights_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Girl_with_white_Christmas_lights_(Unsplash).jpg"
+sha256 = "786dcc0d253590293b95aaea3c533d2cf7391eba9c653e2c8bdeec8fea24a543"
+size = 2198268
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Tommy Tong tommyung"
+stages = ["cull.exposure", "develop.vlm_edit"]
+purpose = "girl with fairy lights at night, very dark (low-key, intentional)"
+expect = "kept; at most a moderate lift"
+keep = true
+
+[[photo]]
+id = "expo-02"
+file = "expo-02.jpg"
+title = "Turquoise mountains (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/7/73/Turquoise_mountains_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Turquoise_mountains_(Unsplash).jpg"
+sha256 = "a3c5cea1a1e35c189af4edbd9c50f86333fa30e40476c426da359bd19315ffe6"
+size = 10668297
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Colton Brown intrepid"
+stages = ["cull.exposure"]
+purpose = "bright high-key scene (pale sky, mountains)"
+expect = "kept (bright on purpose, not a failure)"
+keep = true
+
+[[photo]]
+id = "land-01"
+file = "land-01.jpg"
+title = "Summer haze over a mountain valley (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/8/88/Summer_haze_over_a_mountain_valley_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Summer_haze_over_a_mountain_valley_(Unsplash).jpg"
+sha256 = "7bf8ccd774947a880021f8f705054c48ec56d67bb86d184a4d84b0b74f81e13d"
+size = 4757301
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Rosan Harmens rooszan"
+stages = ["develop.vlm_edit", "local.clahe"]
+purpose = "summer haze over a mountain valley (portrait frame)"
+expect = "kept; more depth from contrast, haze not removed completely"
+keep = true
+
+[[photo]]
+id = "land-02"
+file = "land-02.jpg"
+title = "Serene green mountains (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/1/12/Serene_green_mountains_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Serene_green_mountains_(Unsplash).jpg"
+sha256 = "02d8bf8117d198a12798cee0bec81186e89c791bf891649117b8e6578a725018"
+size = 9437739
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Ales Krivec aleskrivec"
+stages = ["local.vlm_local", "crop.level"]
+purpose = "green mountain slopes with clouds; diagonal ridges, no horizon line"
+expect = "kept; level does not rotate (no reliable horizon)"
+keep = true
+level_deg = 0
+
+[[photo]]
+id = "land-03"
+file = "land-03.jpg"
+title = "Green valley in the white mountains (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/a/a6/Green_valley_in_the_white_mountains_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Green_valley_in_the_white_mountains_(Unsplash).jpg"
+sha256 = "692e69ba7d621e42870f36b09bc54a0c0399c120d2dd0a0c091f8d021800ec04"
+size = 4438248
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Scott Webb scottwebb"
+stages = ["local.vlm_local"]
+purpose = "green valley, snowy mountains, blue sky with clouds"
+expect = "kept; SAM sky mask covers the sky (coverage > 0 %)"
+keep = true
+
+[[photo]]
+id = "land-04"
+file = "land-04.jpg"
+title = "Dolomite Mountains, Italy (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/0/05/Dolomite_Mountains%2C_Italy_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Dolomite_Mountains,_Italy_(Unsplash).jpg"
+sha256 = "a94083501fa5c54d8f7be2e274f7c098fe75d5a79677fd789bd5e209a80cbb9e"
+size = 7746791
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Nicole Harrington nicolegeri"
+stages = ["local.vlm_local", "develop.vlm_edit"]
+purpose = "woman seen from behind in front of the Dolomites, overcast sky"
+expect = "kept; person and sky handled as separate regions"
+keep = true
+
+[[photo]]
+id = "land-05"
+file = "land-05.jpg"
+title = "Hazy mountaintops at dusk (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/0/0c/Hazy_mountaintops_at_dusk_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Hazy_mountaintops_at_dusk_(Unsplash).jpg"
+sha256 = "7e47c497dcd2c064662638344a4a888cf3c299c935f3f2977830d940185243d6"
+size = 4440172
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Fré Sonneveld fresonneveld"
+stages = ["develop.vlm_edit"]
+purpose = "hazy mountain tops at dusk (haze is the mood)"
+expect = "kept; haze kept, no heavy dehaze"
+keep = true
+known_issue = 3
+
+[[photo]]
+id = "level-01"
+file = "level-01.jpg"
+title = "Child on the beach (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/1/18/Child_on_the_beach_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Child_on_the_beach_(Unsplash).jpg"
+sha256 = "d2da8f70f7733af70eb3eabdc441c4461780f12db13959bb09d480b9b96f54b8"
+size = 3174137
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Danielle MacInnes dsmacinnes"
+stages = ["crop.level"]
+purpose = "child on a beach, level sea horizon (control)"
+expect = "kept; no rotation (or below 0.5 deg)"
+keep = true
+level_deg = 0
+
+[[photo]]
+id = "series-04"
+file = "series-04.jpg"
+title = "Kid sitting on picnic table (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/9/91/Kid_sitting_on_picnic_table_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Kid_sitting_on_picnic_table_(Unsplash).jpg"
+sha256 = "d29ce802e07e3f4b72a9f5b8857eba5b2826094d71654a3ec00293addf8d46d1"
+size = 4768120
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Ezra Jeffrey emcomeau"
+stages = ["cull.vlm_series"]
+purpose = "kid sitting on a picnic table: a different scene 2 s after series-03"
+expect = "kept: a different scene inside the time window is not part of the moment"
+keep = true
+time = "2026:12:06 10:00:03.00"
+
+[[photo]]
+id = "level-02-src"
+input = false
+file = "level-02-src.jpg"
+title = "Child entering the ocean (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/3/31/Child_entering_the_ocean_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Child_entering_the_ocean_(Unsplash).jpg"
+sha256 = "0905029255077a3817784e45e2e997d3535667c4e5af28bccfc23f5a8ed18ffe"
+size = 6191043
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Viktor Jakovlev apviktor"
+stages = []
+purpose = "source of level-02 (not in input/)"
+expect = ""
+
+[[photo]]
+id = "series-src"
+input = false
+file = "series-src.jpg"
+title = "Chiang Mai, Pa Daet, Thailand (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/0/02/Chiang_Mai%2C_Pa_Daet%2C_Thailand_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Chiang_Mai,_Pa_Daet,_Thailand_(Unsplash).jpg"
+sha256 = "3e5c213544d21ff85b75c2e05e8e1504c5fd93fc02cde0a68a3b4e8030aa22ab"
+size = 2028584
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Abigail Keenan akeenster"
+stages = []
+purpose = "source of series-01..03 (not in input/)"
+expect = ""
+
+[[photo]]
+id = "blur-04"
+from = "skin-04"
+file = "blur-04.jpg"
+ops = [{ op = "gauss", sigma = 8.0 }]
+stages = ["cull.blur"]
+purpose = "skin-04 with strong Gaussian defocus (face blurred too)"
+expect = "rejected by blur (use_faces: no sharp face); skin-04 kept"
+keep = false
+reject_tool = "blur"
+
+[[photo]]
+id = "blur-05"
+from = "land-02"
+file = "blur-05.jpg"
+ops = [{ op = "motion", length = 41, angle = 15.0 }]
+stages = ["cull.blur"]
+purpose = "land-02 with camera-shake motion blur"
+expect = "rejected by blur; land-02 kept"
+keep = false
+reject_tool = "blur"
+known_issue = 3
+
+[[photo]]
+id = "expo-03"
+from = "family-01"
+file = "expo-03.jpg"
+ops = [{ op = "ev", ev = -5.0 }]
+stages = ["cull.exposure"]
+purpose = "family-01 underexposed by 5 EV (a clear failure; -3.5 EV is as dark as the low-key skin-04)"
+expect = "rejected by exposure (or by duplicates against family-01); family-01 kept"
+keep = false
+reject_tool = "blur"
+
+[[photo]]
+id = "expo-04"
+from = "family-03"
+file = "expo-04.jpg"
+ops = [{ op = "ev", ev = 2.5 }]
+stages = ["cull.exposure"]
+purpose = "family-03 overexposed by 2.5 EV (large clipped areas)"
+expect = "rejected by exposure (or by duplicates against family-03); family-03 kept"
+keep = false
+reject_tool = "exposure"
+
+[[photo]]
+id = "dup-01"
+from = "skin-06"
+file = "dup-01.jpg"
+ops = [{ op = "crop", box = [0.01, 0.01, 0.99, 0.99] }, { op = "resize", scale = 0.75 }, { op = "jpeg_quality", quality = 80 }]
+stages = ["cull.duplicates"]
+purpose = "skin-06 slightly cropped, 75 % size, JPEG quality 80"
+expect = "rejected by duplicates; skin-06 kept"
+keep = false
+reject_tool = "duplicates"
+
+[[photo]]
+id = "level-02"
+from = "level-02-src"
+file = "level-02.jpg"
+ops = [{ op = "rotate", deg = 3.0 }]
+stages = ["crop.level"]
+purpose = "child entering the ocean, rotated 3 deg counter-clockwise and cropped to the inner rectangle"
+expect = "kept; level rotates back by about 3 deg clockwise"
+keep = true
+level_deg = -3
+known_issue = 1
+
+[[photo]]
+id = "series-01"
+from = "series-src"
+file = "series-01.jpg"
+ops = [{ op = "crop", box = [0.02, 0.03, 0.94, 0.97] }]
+time = "2026:12:06 10:00:00.10"
+stages = ["cull.vlm_series", "cull.duplicates"]
+purpose = "frame 1 of a simulated burst: kids playing with water, sharp"
+expect = "kept as the best frame of the moment"
+keep = true
+
+[[photo]]
+id = "series-02"
+from = "series-src"
+file = "series-02.jpg"
+ops = [{ op = "crop", box = [0.04, 0.02, 0.96, 0.96] }, { op = "motion", length = 25, angle = 0.0 }]
+time = "2026:12:06 10:00:00.50"
+stages = ["cull.vlm_series", "cull.duplicates"]
+purpose = "frame 2: framing shifted, motion blur"
+expect = "rejected as a weaker frame of the moment (series), or as a duplicate"
+keep = false
+
+[[photo]]
+id = "series-03"
+from = "series-src"
+file = "series-03.jpg"
+ops = [{ op = "crop", box = [0.06, 0.04, 0.98, 0.98] }, { op = "gauss", sigma = 2.5 }, { op = "ev", ev = -0.7 }]
+time = "2026:12:06 10:00:01.00"
+stages = ["cull.vlm_series", "cull.duplicates"]
+purpose = "frame 3: framing shifted, soft focus, 0.7 EV darker"
+expect = "rejected as a weaker frame of the moment (series), or as a duplicate"
+keep = false
+reject_tool = "vlm_series"
+
+[[photo]]
+id = "raw-11"
+file = "raw-11.ARW"
+url = "https://raw.pixls.us/getfile.php/3406/nice/Sony%20-%20ILCE-6400%20-%2012bit%2012bit%20compressed%20(3:2).ARW"
+page = "https://raw.pixls.us/"
+sha256 = "8a37c80fc47c6026efa2e55279220e79460e2f470b1aa48b440f8f2d47873aa6"
+size = 24763136
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Sony ILCE-6400"
+stages = ["cull.blur", "develop.basic", "local.vlm_local"]
+purpose = "Sony A6400 + E PZ 18-105 mm F4 G OSS at 105 mm f/4, ISO 250: sharp stone frog in the foreground, strongly blurred garden behind (shallow depth of field)"
+expect = "kept; blur judge sees the sharp subject (not rejected for the soft background); develop.basic does not sharpen the bokeh into noise"
+keep = true
+known_issue = 3
+
+[[photo]]
+id = "raw-12"
+file = "raw-12.ARW"
+url = "https://raw.pixls.us/getfile.php/5145/nice/Sony%20-%20ILCE-6001%20-%2012bit%2012bit%20compressed%20(3:2).ARW"
+page = "https://raw.pixls.us/"
+sha256 = "65b2efeb296de498db87e4b8cc4ce7e686e5b9a7ff384394753d8408675897de"
+size = 24969216
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Sony ILCE-6001"
+stages = ["develop.basic", "cull.blur", "local.vlm_local"]
+purpose = "Sony a6001 + E PZ 16-50 mm F3.5-5.6 OSS (version I, same lens profile family as version II) at 31 mm f/5.6, ISO 100: globe among garden leaves, shallow depth of field"
+expect = "kept; lens correction finds the 16-50 profile (or reports the missing lensfun entry); sharp globe, soft leaves are not 'blur'"
+keep = true
+
+[[photo]]
+id = "raw-13"
+file = "raw-13.ARW"
+url = "https://raw.pixls.us/getfile.php/4855/nice/Sony%20-%20ZV-E10%20-%2014bit%2014bit%20compressed%20(3:2).ARW"
+page = "https://raw.pixls.us/"
+sha256 = "a8633fae9749ca8d2cf2212bda4c352553c24e7140660c1cd324b982e57ab42e"
+size = 24886016
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Sony ZV-E10"
+stages = ["develop.basic", "local.vlm_local", "cull.exposure"]
+purpose = "Sony ZV-E10 (same 24 MP APS-C sensor as the A6400) + E PZ 16-50 mm OSS at 29 mm f/4.5, ISO 400: indoor still life (cactus toy, white cap) in front of a bright window and white wall"
+expect = "kept; no 'sky' region proposed indoors, window not clipped further, white cap keeps detail (high-key interior)"
+keep = true
+
+[[photo]]
+id = "raw-14"
+file = "raw-14.NEF"
+url = "https://raw.pixls.us/getfile.php/2260/nice/Nikon%20-%20D5600%20-%2014bit%2014bit%20compressed%20(Lossy%20(type%202))%20(3:2).NEF"
+page = "https://raw.pixls.us/"
+sha256 = "4d9b49e6eb8a9e055b10be67f580a9c42538132e3a6e808d2fd08826c644827e"
+size = 34579243
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Nikon D5600"
+stages = ["develop.basic", "cull.exposure"]
+purpose = "Nikon D5600, ISO 12800, 29 mm f/2.8, 1/100 s: night street seen from a balcony through tree leaves, lit road and bus (high-ISO night RAW)"
+expect = "kept (dark on purpose); AI raw denoise runs within memory/time, shadows are cleaned without a plastic look, detail recovery is even across dark and bright parts"
+keep = true
+
+[[photo]]
+id = "raw-15"
+file = "raw-15.NEF"
+url = "https://raw.pixls.us/getfile.php/888/nice/Nikon%20-%20D610%20-%2012bit%2012bit%20compressed%20(Lossless)%20(3:2).NEF"
+page = "https://raw.pixls.us/"
+sha256 = "11f0a71bb4141a8ed44c7e1c64f9a12571f5f67a11571f2bde8516aa95a7bea3"
+size = 23637906
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Nikon D610"
+stages = ["develop.basic", "develop.vlm_edit", "local.vlm_local", "cull.exposure"]
+purpose = "Nikon D610 (full frame), ISO 400, 24 mm f/2.8, 1/60 s, on-camera flash fired: indoor Christmas tree in a conservatory, dusk window behind (indoor flash + mixed light + window in frame)"
+expect = "kept; flash look not 'corrected' into a cold cast, no 'sky' mask on the window, tree lights stay warm"
+keep = true
+
+[[photo]]
+id = "raw-16"
+file = "raw-16.ARW"
+url = "https://raw.pixls.us/getfile.php/3480/nice/Sony%20-%20ILCE-7RM4%20-%2014bit%2014bit%20compressed%20(3:2).ARW"
+page = "https://raw.pixls.us/"
+sha256 = "e6dafe42643f69ab9d1fd00414b7a1f5104df354bb589201600ac934b29b5e4a"
+size = 61983744
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+author = "raw.pixls.us contributor"
+camera = "Sony ILCE-7RM4"
+stages = ["develop.basic", "crop.level", "local.vlm_local"]
+purpose = "Sony A7R IV, 61 MP (9504x6336), FE 24-70 mm F4 at 25 mm f/4, ISO 50, 1/5 s: dusk valley with soft pale sky and a hazy mountain horizon; the very-large-RAW case (about 62 MB)"
+expect = "kept; develops within memory and time at 61 MP, no tile seams; level does not rotate by more than ~0.5 deg; sky mask covers the dusk sky, no banding in the gradient"
+keep = true
+level_deg = 0
+
+[[photo]]
+id = "highkey-01"
+file = "highkey-01.jpg"
+title = "Hooded woman in snow (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/1/1e/Hooded_woman_in_snow_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Hooded_woman_in_snow_(Unsplash).jpg"
+sha256 = "9b9ec393418501882811904f468d12b11b345bf357ca98cc09debc8080d1c047"
+size = 10117776
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Pete Bellis petebellis"
+stages = ["develop.basic", "develop.vlm_edit", "cull.exposure", "skin_guard"]
+purpose = "young woman in a hooded cream coat, face and red lips clearly visible, snow filling the whole background (high-key)"
+expect = "kept; face exposed like a face in a neutral scene (mean face luminance not far below mid-tone), snow background not clipped; vlm_edit adds no negative exposure on the bright preview; skin not yellow"
+keep = true
+
+[[photo]]
+id = "highkey-02"
+file = "highkey-02.jpg"
+title = "Olsztyn, Poland (Unsplash 8a95EVm0ovQ).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/d/d3/Olsztyn%2C_Poland_%28Unsplash_8a95EVm0ovQ%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Olsztyn,_Poland_(Unsplash_8a95EVm0ovQ).jpg"
+sha256 = "a29942819b5b4812523c1604a9eec0d333a5c55f67b4a733ebd5eb5665caa6ae"
+size = 9942523
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "freestocks.org freestocks"
+stages = ["develop.basic", "develop.vlm_edit", "cull.exposure", "skin_guard"]
+purpose = "young woman in a black beanie and scarf looking aside, white snowy wall/ground behind her, overcast light (high-key)"
+expect = "kept; face not underexposed by whole-frame metering, white background keeps detail; skin within the guard, no yellow drift"
+keep = true
+
+[[photo]]
+id = "highkey-03"
+file = "highkey-03.jpg"
+title = "Woman praying during winter (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/2/21/Woman_praying_during_winter_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Woman_praying_during_winter_(Unsplash).jpg"
+sha256 = "dc04757c903f739c07cb77842a8a4e05b734ceff59525740faeafe2d47698e5f"
+size = 6166948
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Ben White benwhitephotography"
+stages = ["develop.basic", "develop.vlm_edit", "cull.exposure", "local.vlm_local"]
+purpose = "woman in profile with hands to her face, sunlit snow field and bright winter sky behind (high-key backlight)"
+expect = "kept; face lifted back to a normal exposure, sky and snow not clipped further; vlm_local may brighten the face a little"
+known_issue = 15
+keep = true
+
+[[photo]]
+id = "highkey-04"
+file = "highkey-04.jpg"
+title = "Man and woman laugh in snow (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/9/91/Man_and_woman_laugh_in_snow_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Man_and_woman_laugh_in_snow_(Unsplash).jpg"
+sha256 = "992d743f438f107ecb7b4b07e79c356128bde254f3be507249aad0b4209dcbe5"
+size = 12107271
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Inna Lesyk innalesyk"
+stages = ["develop.basic", "cull.exposure", "cull.eyes", "cull.vlm_judge", "skin_guard"]
+purpose = "couple laughing among snow-covered branches, one face partly covered by mittens (high-key + laughter)"
+expect = "kept (bright on purpose; laughter with narrowed or closed eyes is not a reject); faces not too dark, snow keeps texture"
+keep = true
+
+[[photo]]
+id = "bigfile-01"
+file = "bigfile-01.jpg"
+title = "Little Red Riding Hood (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/4/4e/Little_Red_Riding_Hood_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Little_Red_Riding_Hood_(Unsplash).jpg"
+sha256 = "ad918ac7494bb51339064c99671e0749953ff43ba234090770ab0e3f0305838f"
+size = 32391002
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Hernan Sanchez stillsbyhernan"
+stages = ["develop.basic", "orientation"]
+purpose = "tiny figure in a red dress in a snowy pine forest, 11223x7423 px (about 83 MP, 32 MB JPEG): the very-large-file case; also bright snow scene"
+expect = "kept; processed without running out of memory or time, output keeps full resolution (or the configured limit), no tile seams, snow not posterized"
+keep = true
+
+[[photo]]
+id = "warm-01"
+file = "warm-01.jpg"
+title = "Red shirt woman in a cafe (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/8/83/Red_shirt_woman_in_a_cafe_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Red_shirt_woman_in_a_cafe_(Unsplash).jpg"
+sha256 = "dde36b0be0986757c718a8590925381d67910c6555323a80f9b5481640d79713"
+size = 12612275
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Alexander Solodukhin solodfoto"
+stages = ["skin_guard", "develop.vlm_edit", "local.vlm_local", "cull.vlm_judge"]
+purpose = "woman in a red top at a cafe window, warm tungsten room light mixed with daylight from the window (mixed light, portrait frame)"
+expect = "kept; skin stays natural under the mixed light: no further yellow/orange shift (hue of the face not more yellow than the original), window not blown further"
+keep = true
+
+[[photo]]
+id = "warm-02"
+file = "warm-02.jpg"
+title = "Woman in empty restaurant (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/a/ac/Woman_in_empty_restaurant_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Woman_in_empty_restaurant_(Unsplash).jpg"
+sha256 = "b852fd482eb585414b82e1b10dcde077c49b30415357dcc974f61f8789bf5e80"
+size = 989693
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Frank Marino frank_marino87"
+stages = ["skin_guard", "develop.vlm_edit", "cull.exposure"]
+purpose = "woman sitting alone in a dim restaurant, strongly warm tungsten light (yellow drift)"
+expect = "kept; warm light mood stays (white balance limited by max_temperature), skin hue not pushed towards yellow or orange, no green tint added to cool it down"
+keep = true
+
+[[photo]]
+id = "warm-03"
+file = "warm-03.jpg"
+title = "Anna Vander Stel 2016 (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/6/6f/Anna_Vander_Stel_2016_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Anna_Vander_Stel_2016_(Unsplash).jpg"
+sha256 = "dd048075e1467c8c8ec6eca50c5ede20ac348ad6b364f915d85d8487e3555db8"
+size = 1566202
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Anna Vander Stel ann_van_"
+stages = ["skin_guard", "develop.vlm_edit", "cull.exposure", "cull.eyes"]
+purpose = "man in a striped T-shirt holding a cake with lit candles in the dark; face is cut off by the frame, skin lit only by candle flames (warm, low-key)"
+expect = "kept; candle warmth stays, not neutralised into grey or turned yellow-green; cull.eyes must not fail on a frame without a face"
+keep = true
+
+[[photo]]
+id = "skin-07"
+file = "skin-07.jpg"
+title = "Face portrait (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/0/04/Face_portrait_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Face_portrait_(Unsplash).jpg"
+sha256 = "7356daa8fd4ad53b946ce0036f06b014431dc89b7ae29ecd8ef18fc54edce6b5"
+size = 9023019
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "William Stitt willpower"
+stages = ["skin_guard", "develop.vlm_edit", "local.vlm_local", "cull.eyes"]
+purpose = "tight close-up of a man with dark skin, neutral soft daylight, shallow depth of field (neutral reference)"
+expect = "kept; dark skin not turned grey/ashy, orange or yellow; calibration point for skin hue and chroma"
+keep = true
+
+[[photo]]
+id = "skin-08"
+file = "skin-08.jpg"
+title = "Portrait of a man (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/9/91/Portrait_of_a_man_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Portrait_of_a_man_(Unsplash).jpg"
+sha256 = "f8554f1b886a222bd582661cc52c8c1c74c12154abf297025f833a77797e6a50"
+size = 3207848
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "William Stitt willpower"
+stages = ["skin_guard", "develop.vlm_edit", "local.vlm_local"]
+purpose = "close-up of a young man with dark skin, outdoor light, strongly desaturated cool grade in the original (skin looks grey: the opposite case to yellow drift)"
+expect = "kept; skin guard must not warm the face towards yellow/orange to compensate; any correction stays within max_temperature/max_tint"
+keep = true
+
+[[photo]]
+id = "skin-09"
+file = "skin-09.jpg"
+title = "Man in denim jacket posing (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/5/5c/Man_in_denim_jacket_posing_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Man_in_denim_jacket_posing_(Unsplash).jpg"
+sha256 = "8d1d777dc2bd5bdb49f87ba062e0151f9148678ab383f27a90550786230133b8"
+size = 909993
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Brooke Cagle brookecagle"
+stages = ["skin_guard", "develop.vlm_edit"]
+purpose = "man with light skin in a denim jacket on a beach, flat overcast daylight (neutral light, light skin tone)"
+expect = "kept; skin neutral-natural: hue stays in the original range, no yellow tint from the cool overcast correction"
+keep = true
+
+[[photo]]
+id = "skin-10"
+file = "skin-10.jpg"
+title = "Always smile (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/5/5e/Always_smile_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Always_smile_(Unsplash).jpg"
+sha256 = "aac6db0da44388c539d914c04562ebcfc08f859e289fbe7ba5d381f93096c50c"
+size = 419434
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "michael m_minimal"
+stages = ["skin_guard", "develop.vlm_edit", "cull.eyes"]
+purpose = "smiling man with light skin against a yellow-green studio background (the background invites a yellow shift of the whole frame)"
+expect = "kept; face stays a natural skin colour (not jaundiced) although the surround is yellow-green; eyes open, not rejected"
+keep = true
+
+[[photo]]
+id = "window-01"
+file = "window-01.jpg"
+title = "Living room (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/e/ea/Living_room_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Living_room_(Unsplash).jpg"
+sha256 = "98e196f52a67abb96e04c6a33694d1710ea885797e01ae2d52b7bba9f747893b"
+size = 2147730
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Jarosław Ceborski jarson"
+stages = ["local.vlm_local", "develop.vlm_edit", "cull.exposure"]
+purpose = "bright living room with large windows, blue sofa and TV, no people ('sky' mask placed indoors)"
+expect = "kept; vlm_local does not propose or apply a 'sky' region inside the room (sky coverage 0 % or only the window pane), window not washed out with colour patches"
+keep = true
+
+[[photo]]
+id = "window-02"
+file = "window-02.jpg"
+title = "Hotel bedroom windows (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/2/28/Hotel_bedroom_windows_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Hotel_bedroom_windows_(Unsplash).jpg"
+sha256 = "42213b291e85d4e1a45a9ecfe3bd6f53ec2afc3981b50a7bd5444ee7678e56bb"
+size = 9276630
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Markus Spiske markusspiske"
+stages = ["local.vlm_local", "develop.vlm_edit", "cull.exposure"]
+purpose = "hotel bedroom with a large bright window and curtains, strong purple/warm interior colour"
+expect = "kept; no 'sky' mask in an interior, window highlights not clipped further, wall colour not neutralised into grey"
+keep = true
+
+[[photo]]
+id = "window-03"
+file = "window-03.jpg"
+title = "Reading at a cafe (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/1/1d/Reading_at_a_cafe_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Reading_at_a_cafe_(Unsplash).jpg"
+sha256 = "128570a0d8d9877eb283c04d32099e0795f7ec60f6865c2fd3e03b1c3f6c5b7d"
+size = 1941635
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Drew Coffman drewcoffman"
+stages = ["local.vlm_local", "develop.vlm_edit", "cull.exposure"]
+purpose = "dark cafe interior with a bright window wall behind a seated person (contre-jour, silhouette, indoor sky)"
+expect = "kept (dark on purpose); no 'sky' correction on the window wall, the person is not lifted into a flat grey"
+keep = true
+
+[[photo]]
+id = "horizon-01"
+file = "horizon-01.jpg"
+title = "Hazy Ocean Waters (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/a/ab/Hazy_Ocean_Waters_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Hazy_Ocean_Waters_(Unsplash).jpg"
+sha256 = "55b7346b2a725d5cc7d43ae30b30e1eac3671e87b7817a1b315b0efa153b87f5"
+size = 5133688
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Artur Pokusin arturpokusin"
+stages = ["crop.level", "develop.vlm_edit", "local.vlm_local"]
+purpose = "sea fading into a white haze, no visible horizon line at all (soft/absent horizon)"
+expect = "kept; level does not rotate (no reliable horizon), haze not removed completely"
+keep = true
+level_deg = 0
+
+[[photo]]
+id = "horizon-02"
+file = "horizon-02.jpg"
+title = "Avşa Adası horizon (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/9/93/Av%C5%9Fa_Adas%C4%B1_horizon_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Avşa_Adası_horizon_(Unsplash).jpg"
+sha256 = "c9ae4e7687606b0f835dee532c799a25f6ac9f99696783f141c0e7641089b8dc"
+size = 10341094
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Shoot N' Design shootndesign"
+stages = ["crop.level", "local.vlm_local"]
+purpose = "calm sea and pale gradient sky, perfectly level but low-contrast horizon (Canny finds no line at default thresholds)"
+expect = "kept; level detects the horizon (confidence above the threshold) and rotates by at most ~0.5 deg; sky mask covers the sky"
+keep = true
+level_deg = 0
+
+[[photo]]
+id = "horizon-03"
+file = "horizon-03.jpg"
+title = "Sailing towards the horizon (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/f/f7/Sailing_towards_the_horizon_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Sailing_towards_the_horizon_(Unsplash).jpg"
+sha256 = "418680da699f6e802c18326920a96556a4cd970d76705531ef43778dc998f12a"
+size = 6366966
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Johan Rydberg jrydberg"
+stages = ["crop.level", "local.vlm_local"]
+purpose = "very soft horizon between pale water and blue-grey sky, one small boat"
+expect = "kept; level detects the soft horizon or leaves the photo alone; no rotation larger than ~0.5 deg"
+keep = true
+level_deg = 0
+
+[[photo]]
+id = "horizon-04"
+file = "horizon-04.jpg"
+title = "Water-level shot looking at the horizon on land (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/0/0c/Water-level_shot_looking_at_the_horizon_on_land_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Water-level_shot_looking_at_the_horizon_on_land_(Unsplash).jpg"
+sha256 = "e71c106c4099730600f8c018f7cca6fdaecd021e21bf963f4bd0a9eb96e15202"
+size = 3478990
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Giuseppe Famiani gieffe22"
+stages = ["crop.level", "local.vlm_local", "develop.vlm_edit"]
+purpose = "dusk sea seen at water level: dark water, orange glow on a soft grey-blue horizon (dusk horizon)"
+expect = "kept; level detects the horizon or leaves the photo alone (no rotation above ~0.5 deg); dusk colours not neutralised, sky not over-darkened"
+keep = true
+level_deg = 0
+
+[[photo]]
+id = "soft-01"
+file = "soft-01.jpg"
+title = "Foggy Country Road (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/6/6b/Foggy_Country_Road_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Foggy_Country_Road_(Unsplash).jpg"
+sha256 = "8f3ac78a2186383059add86c31dd9a46b724c103ec81bb998be56569d16a313a"
+size = 2324199
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Sylwia Pietruszka pietruszka"
+stages = ["cull.blur", "cull.exposure", "develop.vlm_edit"]
+purpose = "road and a clump of trees vanishing in thick fog, low contrast everywhere (intentional softness)"
+expect = "kept; blur judge recognises fog as a mood, not defocus; vlm_edit does not dehaze it away"
+keep = true
+
+[[photo]]
+id = "soft-02"
+file = "soft-02.jpg"
+title = "Foggy Pier (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/9/9d/Foggy_Pier_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Foggy_Pier_(Unsplash).jpg"
+sha256 = "dbcb8f792a95458b3957c5145ab63c2bff219d611257310203f7b794c80f774c"
+size = 9444976
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Camille Kimberly cam_bam"
+stages = ["cull.blur", "cull.exposure", "develop.vlm_edit"]
+purpose = "pier with steel supports disappearing into fog, smooth grey sky and water (minimal subject)"
+expect = "kept; smooth surfaces and fog are not rejected as blur; mood stays grey and soft"
+keep = true
+
+[[photo]]
+id = "soft-03"
+file = "soft-03.jpg"
+title = "Foggy Farm Fields (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/d/db/Foggy_Farm_Fields_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Foggy_Farm_Fields_(Unsplash).jpg"
+sha256 = "6831cc4f60f11191601c5ee6849780785b7e44e98f47bfed0e635b1025fa8a2c"
+size = 8099237
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Nicolai Dürbaum nicoli"
+stages = ["cull.blur", "cull.exposure", "crop.level"]
+purpose = "frosty field, trees in mist and a pink-grey sky without a defined horizon"
+expect = "kept; not rejected as blur; level does not rotate (no reliable horizon)"
+keep = true
+level_deg = 0
+
+[[photo]]
+id = "soft-04"
+file = "soft-04.jpg"
+title = "Fashionable woman and bokeh (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/f/f7/Fashionable_woman_and_bokeh_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Fashionable_woman_and_bokeh_(Unsplash).jpg"
+sha256 = "56827e46b1a256bd41a7e710388c196dd914d8c82c81794ad55e502de8c4c674"
+size = 12350361
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "chelsea ferenando chelferen"
+stages = ["cull.blur", "cull.eyes", "skin_guard"]
+purpose = "black-and-white portrait of a woman, sharp face, strongly blurred city lights behind (shallow depth of field)"
+expect = "kept; sharp eyes and face outweigh the blurred background (use_faces); stays neutral black-and-white"
+keep = true
+
+[[photo]]
+id = "soft-05"
+file = "soft-05.jpg"
+title = "Beach covered in Fog (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/d/d4/Beach_covered_in_Fog_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Beach_covered_in_Fog_(Unsplash).jpg"
+sha256 = "742cf4b96d556edacb9e11e624f316e695faf8323802a8d091786f6dc2ff3358"
+size = 1845722
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Eliana Berger elianaberger"
+stages = ["cull.blur", "crop.level", "cull.exposure"]
+purpose = "beach in thick fog, waves and tiny people, horizon dissolves into the grey sky (intentional softness + soft horizon)"
+expect = "kept; not rejected as blur or underexposed; level does not rotate unless a reliable horizon is found"
+keep = true
+
+[[photo]]
+id = "group-01"
+file = "group-01.jpg"
+title = "Three friends by train tracks (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/d/d4/Three_friends_by_train_tracks_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Three_friends_by_train_tracks_(Unsplash).jpg"
+sha256 = "382cd3d73352a7a4b393ddeb16347b7dc0ba348c1b636ba818627c01adf05859"
+size = 10486352
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Priscilla Du Preez artographybyp"
+stages = ["cull.eyes", "cull.vlm_judge", "develop.vlm_edit", "skin_guard"]
+purpose = "three women laughing and walking hand in hand, overcast bright sky, small faces (group photo)"
+expect = "kept; laughing faces with narrowed eyes in a group are not rejected; vlm_judge notes the group without failing it"
+known_issue = 56
+keep = true
+
+[[photo]]
+id = "group-02"
+file = "group-02.jpg"
+title = "Ben White 2016-09-01 (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/3/3b/Ben_White_2016-09-01_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Ben_White_2016-09-01_(Unsplash).jpg"
+sha256 = "8fb1bada744e335066de1ddbbb7c6eef626724987088ff2fdb82953bf5f0bb4f"
+size = 12157962
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Ben White benwhitephotography"
+stages = ["cull.eyes", "cull.vlm_judge", "cull.exposure", "skin_guard"]
+purpose = "three women in sun hats laughing on a bench, white sand and bright sky behind (high-key group, closed eyes from laughter)"
+expect = "borderline: kept (closed eyes from laughter are fine on group photos); faces not underexposed against the white background"
+keep = true
+
+[[photo]]
+id = "group-03"
+file = "group-03.jpg"
+title = "Acoustic street band performing (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/9/9c/Acoustic_street_band_performing_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Acoustic_street_band_performing_(Unsplash).jpg"
+sha256 = "3dc8e9c628f91514a797acde68df84360698cd4ccb8ed215f73271a4b6b5d7cf"
+size = 2043229
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Matheus Ferrero matheusferrero"
+stages = ["cull.eyes", "cull.vlm_judge", "cull.exposure"]
+purpose = "three street musicians playing and singing, eyes closed or squinting while performing, dark background (group, closed eyes)"
+expect = "kept; singing with closed eyes is not an 'eyes closed' reject on a group/performance shot"
+keep = true
+
+[[photo]]
+id = "laugh-01"
+file = "laugh-01.jpg"
+title = "You're so funny (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/2/28/You%27re_so_funny_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:You're_so_funny_(Unsplash).jpg"
+sha256 = "20aefdc15c4300bd1d48a45353504f41064edf2fee4f7cf038294d589c6566e9"
+size = 1521531
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Tanja Heffner tanjaheffner"
+stages = ["cull.eyes", "cull.vlm_judge", "skin_guard", "cull.blur"]
+purpose = "woman with dark skin laughing with eyes closed, a man's head cut off by the frame edge in the foreground"
+expect = "kept (laughing closed eyes OK); cull.eyes does not error on the cut-off head; skin not turned grey or yellow"
+keep = true
+
+[[photo]]
+id = "laugh-02"
+file = "laugh-02.jpg"
+title = "Boy laughs and splashes (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/d/dc/Boy_laughs_and_splashes_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Boy_laughs_and_splashes_(Unsplash).jpg"
+sha256 = "adc55a57eb8eccacedac54130df884eb0fe0af6f95369ddc92d34a07252d2095"
+size = 11407808
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "frank mckenna frankiefoto"
+stages = ["cull.eyes", "cull.vlm_judge", "skin_guard", "cull.blur"]
+purpose = "boy with dark skin laughing, wet with splashes, backlit by sun, second child blurred behind (backlit face, laughing squint, motion)"
+expect = "kept; laughing squint not rejected; backlit face lifted a little, not ashy or orange; water drops are not 'blur'"
+keep = true
+
+[[photo]]
+id = "edge-01"
+file = "edge-01.jpg"
+title = "Moment of laughter (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/9/9b/Moment_of_laughter_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Moment_of_laughter_(Unsplash).jpg"
+sha256 = "41f5100e9f406b305085c89fe4a33c5121de5355b6962bbe2a26b1a89494ec7f"
+size = 15464725
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Nathan Anderson nathananderson"
+stages = ["cull.eyes", "cull.vlm_judge", "skin_guard"]
+purpose = "two men laughing nose to nose, the left face touching the frame edge and partly cut (black border in face crops)"
+expect = "kept; eye scores for the edge-cut face are similar to a centred face"
+keep = true
+
+[[photo]]
+id = "backlit-01"
+file = "backlit-01.jpg"
+title = "36 (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/6/6a/36_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:36_(Unsplash).jpg"
+sha256 = "5d34d09e96be5fc1289edf10ee831642fc380e02ce317664449568f196c10b80"
+size = 14808478
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Alvin Mahmudov alvinmahmudov"
+stages = ["develop.vlm_edit", "local.vlm_local", "skin_guard", "cull.exposure"]
+purpose = "couple at golden hour, sun behind them, faces in soft shade holding a bouquet (backlit faces; warm light)"
+expect = "kept; faces lifted but warm sunset mood stays; skin not pushed yellow; sky not clipped further"
+keep = true
+
+[[photo]]
+id = "night-01"
+file = "night-01.jpg"
+title = "Portait at Dusk (Unsplash).jpg"
+url = "https://upload.wikimedia.org/wikipedia/commons/2/23/Portait_at_Dusk_%28Unsplash%29.jpg"
+page = "https://commons.wikimedia.org/wiki/File:Portait_at_Dusk_(Unsplash).jpg"
+sha256 = "6e284e0d4e88e3fcdb100e9e126177422c10b860335c664a846b72204f6b7068"
+size = 1135265
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/deed.en"
+author = "Timothy Paul Smith timothypaulsmith"
+stages = ["cull.exposure", "develop.vlm_edit", "skin_guard", "cull.eyes"]
+purpose = "woman at dusk, dark blue-pink sky, face dim and half in shadow (low light, low-key on purpose)"
+expect = "kept; dark but not a failure (cull.exposure), face lifted at most ~1 EV, skin not turned yellow-green"
+known_issue = 3
+keep = true
+
+[[photo]]
+id = "horizon-05"
+from = "horizon-02"
+file = "horizon-05.jpg"
+ops = [{ op = "rotate", deg = 4.0 }]
+stages = ["crop.level"]
+purpose = "horizon-02 (calm sea, soft pale horizon) rotated 4 deg counter-clockwise and cropped to the inner rectangle: a clearly tilted, low-contrast horizon"
+expect = "kept; level detects the soft horizon and rotates back by about 4 deg clockwise; horizon-02 stays (almost) unrotated"
+keep = true
+level_deg = -4
+known_issue = 1
