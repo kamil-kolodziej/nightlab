@@ -444,6 +444,32 @@ def capture_time_warnings(built: list[Entry], inp: Path) -> list[str]:
     ]
 
 
+def _cell(text: str) -> str:
+    """A text for a cell or a link label of a Markdown table."""
+    return re.sub(r"([\\\[\]|])", r"\\\1", " ".join(text.split()))
+
+
+def attribution(photos: list[Entry]) -> str:
+    """The sources, authors and licences of the photos, as `ATTRIBUTION.md`."""
+    by_id = {entry["id"]: entry for entry in photos}
+    lines = [
+        "# Sources and licences of the test set",
+        "",
+        "Derived photos are modifications (crop, blur, exposure, rotation, resize) of their source.",
+        "",
+        "| id | photo | author | licence |",
+        "|---|---|---|---|",
+    ]
+    for entry in photos:
+        source = by_id[entry.get("from", entry["id"])]
+        photo = f"[{_cell(source.get('title', source['file']))}](<{source['page']}>)"
+        if "from" in entry:
+            photo = f"derived from {source['id']} (modified): {photo}"
+        licence = f"[{_cell(source['license'])}](<{source['license_url']}>)"
+        lines.append(f"| {entry['id']} | {photo} | {_cell(source['author'])} | {licence} |")
+    return "\n".join(lines) + "\n"
+
+
 def is_test_set(root: Path) -> bool:
     """May the builder write here: a new folder, an empty one or an earlier test set."""
     if not root.exists():
@@ -484,6 +510,7 @@ def main(
     in_the_way = link_sets(built, sets)
     known = {entry["file"] for entry in photos if entry.get("input", True)}
     unknown = sorted(path for path in inp.iterdir() if path.name not in known)
+    write_atomic(root / "ATTRIBUTION.md", attribution(photos).encode("utf-8"))
     write_atomic(root / MANIFEST, manifest)
     for message in capture_time_warnings(built, inp):
         print(f"warning: {message}")

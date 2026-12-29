@@ -755,3 +755,34 @@ def test_warns_about_capture_times_close_together(
         "warning: capture times of s-01 and a-05 are 4.9 s apart",
         "warning: capture times of s-02 and a-05 are 4.5 s apart",
     ]
+
+
+def test_attribution_names_author_and_licence_of_every_photo(
+    tmp_path: Path, root: Path, server: Server
+) -> None:
+    cc_by = "https://creativecommons.org/licenses/by/3.0/"
+    first = downloaded(
+        server,
+        "a-01",
+        title="File:Old [town] | night (2).jpg",
+        license="CC BY 3.0",
+        license_url=cc_by,
+        author="Jane | Doe",
+        page="https://photos.example.org/wiki/File:Old town (2).jpg",
+    )
+    second = downloaded(server, "a-02", input=False)
+
+    assert build(tmp_path, server, first, second, derived("d-01", "a-01", [])) == 0
+
+    lines = (root / "ATTRIBUTION.md").read_text().splitlines()
+    rows = [line for line in lines if line.startswith(("| a-", "| d-"))]
+    page = "<https://photos.example.org/wiki/File:Old town (2).jpg>"
+    title = r"File:Old \[town\] \| night (2).jpg"
+    author = r"Jane \| Doe"
+    licence = f"[CC BY 3.0](<{cc_by}>)"
+    cc0 = "[CC0 1.0](<https://creativecommons.org/publicdomain/zero/1.0/>)"
+    assert rows == [
+        f"| a-01 | [{title}]({page}) | {author} | {licence} |",
+        f"| a-02 | [a-02.jpg](<https://photos.example.org/page/a-02>) | A. Photographer | {cc0} |",
+        f"| d-01 | derived from a-01 (modified): [{title}]({page}) | {author} | {licence} |",
+    ]
