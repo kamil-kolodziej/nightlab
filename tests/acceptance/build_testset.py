@@ -36,9 +36,7 @@ from nightlab.report import escape_control
 from nightlab.tools.exif import build_exif, read_capture_timestamp, read_file_metadata
 
 MANIFEST = "testset-manifest.toml"
-USER_AGENT = (
-    "nightlab-testset-builder/1.0 (downloads openly licensed test photos one at a time)"
-)
+USER_AGENT = "nightlab-testset-builder/1.0 (downloads openly licensed test photos one at a time)"
 #: Ids, file names and stage names: single path parts that are not hidden.
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 MAX_SIZE = 200_000_000  # bytes of one download
@@ -86,7 +84,10 @@ def load(path: Path) -> list[Entry]:
 
 
 def check_entry(entry: Entry) -> None:
-    _require_text(entry, "id", "file", "purpose", "expect")
+    _require_text(entry, "id", "file")
+    for field in ("purpose", "expect"):  # empty for a photo that is only a source
+        if not isinstance(entry.get(field), str):
+            raise ValueError(f"{field} is missing or not a text")
     for field in ("id", "file"):
         if not SAFE_NAME.fullmatch(entry[field]):
             raise ValueError(f"{field} {entry[field]!r} is not a safe name")
@@ -249,9 +250,7 @@ def _motion(img: np.ndarray, length: int, angle: float) -> np.ndarray:
     kernel = np.zeros((length, length), np.float32)
     kernel[length // 2, :] = 1.0
     centre = (length / 2 - 0.5, length / 2 - 0.5)
-    kernel = cv2.warpAffine(
-        kernel, cv2.getRotationMatrix2D(centre, angle, 1.0), (length, length)
-    )
+    kernel = cv2.warpAffine(kernel, cv2.getRotationMatrix2D(centre, angle, 1.0), (length, length))
     return cv2.filter2D(img, -1, kernel / kernel.sum())
 
 
@@ -455,7 +454,7 @@ def attribution(photos: list[Entry]) -> str:
     lines = [
         "# Sources and licences of the test set",
         "",
-        "Derived photos are modifications (crop, blur, exposure, rotation, resize) of their source.",
+        "Derived photos are modified (crop, blur, exposure, rotation, resize) from their source.",
         "",
         "| id | photo | author | licence |",
         "|---|---|---|---|",
@@ -497,9 +496,7 @@ def main(
         print(f"error: {args.manifest}: {exc}", file=sys.stderr)
         return 2
     if not is_test_set(root):
-        print(
-            f"error: {root} is not a test set (not empty, no sources/ folder)", file=sys.stderr
-        )
+        print(f"error: {root} is not a test set (not empty, no sources/ folder)", file=sys.stderr)
         return 2
 
     sources, inp, sets = root / "sources", root / "input", root / "sets"

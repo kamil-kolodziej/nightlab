@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import urllib.error
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -16,9 +17,9 @@ import pytest
 from PIL import ExifTags, Image
 from PIL.TiffImagePlugin import IFDRational
 
+from nightlab import config, registry
 from nightlab.tools.exif import read_capture_timestamp
-
-from tests.acceptance import build_testset
+from tests.acceptance import build_testset, harness
 
 
 class Response(io.BytesIO):
@@ -60,7 +61,9 @@ def jpeg(seed: int = 0, exif: Image.Exif | None = None, size: tuple[int, int] = 
     """A small noise JPEG."""
     pixels = np.random.default_rng(seed).integers(0, 256, (size[1], size[0], 3), dtype=np.uint8)
     out = io.BytesIO()
-    Image.fromarray(pixels).save(out, "JPEG", quality=90, exif=Image.Exif() if exif is None else exif)
+    Image.fromarray(pixels).save(
+        out, "JPEG", quality=90, exif=Image.Exif() if exif is None else exif
+    )
     return out.getvalue()
 
 
@@ -293,9 +296,7 @@ def test_refuses_a_root_that_is_a_file(tmp_path: Path, root: Path, server: Serve
     assert root.read_text() == "mine"
 
 
-def test_builds_into_an_empty_folder_and_again(
-    tmp_path: Path, root: Path, server: Server
-) -> None:
+def test_builds_into_an_empty_folder_and_again(tmp_path: Path, root: Path, server: Server) -> None:
     root.mkdir()
     entry = downloaded(server, "a-01")
 
@@ -447,7 +448,9 @@ def test_derived_pixels_are_upright(tmp_path: Path, server: Server) -> None:
     assert derive(tmp_path, server, source).shape == (40, 30, 3)
 
 
-@pytest.mark.parametrize(("ops", "quality"), [([], 95), ([{"op": "jpeg_quality", "quality": 60}], 60)])
+@pytest.mark.parametrize(
+    ("ops", "quality"), [([], 95), ([{"op": "jpeg_quality", "quality": 60}], 60)]
+)
 def test_derived_jpeg_quality(
     tmp_path: Path, server: Server, ops: list[dict[str, Any]], quality: int
 ) -> None:
@@ -555,9 +558,7 @@ def camera_jpeg() -> bytes:
     exif = Image.Exif()
     exif.update(CAMERA_TAGS | {BASE.Orientation: 6, BASE.DateTime: "2020:05:06 07:08:09"})
     exif.get_ifd(ExifTags.IFD.Exif).update(EXPOSURE_TAGS | TIME_TAGS)
-    exif.get_ifd(ExifTags.IFD.GPSInfo).update(
-        {1: "N", 2: LATITUDE, 7: LATITUDE, 29: "2020:05:06"}
-    )
+    exif.get_ifd(ExifTags.IFD.GPSInfo).update({1: "N", 2: LATITUDE, 7: LATITUDE, 29: "2020:05:06"})
     out = io.BytesIO()
     Image.new("RGB", (64, 48), "grey").save(out, "JPEG", exif=exif, comment=b"kept")
     return out.getvalue()
@@ -693,7 +694,7 @@ def test_names_and_keeps_files_the_manifest_does_not_know(
     names = sorted(p.name for p in (root / "input").iterdir())
     assert names == ["a-01.jpg", "a-02.jpg", "mine.jpg"]
     assert links(root) == ["cull.blur/a-01.jpg"]
-    out, err = capsys.readouterr()
+    err = capsys.readouterr().err
     assert "a-02.jpg" in err and "mine.jpg" in err and "a-01.jpg" not in err
 
 
@@ -712,9 +713,7 @@ def test_does_not_replace_a_file_in_sets(
     assert "cull.blur/a-01.jpg" in capsys.readouterr().err
 
 
-def test_repairs_a_link_that_points_elsewhere(
-    tmp_path: Path, root: Path, server: Server
-) -> None:
+def test_repairs_a_link_that_points_elsewhere(tmp_path: Path, root: Path, server: Server) -> None:
     entry = downloaded(server, "a-01")
     assert build(tmp_path, server, entry) == 0
     link = root / "sets" / "cull.blur" / "a-01.jpg"
@@ -747,9 +746,7 @@ def test_warns_about_capture_times_close_together(
 
     assert build(tmp_path, server, *photos) == 0
 
-    warnings = [
-        line for line in capsys.readouterr().out.splitlines() if line.startswith("warning")
-    ]
+    warnings = [line for line in capsys.readouterr().out.splitlines() if line.startswith("warning")]
     assert warnings == [
         "warning: capture times of a-01 and a-02 are 9.0 s apart",
         "warning: capture times of s-01 and a-05 are 4.9 s apart",
@@ -786,3 +783,38 @@ def test_attribution_names_author_and_licence_of_every_photo(
         f"| a-02 | [a-02.jpg](<https://photos.example.org/page/a-02>) | A. Photographer | {cc0} |",
         f"| d-01 | derived from a-01 (modified): [{title}]({page}) | {author} | {licence} |",
     ]
+
+
+ACCEPTANCE = Path(__file__).resolve().parents[1] / "acceptance"
+
+
+def test_the_shipped_manifest_is_valid_and_freely_licensed() -> None:
+    photos = build_testset.load(ACCEPTANCE / "testset-manifest.toml")
+
+    assert harness.load_expectations(ACCEPTANCE)
+    licences = {photo["license"] for photo in photos if "url" in photo}
+    assert licences and all(re.fullmatch(r"CC0 1\.0|CC BY \d\.\d", item) for item in licences)
+
+
+@pytest.mark.parametrize("name", ["testset-manifest.toml", "pipeline-light.toml"])
+def test_shipped_files_have_no_personal_paths(name: str) -> None:
+    text = (ACCEPTANCE / name).read_text()
+    assert "/home/" not in text and "/Users/" not in text
+
+
+def test_the_light_pipeline_loads() -> None:
+    cfg = config.load_config(ACCEPTANCE / "pipeline-light.toml")
+
+    assert config.validate(cfg, registry.Registry.from_entry_points()) == []
+    steps = {step: spec.tools for step, spec in cfg.steps.items()}
+    assert steps["cull"] == ("blur", "exposure", "eyes", "duplicates", "series")
+    assert steps["develop"] == ("basic",)
+    assert steps["local"] == ("face_light", "sky", "clahe")
+    assert steps["crop"] == ("level",)
+    assert not any(name.startswith("vlm") for tools in steps.values() for name in tools)
+
+
+def test_a_source_only_entry_may_expect_nothing(tmp_path: Path) -> None:
+    photos = changed(0, input=False, expect="")
+
+    assert build_testset.load(write_manifest(tmp_path / "m.toml", *photos)) == photos

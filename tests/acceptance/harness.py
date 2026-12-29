@@ -1,8 +1,9 @@
 """Acceptance harness: checks the pipeline against a test set of real photos.
 
-The test set is a folder with `testset-manifest.toml` and `input/` (all photos, flat). It is
-never part of the repository. Each `[[photo]]` entry has an `id` (the file name stem in `input/`)
-and may carry these machine-checkable fields; entries without them are ignored:
+The test set is a folder with `testset-manifest.toml` and `input/` (all photos, flat);
+`build_testset.py` builds the shipped one from the manifest beside this module, or bring your
+own. Photos are never part of the repository. Each `[[photo]]` entry has an `id` (the file name
+stem in `input/`) and may carry these machine-checkable fields; entries without them are ignored:
 
 - `keep` (bool): the cull outcome; `false` = a judge must reject the photo.
 - `reject_tool` (str): with `keep = false`, the judge that must reject it first (`blur`,

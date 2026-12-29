@@ -1,0 +1,65 @@
+# A full run on the test set without a vision-language model, CPU only: the classic judges and
+# tools of every step. Needs `uv sync --extra ai` (eyes judge, sky, AI raw denoise).
+#
+#   uv run nightlab models download --config tests/acceptance/pipeline-light.toml
+#   uv run nightlab run --input SET/input --output OUT --config tests/acceptance/pipeline-light.toml
+#   export NIGHTLAB_TESTSET=SET NIGHTLAB_TESTSET_REPORT=OUT/.nightlab/report.json
+#   uv run pytest tests/acceptance
+
+[steps]
+import  = "link"
+cull    = ["blur", "exposure", "eyes", "duplicates", "series"]
+develop = "basic"
+local   = ["face_light", "sky", "clahe"]
+style   = "none"
+retouch = "none"
+crop    = "level"
+export  = "jpeg"
+deliver = "copy"
+
+[storage]
+keep_intermediates = false      # only the latest file of a photo is kept
+clean_delivered = true          # a delivered photo's intermediate files are removed
+tiff_compression = "deflate"
+min_free_gb = 5
+
+[options.link]
+rename = "date"                 # the date in front of the name; the originals stay in place
+
+# Culling rejects clear cases only.
+[options.blur]
+strictness = "low"
+use_faces = "yes"               # a sharp face keeps a photo with a soft background
+
+[options.exposure]
+strictness = "low"
+
+[options.eyes]
+strictness = "low"              # both eyes of the main face closed
+
+[options.duplicates]
+hash_distance = 4
+
+[options.series]
+moment_seconds = 3.0            # frames this close are one moment
+keep = 1
+use_exiftool = "auto"           # camera burst information when exiftool is installed
+
+[options.basic]
+denoise = "okeinla"             # AI raw denoise; "nlm" is built in and much faster
+lens_correction = true          # lensfun profile of the lens named in the EXIF data
+vignetting = 0.5                # 0 = none, 1 = full correction
+
+[options.clahe]
+amount = 0.5
+
+[options.level]
+max_angle = 5
+min_confidence = 0.5
+
+[options.jpeg]
+quality = 92
+sharpen = 0.3
+max_side = 4000
+metadata = "basic"
+gps = "keep"
