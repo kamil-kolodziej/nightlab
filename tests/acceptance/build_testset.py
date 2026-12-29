@@ -320,6 +320,49 @@ def write_atomic(dest: Path, data: bytes) -> None:
     os.replace(tmp, dest)
 
 
+def build_input(
+    photos: list[Entry], sources: Path, inp: Path, failed: dict[str, str]
+) -> list[Entry]:
+    """Put the photos into `inp`; returns those that made it, adds the others to `failed`."""
+    by_id = {entry["id"]: entry for entry in photos}
+    built = []
+    for entry in photos:
+        if not entry.get("input", True):
+            continue
+        pid, dest = entry["id"], inp / entry["file"]
+        source = by_id[entry.get("from", pid)]
+        if pid not in failed and source["id"] in failed:
+            failed[pid] = f"its source {source['id']} was not downloaded"
+        if pid not in failed:
+            try:
+                if "from" in entry:
+                    write_atomic(dest, derive(entry, sources / source["file"]))
+                else:
+                    link_or_copy(sources / entry["file"], dest)
+                built.append(entry)
+                continue
+            except (OSError, ValueError, cv2.error) as exc:
+                failed[pid] = " ".join(str(exc).split())
+        dest.unlink(missing_ok=True)  # never leave an older version of the photo in the set
+    return built
+
+
+def link_sets(built: list[Entry], sets: Path) -> None:
+    """Make `sets/<stage>/` links of the photos; other symlinks in `sets/` are removed."""
+    wanted = {sets / stage / entry["file"] for entry in built for stage in entry["stages"]}
+    for folder in sets.iterdir():
+        if folder.is_symlink():
+            folder.unlink()
+        elif folder.is_dir():
+            for link in folder.iterdir():
+                if link.is_symlink() and link not in wanted:
+                    link.unlink()
+    for link in sorted(wanted):
+        link.parent.mkdir(exist_ok=True)
+        if not link.is_symlink():
+            link.symlink_to(Path("../../input") / link.name)
+
+
 def is_test_set(root: Path) -> bool:
     """May the builder write here: a new folder, an empty one or an earlier test set."""
     if not root.exists():
@@ -356,23 +399,11 @@ def main(
     for folder in (sources, inp, sets):
         folder.mkdir(parents=True, exist_ok=True)
     failed = download_all(photos, sources, fetch, sleep)
-    wanted = [
-        entry for entry in photos if entry.get("input", True) and entry["id"] not in failed
-    ]
-    files = {entry["id"]: sources / entry["file"] for entry in photos if "url" in entry}
-    for entry in wanted:
-        if "from" in entry:
-            write_atomic(inp / entry["file"], derive(entry, files[entry["from"]]))
-        else:
-            link_or_copy(files[entry["id"]], inp / entry["file"])
-        for stage in entry["stages"]:
-            (sets / stage).mkdir(exist_ok=True)
-            link = sets / stage / entry["file"]
-            if not link.is_symlink():
-                link.symlink_to(Path("../../input") / entry["file"])
+    built = build_input(photos, sources, inp, failed)
+    link_sets(built, sets)
     write_atomic(root / MANIFEST, manifest)
-    raw = sum(1 for entry in wanted if kind_of(Path(entry["file"])) == "raw")
-    print(f"done: {len(wanted)} photos ({raw} RAW) in {root}")
+    raw = sum(1 for entry in built if kind_of(Path(entry["file"])) == "raw")
+    print(f"done: {len(built)} photos ({raw} RAW) in {root}")
     for pid, reason in failed.items():
         print(f"left out {pid}: {reason}", file=sys.stderr)
     return 1 if failed else 0

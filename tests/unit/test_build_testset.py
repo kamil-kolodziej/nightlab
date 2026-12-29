@@ -468,3 +468,60 @@ def test_derived_photo_is_in_its_sets(tmp_path: Path, root: Path, server: Server
     link = root / "sets" / "cull.duplicates" / "d-01.jpg"
     assert link.read_bytes() == (root / "input" / "d-01.jpg").read_bytes()
     assert sorted(p.name for p in (root / "sources").iterdir()) == ["a-01.jpg"]
+
+
+def test_a_failed_download_leaves_out_its_photos_only(
+    tmp_path: Path, root: Path, server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gone = downloaded(server, "a-01")
+    server.errors[gone["url"]] = [urllib.error.HTTPError(gone["url"], 404, "gone", Message(), None)]
+    wrong = downloaded(server, "a-02")
+    server.files[wrong["url"]] = b"x" * wrong["size"]
+    fine = downloaded(server, "a-03")
+    entries = [gone, wrong, fine, derived("d-01", "a-01", []), derived("d-03", "a-03", [])]
+
+    assert build(tmp_path, server, *entries) == 1
+
+    assert sorted(p.name for p in (root / "input").iterdir()) == ["a-03.jpg", "d-03.jpg"]
+    assert sorted(p.name for p in (root / "sets" / "cull.blur").iterdir()) == [
+        "a-03.jpg",
+        "d-03.jpg",
+    ]
+    out, err = capsys.readouterr()
+    assert "done: 2 photos" in out
+    lines = err.splitlines()
+    assert [line.split(":")[0] for line in lines] == [
+        "left out a-01",
+        "left out a-02",
+        "left out d-01",
+    ]
+    assert "404" in lines[0] and "checksum" in lines[1] and "a-01" in lines[2]
+
+
+def test_a_photo_that_cannot_be_derived_is_left_out(
+    tmp_path: Path, root: Path, server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    broken = downloaded(server, "a-01", b"not a picture")
+    nothing_left = {"op": "crop", "box": [0.5, 0.5, 0.5, 0.5]}
+    fine = downloaded(server, "a-02")
+    entries = [broken, fine, derived("d-01", "a-01", []), derived("d-02", "a-02", [nothing_left])]
+
+    assert build(tmp_path, server, *entries) == 1
+
+    assert sorted(p.name for p in (root / "input").iterdir()) == ["a-01.jpg", "a-02.jpg"]
+    err = capsys.readouterr().err
+    assert "left out d-01: " in err and "left out d-02: " in err
+
+
+def test_a_photo_whose_new_source_fails_does_not_keep_the_old_file(
+    tmp_path: Path, root: Path, server: Server
+) -> None:
+    entry = downloaded(server, "a-01")
+    again = derived("d-01", "a-01", [])
+    assert build(tmp_path, server, entry, again) == 0
+    edited = entry | {"sha256": "0" * 64}
+
+    assert build(tmp_path, server, edited, again) == 1
+
+    assert list((root / "input").iterdir()) == []
+    assert list((root / "sets" / "cull.blur").iterdir()) == []
