@@ -346,13 +346,13 @@ class LlamaServer:
             status = transport.health()
             # read after the health request: a warning written just before a 200 is not missed
             if self.settings.gpu_layers > 0 and self._found_no_gpu():
+                kept = f" Server log: {self.log_path}" if self.log_path else ""
                 raise VlmStartError(
                     f"{PROGRAM} found no usable GPU and would run on the CPU (about 20x "
                     "slower): there is no GPU device, no permission to open it (add your "
                     "user to the group 'render' or 'video' and log in again), or llama.cpp "
                     "was built without GPU support (use a Vulkan or CUDA build). To run on "
-                    "the CPU on purpose, set [vlm] gpu_layers = 0. "
-                    f"Server log: {self.log_path}"
+                    f"the CPU on purpose, set [vlm] gpu_layers = 0.{kept}"
                 )
             if status == 200:
                 self._verify_identity(transport)

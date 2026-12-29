@@ -397,6 +397,21 @@ def test_the_warning_about_draft_model_layers_is_not_a_missing_gpu(
     assert b"--gpu-layers-draft option" in (tmp_path / "server.log").read_bytes()
 
 
+def test_the_missing_gpu_message_names_no_log_that_is_not_kept(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_NO_GPU", "1")
+    instance = make_server(fake_server, tmp_path)
+    instance.log_path = None  # the log is a temporary file
+    instance.start_timeout = 10
+    try:
+        with pytest.raises(VlmStartError, match="found no usable GPU") as failure:
+            instance.start()
+    finally:
+        instance.stop()
+    assert "server log" not in str(failure.value).lower() and "None" not in str(failure.value)
+
+
 # ----------------------------------------------------------- stale server after SIGKILL
 def spawn_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Path]:
     install_llama_server(tmp_path, monkeypatch)
