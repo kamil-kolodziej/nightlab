@@ -412,6 +412,21 @@ def test_the_missing_gpu_message_names_no_log_that_is_not_kept(
     assert "server log" not in str(failure.value).lower() and "None" not in str(failure.value)
 
 
+def test_the_gpu_warning_of_an_earlier_start_does_not_count(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_NO_GPU", "1")
+    instance = make_server(fake_server, tmp_path)
+    instance.start_timeout = 10
+    try:
+        with pytest.raises(VlmStartError, match="found no usable GPU"):
+            instance.start()
+        monkeypatch.delenv("FAKE_NO_GPU")
+        instance.start()
+    finally:
+        instance.stop()
+
+
 # ----------------------------------------------------------- stale server after SIGKILL
 def spawn_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Path]:
     install_llama_server(tmp_path, monkeypatch)
