@@ -80,3 +80,11 @@ def test_the_detail_of_a_bright_textured_patch_is_amplified() -> None:
     # 1.8 at most; the base takes over var / (var + 1), about 0.11 of this variation, which
     # leaves 1 + 0.8 * 0.89 for the detail and is lowered with the base: about 1.6
     assert ratio == pytest.approx(1.6, abs=0.1)
+
+
+def test_a_bright_smooth_patch_is_not_lowered() -> None:
+    before = scene(texture=0.0)
+    after = recover_highlights(before.copy())
+    # the whole patch, edges included: an edge against something dark is not texture
+    assert mean_ev(region(after, PATCH)) == pytest.approx(mean_ev(region(before, PATCH)), abs=0.1)
+    np.testing.assert_allclose(region(after, INSIDE), region(before, INSIDE), rtol=0.01)
