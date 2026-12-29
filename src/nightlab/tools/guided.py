@@ -9,7 +9,8 @@ from numpy.typing import NDArray
 F32 = NDArray[Any]
 
 
-def _box(image: F32, radius: int) -> F32:
+def box_filter(image: F32, radius: int) -> F32:
+    """Mean over a (2 `radius` + 1)² window; the edge pixels are repeated outwards."""
     size = 2 * radius + 1
     result: F32 = cv2.boxFilter(image, cv2.CV_32F, (size, size), borderType=cv2.BORDER_REPLICATE)
     return result
@@ -20,11 +21,11 @@ def guided_filter(guide: F32, source: F32, radius: int, eps: float) -> F32:
 
     `radius` is the window radius in pixels, `eps` the regularisation (larger = smoother).
     """
-    mean_guide = _box(guide, radius)
-    mean_source = _box(source, radius)
-    covariance = _box(guide * source, radius) - mean_guide * mean_source
-    variance = _box(guide * guide, radius) - mean_guide * mean_guide
+    mean_guide = box_filter(guide, radius)
+    mean_source = box_filter(source, radius)
+    covariance = box_filter(guide * source, radius) - mean_guide * mean_source
+    variance = box_filter(guide * guide, radius) - mean_guide * mean_guide
     slope = covariance / (variance + np.float32(eps))
     offset = mean_source - slope * mean_guide
-    result = _box(slope, radius) * guide + _box(offset, radius)
+    result = box_filter(slope, radius) * guide + box_filter(offset, radius)
     return np.asarray(result, dtype=np.float32)
