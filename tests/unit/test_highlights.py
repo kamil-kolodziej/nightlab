@@ -70,3 +70,13 @@ def test_a_dark_image_is_unchanged() -> None:
     rng = np.random.default_rng(2)
     image = rng.uniform(0.0, 0.35, (200, 300, 3)).astype(np.float32)
     np.testing.assert_array_equal(recover_highlights(image.copy()), image)
+
+
+def test_the_detail_of_a_bright_textured_patch_is_amplified() -> None:
+    before = scene()
+    after = recover_highlights(before.copy())
+    spread = np.log2(luminance(region(before, INSIDE))).std()
+    ratio = np.log2(luminance(region(after, INSIDE))).std() / spread
+    # 1.8 at most; the base takes over var / (var + 1), about 0.11 of this variation, which
+    # leaves 1 + 0.8 * 0.89 for the detail and is lowered with the base: about 1.6
+    assert ratio == pytest.approx(1.6, abs=0.1)

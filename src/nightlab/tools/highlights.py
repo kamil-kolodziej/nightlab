@@ -18,6 +18,12 @@ SOFT_EV = 0.5
 BASE_RADIUS = 0.02
 #: Regularisation of the guided filter (EV²): smaller differences than about 1 EV are smoothed.
 BASE_EPS = 1.0
+#: The detail (pixel minus base) of a bright neighbourhood is multiplied by up to 1 + this.
+DETAIL_BOOST = 0.8
+#: The boost is full from this far (EV) above the start of the knee.
+DETAIL_FULL_EV = 0.5
+#: Detail is amplified only up to this (EV): larger differences are edges.
+DETAIL_LIMIT_EV = 1.5
 #: Luminance below this counts as this much in the logarithm.
 FLOOR = 2.0**-10
 
@@ -36,18 +42,30 @@ def _over_knee(base: F32) -> F32:
     return np.asarray(soft, dtype=np.float32)
 
 
+def _resize(plane: F32, size: tuple[int, int], interpolation: int) -> F32:
+    result: F32 = cv2.resize(plane, size, interpolation=interpolation)
+    return result
+
+
 def recover_highlights(exposed: F32) -> F32:
     """Lower the bright neighbourhoods of `exposed` (scene-linear BGR float32, after the
-    exposure gain) towards the knee. Changes the array in place and returns it."""
+    exposure gain) towards the knee and amplify the detail inside them. Changes the array in
+    place and returns it."""
     height, width = exposed.shape[:2]
     factor = max(1.0, max(height, width) / WORK_SIDE)
-    size = (max(1, round(width / factor)), max(1, round(height / factor)))
+    small = (max(1, round(width / factor)), max(1, round(height / factor)))
     luma = luminance(exposed)
-    guide = _log2(cv2.resize(luma, size, interpolation=cv2.INTER_AREA))
+    guide = _log2(_resize(luma, small, cv2.INTER_AREA))
+    base = guided_filter(guide, guide, max(1, round(BASE_RADIUS * max(small))), BASE_EPS)
+    over = _over_knee(base)
+    boost = DETAIL_BOOST * np.minimum(over / DETAIL_FULL_EV, 1).astype(np.float32)
+
+    ev = _log2(luma)
     del luma
-    base = guided_filter(guide, guide, max(1, round(BASE_RADIUS * max(size))), BASE_EPS)
-    ev = cv2.resize(_over_knee(base), (width, height), interpolation=cv2.INTER_LINEAR)
-    np.negative(ev, out=ev)
+    ev -= _resize(base, (width, height), cv2.INTER_LINEAR).reshape(height, width)
+    np.clip(ev, -DETAIL_LIMIT_EV, DETAIL_LIMIT_EV, out=ev)
+    ev *= _resize(boost, (width, height), cv2.INTER_LINEAR).reshape(height, width)
+    ev -= _resize(over, (width, height), cv2.INTER_LINEAR).reshape(height, width)
     np.exp2(ev, out=ev)
-    exposed *= ev.reshape(height, width, 1)
+    exposed *= ev[..., None]
     return exposed
