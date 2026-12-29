@@ -149,10 +149,27 @@ def _check_derived(entry: Entry) -> None:
             numbers = box if isinstance(box, list) and len(box) == 4 else [None]
         else:
             numbers = list(values.values())
-        if not all(isinstance(n, int | float) and not isinstance(n, bool) for n in numbers):
-            raise ValueError(f"op {name} has a value that is not a number (crop: four numbers)")
-        if name == "motion" and not isinstance(values["length"], int):
-            raise ValueError("op motion: length must be a whole number of pixels")
+        if not all(
+            isinstance(n, int | float) and not isinstance(n, bool) and abs(n) < math.inf
+            for n in numbers
+        ):
+            raise ValueError(f"op {name}: every value must be a finite number (crop: four)")
+        _check_range(name, values)
+
+
+def _check_range(name: str, values: Entry) -> None:
+    if name == "motion":
+        length = values["length"]
+        if not (isinstance(length, int) and 1 <= length <= 1000):
+            raise ValueError("op motion: length must be a whole number of pixels from 1 to 1000")
+    elif name == "resize" and not 0 < values["scale"] <= 4:
+        raise ValueError("op resize: scale must be over 0 and at most 4")
+    elif name == "jpeg_quality" and not 1 <= values["quality"] <= 100:
+        raise ValueError("op jpeg_quality: quality must be from 1 to 100")
+    elif name == "crop":
+        x0, y0, x1, y1 = values["box"]
+        if not (0 <= x0 < x1 <= 1 and 0 <= y0 < y1 <= 1):
+            raise ValueError("op crop: box is [x0, y0, x1, y1] within 0..1 with x0 < x1, y0 < y1")
 
 
 def _check_time(stamp: object) -> None:
@@ -377,18 +394,24 @@ def link_or_copy(source: Path, dest: Path) -> None:
     tmp = dest.with_name(f".tmp-{dest.name}")
     tmp.unlink(missing_ok=True)
     try:
-        os.link(source, tmp)
-    except OSError:
-        shutil.copyfile(source, tmp)
-    os.replace(tmp, dest)
+        try:
+            os.link(source, tmp)
+        except OSError:
+            shutil.copyfile(source, tmp)
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def write_atomic(dest: Path, data: bytes) -> None:
     tmp = dest.with_name(f".tmp-{dest.name}")
     tmp.unlink(missing_ok=True)
-    tmp.write_bytes(data)
-    tmp.chmod(umask_mode())
-    os.replace(tmp, dest)
+    try:
+        tmp.write_bytes(data)
+        tmp.chmod(umask_mode())
+        os.replace(tmp, dest)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def build_input(
@@ -415,16 +438,17 @@ def build_input(
                     link_or_copy(sources / entry["file"], dest)
                 built.append(entry)
                 continue
-            except (OSError, ValueError, cv2.error) as exc:
+            except Exception as exc:  # whatever is wrong with it, the others go on
                 failed[pid] = " ".join(str(exc).split())
-        dest.unlink(missing_ok=True)  # never leave an older version of the photo in the set
+        if dest.is_symlink() or not dest.is_dir():  # a folder there is not ours
+            dest.unlink(missing_ok=True)  # never leave an older version of the photo in the set
     return built
 
 
 def link_sets(built: list[Entry], sets: Path) -> list[Path]:
     """Make the `sets/<stage>/` links of the photos and remove other symlinks in `sets/`.
 
-    Returns the places where something else than a symlink is in the way of a link.
+    Returns the files that are in the way of a link or of its folder.
     """
     wanted = {sets / stage / entry["file"] for entry in built for stage in entry["stages"]}
     for folder in sets.iterdir():
@@ -434,17 +458,20 @@ def link_sets(built: list[Entry], sets: Path) -> list[Path]:
             for link in folder.iterdir():
                 if link.is_symlink() and link not in wanted:
                     link.unlink()
-    in_the_way = []
+    in_the_way: set[Path] = set()
     for link in sorted(wanted):
+        if link.parent.exists() and not link.parent.is_dir():
+            in_the_way.add(link.parent)
+            continue
         link.parent.mkdir(exist_ok=True)
         if link.exists() and not link.is_symlink():
-            in_the_way.append(link)
+            in_the_way.add(link)
             continue
         tmp = link.with_name(f".tmp-{link.name}")
         tmp.unlink(missing_ok=True)
         tmp.symlink_to(Path("../../input") / link.name)
         os.replace(tmp, link)
-    return in_the_way
+    return sorted(in_the_way)
 
 
 def capture_time_warnings(built: list[Entry], inp: Path) -> list[str]:
@@ -518,6 +545,10 @@ def main(
         return 2
 
     sources, inp, sets = root / "sources", root / "input", root / "sets"
+    for folder in (inp, sets):  # written and cleaned: nothing may lead out of the set
+        if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+            print(f"error: {folder} is not a folder (or is a symlink)", file=sys.stderr)
+            return 2
     for folder in (sources, inp, sets):
         folder.mkdir(parents=True, exist_ok=True)
     failed = download_all(photos, sources, fetch, sleep)
@@ -536,7 +567,7 @@ def main(
         print(f"not in the manifest, not touched: input/{name}", file=sys.stderr)
     for path in in_the_way:
         name = escape_control(str(path.relative_to(root)))
-        print(f"not a link, not touched: {name}", file=sys.stderr)
+        print(f"in the way, not touched: {name}", file=sys.stderr)
     for pid, reason in failed.items():
         print(f"left out {pid}: {escape_control(reason)}", file=sys.stderr)
     return 1 if failed or unknown or in_the_way else 0

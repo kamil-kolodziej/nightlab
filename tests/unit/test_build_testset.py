@@ -113,6 +113,8 @@ def toml_value(value: Any) -> str:
         return "{" + ", ".join(f"{k} = {toml_value(v)}" for k, v in value.items()) + "}"
     if isinstance(value, list):
         return "[" + ", ".join(toml_value(v) for v in value) + "]"
+    if isinstance(value, float):
+        return repr(value)  # TOML writes inf and nan like Python
     return json.dumps(value)
 
 
@@ -229,6 +231,21 @@ INVALID = {
         "length",
     ),
     "crop box of three": (changed(1, ops=[{"op": "crop", "box": [0, 0, 1]}]), "crop"),
+    "value not finite": (changed(1, ops=[{"op": "rotate", "deg": float("nan")}]), "finite"),
+    "value infinite": (changed(1, ops=[{"op": "gauss", "sigma": float("inf")}]), "finite"),
+    "motion length zero": (changed(1, ops=[{"op": "motion", "length": 0, "angle": 0}]), "length"),
+    "motion length too long": (
+        changed(1, ops=[{"op": "motion", "length": 1001, "angle": 0}]),
+        "length",
+    ),
+    "scale zero": (changed(1, ops=[{"op": "resize", "scale": 0}]), "scale"),
+    "scale over 4": (changed(1, ops=[{"op": "resize", "scale": 4.1}]), "scale"),
+    "quality zero": (changed(1, ops=[{"op": "jpeg_quality", "quality": 0}]), "quality"),
+    "quality over 100": (changed(1, ops=[{"op": "jpeg_quality", "quality": 101}]), "quality"),
+    "crop outside": (changed(1, ops=[{"op": "crop", "box": [0, 0, 1.1, 1]}]), "box"),
+    "crop negative": (changed(1, ops=[{"op": "crop", "box": [-0.1, 0, 1, 1]}]), "box"),
+    "crop without width": (changed(1, ops=[{"op": "crop", "box": [0.5, 0, 0.5, 1]}]), "box"),
+    "crop upside down": (changed(1, ops=[{"op": "crop", "box": [0, 0.6, 1, 0.4]}]), "box"),
     "derived file not a JPEG": (changed(1, file="d-01.png"), "JPEG"),
     "time on a RAW": (changed(0, file="a-01.ARW", time="2026:01:02 03:04:05"), "JPEG"),
     "time in another format": (changed(0, time="2026-01-02 03:04:05"), "time"),
@@ -569,7 +586,7 @@ def test_a_photo_that_cannot_be_derived_is_left_out(
     tmp_path: Path, root: Path, server: Server, capsys: pytest.CaptureFixture[str]
 ) -> None:
     broken = downloaded(server, "a-01", b"not a picture")
-    nothing_left = {"op": "crop", "box": [0.5, 0.5, 0.5, 0.5]}
+    nothing_left = {"op": "crop", "box": [0.5, 0.5, 0.501, 0.501]}  # no pixel of 64x48
     fine = downloaded(server, "a-02")
     entries = [broken, fine, derived("d-01", "a-01", []), derived("d-02", "a-02", [nothing_left])]
 
@@ -892,3 +909,104 @@ def test_a_source_that_cannot_be_stamped_can_still_be_derived_from(
     assert sorted(p.name for p in (root / "input").iterdir()) == ["d-01.jpg"]
     err = capsys.readouterr().err
     assert "left out a-01: not a JPEG file" in err and "d-01" not in err
+
+
+def test_accepts_the_ends_of_the_ranges(tmp_path: Path) -> None:
+    ops = [
+        {"op": "motion", "length": 1, "angle": 0},
+        {"op": "motion", "length": 1000, "angle": 0},
+        {"op": "resize", "scale": 4},
+        {"op": "jpeg_quality", "quality": 1},
+        {"op": "jpeg_quality", "quality": 100},
+        {"op": "crop", "box": [0, 0, 1, 1]},
+    ]
+    photos = changed(1, ops=ops)
+
+    assert build_testset.load(write_manifest(tmp_path / "m.toml", *photos)) == photos
+
+
+@pytest.mark.parametrize("name", ["input", "sets"])
+@pytest.mark.parametrize("kind", ["a symlink", "a file"])
+def test_refuses_input_or_sets_that_is_not_a_folder_of_its_own(
+    tmp_path: Path,
+    root: Path,
+    server: Server,
+    name: str,
+    kind: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "cull.blur").mkdir(parents=True)
+    (elsewhere / "a-01.jpg").write_bytes(b"mine")
+    (elsewhere / "cull.blur" / "link").symlink_to(tmp_path)
+    (root / "sources").mkdir(parents=True)
+    if kind == "a symlink":
+        (root / name).symlink_to(elsewhere)
+    else:
+        (root / name).write_text("mine")
+    before = sorted([*root.rglob("*"), *elsewhere.rglob("*")])
+
+    assert build(tmp_path, server, downloaded(server, "a-01")) == 2
+
+    assert sorted([*root.rglob("*"), *elsewhere.rglob("*")]) == before
+    assert (elsewhere / "a-01.jpg").read_bytes() == b"mine"
+    assert server.log == []
+    assert f"{name} is not a folder" in capsys.readouterr().err
+
+
+def test_sources_may_be_a_symlink(tmp_path: Path, root: Path, server: Server) -> None:
+    (tmp_path / "cache").mkdir()
+    root.mkdir()
+    (root / "sources").symlink_to(tmp_path / "cache")
+
+    assert build(tmp_path, server, downloaded(server, "a-01")) == 0
+
+    assert os.path.samefile(root / "input" / "a-01.jpg", tmp_path / "cache" / "a-01.jpg")
+
+
+def test_an_unexpected_error_leaves_out_one_photo_only(
+    tmp_path: Path, root: Path, server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = downloaded(server, "a-01")
+    overflow = derived("d-01", "a-01", [{"op": "ev", "ev": 5000.0}])  # 2**5000 overflows
+    fine = derived("d-02", "a-01", [])
+
+    assert build(tmp_path, server, source, overflow, fine) == 1
+
+    assert sorted(p.name for p in (root / "input").iterdir()) == ["a-01.jpg", "d-02.jpg"]
+    assert "left out d-01: " in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("pid", ["a-01", "d-01"])
+def test_a_folder_in_the_place_of_a_photo_leaves_out_that_photo(
+    tmp_path: Path, root: Path, server: Server, pid: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (root / "sources").mkdir(parents=True)
+    (root / "input" / f"{pid}.jpg").mkdir(parents=True)
+    entries = [downloaded(server, "a-01"), derived("d-01", "a-01", []), downloaded(server, "a-02")]
+
+    assert build(tmp_path, server, *entries) == 1
+
+    names = sorted(p.name for p in (root / "input").iterdir())
+    assert names == ["a-01.jpg", "a-02.jpg", "d-01.jpg"]  # no temporary file left
+    assert (root / "input" / f"{pid}.jpg").is_dir()
+    assert links(root) == sorted(f"cull.blur/{name}" for name in names if name != f"{pid}.jpg")
+    err = capsys.readouterr().err
+    assert f"left out {pid}: " in err and "not in the manifest" not in err
+
+
+def test_a_file_in_the_place_of_a_set_is_named_and_kept(
+    tmp_path: Path, root: Path, server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (root / "sources").mkdir(parents=True)
+    (root / "sets").mkdir()
+    (root / "sets" / "cull.blur").write_text("mine")
+    both = ["cull.blur", "local.sky"]
+    photos = [downloaded(server, f"a-0{n}", stages=both) for n in (1, 2)]
+
+    assert build(tmp_path, server, *photos) == 1
+
+    assert (root / "sets" / "cull.blur").read_text() == "mine"
+    assert links(root) == ["local.sky/a-01.jpg", "local.sky/a-02.jpg"]
+    err = capsys.readouterr().err
+    assert err.splitlines() == ["in the way, not touched: sets/cull.blur"]
