@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The `vlm_*` tools no longer fall back to the CPU unnoticed:** if the `llama-server` started by
+  nightlab finds no usable GPU, the run now stops and names the likely causes, instead of
+  answering about 20 times slower. A machine without a usable GPU now needs
+  `[vlm] gpu_layers = 0`.
 - **A killed run keeps its rejection reasons:** `report.json` is now also written after each
   judge that rejected a photo, so after a power loss or SIGKILL the next run no longer lists
   those photos as `unknown (report lost)`.
