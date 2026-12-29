@@ -9,12 +9,14 @@ harness. The fields of a manifest entry are described at the top of `testset-man
 
 import argparse
 import os
+import re
 import shutil
 import sys
 import time
 import tomllib
 import urllib.request
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,8 +28,117 @@ MANIFEST = "testset-manifest.toml"
 USER_AGENT = (
     "nightlab-testset-builder/1.0 (downloads openly licensed test photos one at a time)"
 )
+#: Ids, file names and stage names: single path parts that are not hidden.
+SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+MAX_SIZE = 200_000_000  # bytes of one download
+#: Operations of derived photos and the values each one takes.
+OPS: dict[str, tuple[str, ...]] = {
+    "ev": ("ev",),
+    "gauss": ("sigma",),
+    "motion": ("length", "angle"),
+    "crop": ("box",),
+    "resize": ("scale",),
+    "rotate": ("deg",),
+    "jpeg_quality": ("quality",),
+}
+TIME = re.compile(r"\d{4}:\d\d:\d\d \d\d:\d\d:\d\d(\.\d+)?", re.ASCII)
 
 Entry = dict[str, Any]
+
+
+def load(path: Path) -> list[Entry]:
+    """The `[[photo]]` entries of a manifest, validated in full (ValueError if malformed)."""
+    photos = tomllib.loads(path.read_text(encoding="utf-8")).get("photo")
+    if not isinstance(photos, list) or not photos or not all(isinstance(p, dict) for p in photos):
+        raise ValueError("no [[photo]] entries")
+    seen: set[str] = set()
+    for number, entry in enumerate(photos, 1):
+        name = entry.get("id", f"photo {number}")
+        try:
+            check_entry(entry)
+        except ValueError as exc:
+            raise ValueError(f"{name}: {exc}") from None
+        if entry["id"].lower() in seen:  # the file stem is the id, so this covers files too
+            raise ValueError(f"{name}: duplicate id")
+        seen.add(entry["id"].lower())
+    downloads = {entry["id"] for entry in photos if "url" in entry}
+    for entry in photos:
+        if "from" in entry and entry["from"] not in downloads:
+            raise ValueError(f"{entry['id']}: from {entry['from']!r} is not a downloaded photo")
+    return photos
+
+
+def check_entry(entry: Entry) -> None:
+    _require_text(entry, "id", "file", "purpose", "expect")
+    for field in ("id", "file"):
+        if not SAFE_NAME.fullmatch(entry[field]):
+            raise ValueError(f"{field} {entry[field]!r} is not a safe name")
+    if Path(entry["file"]).stem != entry["id"]:
+        raise ValueError(f"the stem of file {entry['file']!r} is not the id")
+    stages = entry.get("stages")
+    if not isinstance(stages, list) or not all(
+        isinstance(stage, str) and SAFE_NAME.fullmatch(stage) for stage in stages
+    ):
+        raise ValueError("stages must be a list of safe stage names")
+    if not isinstance(entry.get("input", True), bool):
+        raise ValueError("input must be true or false")
+    if ("url" in entry) == ("from" in entry):
+        raise ValueError("needs exactly one of url and from")
+    if "url" in entry:
+        _check_download(entry)
+    else:
+        _check_derived(entry)
+    if "time" in entry:
+        _require_jpeg(entry)
+        _check_time(entry["time"])
+
+
+def _require_text(entry: Entry, *fields: str) -> None:
+    for field in fields:
+        if not isinstance(entry.get(field), str) or not entry[field]:
+            raise ValueError(f"{field} is missing or not a text")
+
+
+def _require_jpeg(entry: Entry) -> None:
+    if kind_of(Path(entry["file"])) != "jpeg":
+        raise ValueError("a derived photo and a photo with time must be a JPEG file")
+
+
+def _check_download(entry: Entry) -> None:
+    _require_text(entry, "url", "sha256", "page", "license", "license_url", "author")
+    spec_of(entry)  # https, 64 hex digits, a positive size
+    if entry["size"] > MAX_SIZE:
+        raise ValueError(f"size is over {MAX_SIZE} bytes")
+
+
+def _check_derived(entry: Entry) -> None:
+    _require_text(entry, "from")
+    _require_jpeg(entry)
+    ops = entry.get("ops")
+    if not isinstance(ops, list):
+        raise ValueError("ops must be a list of operations")
+    for op in ops:
+        if not isinstance(op, dict) or not isinstance(op.get("op"), str) or op["op"] not in OPS:
+            raise ValueError(f"unknown op in {op!r}")
+        name, values = op["op"], {key: value for key, value in op.items() if key != "op"}
+        if set(values) != set(OPS[name]):
+            raise ValueError(f"op {name} takes: {', '.join(OPS[name])}")
+        if name == "crop":
+            box = values["box"]
+            numbers = box if isinstance(box, list) and len(box) == 4 else [None]
+        else:
+            numbers = list(values.values())
+        if not all(isinstance(n, int | float) and not isinstance(n, bool) for n in numbers):
+            raise ValueError(f"op {name} has a value that is not a number (crop: four numbers)")
+
+
+def _check_time(stamp: object) -> None:
+    if not isinstance(stamp, str) or not TIME.fullmatch(stamp):
+        raise ValueError('time must be "YYYY:MM:DD HH:MM:SS[.ff]"')
+    try:
+        datetime.strptime(stamp[:19], "%Y:%m:%d %H:%M:%S")
+    except ValueError:
+        raise ValueError(f"time {stamp!r} is not a real date") from None
 
 
 def http_fetch(url: str, timeout: float) -> models.Response:
@@ -38,8 +149,9 @@ def http_fetch(url: str, timeout: float) -> models.Response:
     return response
 
 
-def download(entry: Entry, dest: Path, fetch: models.Fetch) -> None:
-    spec = models.ModelSpec(
+def spec_of(entry: Entry) -> models.ModelSpec:
+    """The download of an entry, for nightlab's downloader (ValueError if malformed)."""
+    return models.ModelSpec(
         name=entry["id"],
         url=entry["url"],
         sha256=entry["sha256"],
@@ -48,6 +160,10 @@ def download(entry: Entry, dest: Path, fetch: models.Fetch) -> None:
         license_url=entry["license_url"],
         source=entry["page"],
     )
+
+
+def download(entry: Entry, dest: Path, fetch: models.Fetch) -> None:
+    spec = spec_of(entry)
     deadline = models.download_deadline(spec.size)
     models._download(spec, dest, fetch, models.DEFAULT_TIMEOUT, deadline)
 
@@ -86,8 +202,12 @@ def main(
     )
     args = parser.parse_args(argv)
     root: Path = args.root
-    manifest = args.manifest.read_bytes()
-    photos: list[Entry] = tomllib.loads(manifest.decode("utf-8"))["photo"]
+    try:
+        photos = load(args.manifest)
+        manifest = args.manifest.read_bytes()
+    except (OSError, ValueError) as exc:
+        print(f"error: {args.manifest}: {exc}", file=sys.stderr)
+        return 2
 
     sources, inp, sets = root / "sources", root / "input", root / "sets"
     for folder in (sources, inp, sets):

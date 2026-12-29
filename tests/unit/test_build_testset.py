@@ -164,3 +164,98 @@ def test_copies_when_hard_links_fail(
     photo, source = root / "input" / "a-01.jpg", root / "sources" / "a-01.jpg"
     assert photo.read_bytes() == source.read_bytes()
     assert not os.path.samefile(photo, source)
+
+
+def valid() -> list[dict[str, Any]]:
+    """Two valid entries: a download and a photo derived from it."""
+    server = Server()
+    return [downloaded(server, "a-01"), derived("d-01", "a-01", [{"op": "gauss", "sigma": 2.0}])]
+
+
+def changed(index: int, remove: str = "", **values: Any) -> list[dict[str, Any]]:
+    photos = valid()
+    photos[index].update(values)
+    photos[index].pop(remove, None)
+    return photos
+
+
+INVALID = {
+    "id with a path": (changed(0, id="../a-01", file="../a-01.jpg"), "id"),
+    "hidden id": (changed(0, id=".a", file=".a.jpg"), "id"),
+    "file with a path": (changed(0, file="x/a-01.jpg"), "file"),
+    "stem is not the id": (changed(0, file="other.jpg"), "stem"),
+    "stage with a path": (changed(0, stages=["../up"]), "stage"),
+    "stages not a list": (changed(0, stages="cull"), "stages"),
+    "duplicate id": (changed(1, id="A-01", file="A-01.jpg"), "duplicate"),
+    "no purpose": (changed(0, remove="purpose"), "purpose"),
+    "no expect": (changed(1, remove="expect"), "expect"),
+    "input not a bool": (changed(0, input="no"), "input"),
+    "url not https": (changed(0, url="http://photos.example.org/a.jpg"), "https"),
+    "short sha256": (changed(0, sha256="ab12"), "sha256"),
+    "size zero": (changed(0, size=0), "size"),
+    "size not an integer": (changed(0, size="10"), "size"),
+    "size over 200 MB": (changed(0, size=200_000_001), "size"),
+    "no page": (changed(0, remove="page"), "page"),
+    "no license": (changed(0, remove="license"), "license"),
+    "no license_url": (changed(0, remove="license_url"), "license_url"),
+    "no author": (changed(0, remove="author"), "author"),
+    "url and from": (changed(0, **{"from": "a-01"}), "exactly one"),
+    "neither url nor from": (changed(0, remove="url"), "exactly one"),
+    "from nothing": (changed(1, **{"from": "a-99"}), "a-99"),
+    "from a derived photo": (changed(1, **{"from": "d-01"}), "d-01"),
+    "no ops": (changed(1, remove="ops"), "ops"),
+    "unknown op": (changed(1, ops=[{"op": "sharpen"}]), "sharpen"),
+    "missing op value": (changed(1, ops=[{"op": "gauss"}]), "gauss"),
+    "unknown op value": (changed(1, ops=[{"op": "ev", "ev": 1, "gain": 2}]), "ev"),
+    "op value not a number": (changed(1, ops=[{"op": "ev", "ev": "1"}]), "ev"),
+    "crop box of three": (changed(1, ops=[{"op": "crop", "box": [0, 0, 1]}]), "crop"),
+    "derived file not a JPEG": (changed(1, file="d-01.png"), "JPEG"),
+    "time on a RAW": (changed(0, file="a-01.ARW", time="2026:01:02 03:04:05"), "JPEG"),
+    "time in another format": (changed(0, time="2026-01-02 03:04:05"), "time"),
+    "impossible time": (changed(0, time="2026:13:02 03:04:05"), "time"),
+}
+
+
+@pytest.mark.parametrize(("photos", "word"), INVALID.values(), ids=INVALID.keys())
+def test_invalid_manifest_is_refused(
+    tmp_path: Path, photos: list[dict[str, Any]], word: str
+) -> None:
+    with pytest.raises(ValueError, match=word):
+        build_testset.load(write_manifest(tmp_path / "m.toml", *photos))
+
+
+def test_load_returns_the_entries(tmp_path: Path) -> None:
+    photos = valid()
+    assert build_testset.load(write_manifest(tmp_path / "m.toml", *photos)) == photos
+
+
+@pytest.mark.parametrize(
+    "text",
+    [None, "not toml [", "", "photo = 1", "photo = [1]"],
+    ids=["missing", "syntax", "empty", "not a list", "not a table"],
+)
+def test_unreadable_manifest_is_refused(
+    tmp_path: Path, root: Path, text: str | None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    manifest = tmp_path / "m.toml"
+    if text is not None:
+        manifest.write_text(text)
+
+    assert build_testset.main([str(root), "--manifest", str(manifest)]) == 2
+
+    assert capsys.readouterr().err.startswith("error: ")
+    assert not root.exists()
+
+
+def test_invalid_manifest_writes_and_downloads_nothing(
+    tmp_path: Path, root: Path, server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    good = downloaded(server, "a-01")
+    bad = downloaded(server, "a-02", sha256="nope")
+
+    assert build(tmp_path, server, good, bad) == 2
+
+    error = capsys.readouterr().err
+    assert error.startswith("error: ") and "a-02" in error and error.count("\n") == 1
+    assert not root.exists()
+    assert server.log == []
