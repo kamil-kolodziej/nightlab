@@ -201,6 +201,7 @@ INVALID = {
     "input not a bool": (changed(0, input="no"), "input"),
     "url not https": (changed(0, url="http://photos.example.org/a.jpg"), "https"),
     "short sha256": (changed(0, sha256="ab12"), "sha256"),
+    "no size": (changed(0, remove="size"), "size"),
     "size zero": (changed(0, size=0), "size"),
     "size not an integer": (changed(0, size="10"), "size"),
     "size over 200 MB": (changed(0, size=200_000_001), "size"),
@@ -217,6 +218,10 @@ INVALID = {
     "missing op value": (changed(1, ops=[{"op": "gauss"}]), "gauss"),
     "unknown op value": (changed(1, ops=[{"op": "ev", "ev": 1, "gain": 2}]), "ev"),
     "op value not a number": (changed(1, ops=[{"op": "ev", "ev": "1"}]), "ev"),
+    "motion length not whole": (
+        changed(1, ops=[{"op": "motion", "length": 4.5, "angle": 0}]),
+        "length",
+    ),
     "crop box of three": (changed(1, ops=[{"op": "crop", "box": [0, 0, 1]}]), "crop"),
     "derived file not a JPEG": (changed(1, file="d-01.png"), "JPEG"),
     "time on a RAW": (changed(0, file="a-01.ARW", time="2026:01:02 03:04:05"), "JPEG"),
@@ -818,3 +823,17 @@ def test_a_source_only_entry_may_expect_nothing(tmp_path: Path) -> None:
     photos = changed(0, input=False, expect="")
 
     assert build_testset.load(write_manifest(tmp_path / "m.toml", *photos)) == photos
+
+
+def test_a_source_that_cannot_be_stamped_can_still_be_derived_from(
+    tmp_path: Path, root: Path, server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    png = io.BytesIO()
+    Image.new("RGB", (40, 30), "grey").save(png, "PNG")  # not a JPEG despite its name
+    source = downloaded(server, "a-01", png.getvalue(), time=STAMP)
+
+    assert build(tmp_path, server, source, derived("d-01", "a-01", [])) == 1
+
+    assert sorted(p.name for p in (root / "input").iterdir()) == ["d-01.jpg"]
+    err = capsys.readouterr().err
+    assert "left out a-01: not a JPEG file" in err and "d-01" not in err

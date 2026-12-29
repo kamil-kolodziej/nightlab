@@ -124,6 +124,8 @@ def _require_jpeg(entry: Entry) -> None:
 
 def _check_download(entry: Entry) -> None:
     _require_text(entry, "url", "sha256", "page", "license", "license_url", "author")
+    if "size" not in entry:
+        raise ValueError("size is missing")
     spec_of(entry)  # https, 64 hex digits, a positive size
     if entry["size"] > MAX_SIZE:
         raise ValueError(f"size is over {MAX_SIZE} bytes")
@@ -148,6 +150,8 @@ def _check_derived(entry: Entry) -> None:
             numbers = list(values.values())
         if not all(isinstance(n, int | float) and not isinstance(n, bool) for n in numbers):
             raise ValueError(f"op {name} has a value that is not a number (crop: four numbers)")
+        if name == "motion" and not isinstance(values["length"], int):
+            raise ValueError("op motion: length must be a whole number of pixels")
 
 
 def _check_time(stamp: object) -> None:
@@ -163,8 +167,7 @@ def http_fetch(url: str, timeout: float) -> models.Response:
     """Like nightlab's own download fetch (https only), with a User-Agent that says who asks."""
     opener = urllib.request.build_opener(models.HttpsOnlyRedirectHandler)
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    response: models.Response = opener.open(request, timeout=timeout)
-    return response
+    return models._UrllibResponse(opener.open(request, timeout=timeout))
 
 
 def spec_of(entry: Entry) -> models.ModelSpec:
@@ -379,13 +382,14 @@ def build_input(
 ) -> list[Entry]:
     """Put the photos into `inp`; returns those that made it, adds the others to `failed`."""
     by_id = {entry["id"]: entry for entry in photos}
+    not_downloaded = set(failed)
     built = []
     for entry in photos:
         if not entry.get("input", True):
             continue
         pid, dest = entry["id"], inp / entry["file"]
         source = by_id[entry.get("from", pid)]
-        if pid not in failed and source["id"] in failed:
+        if pid not in failed and source["id"] in not_downloaded:
             failed[pid] = f"its source {source['id']} was not downloaded"
         if pid not in failed:
             try:
