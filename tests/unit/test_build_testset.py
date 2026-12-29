@@ -217,6 +217,17 @@ INVALID = {
     "no license": (changed(0, remove="license"), "license"),
     "no license_url": (changed(0, remove="license_url"), "license_url"),
     "no author": (changed(0, remove="author"), "author"),
+    "empty title": (changed(0, title=""), "title"),
+    "title not a text": (changed(0, title=5), "title"),
+    "empty camera": (changed(0, camera=""), "camera"),
+    "camera not a text": (changed(1, camera=["A7"]), "camera"),
+    "page not https": (changed(0, page="http://photos.example.org/a"), "page"),
+    "license_url not https": (changed(0, license_url="javascript:alert(1)"), "license_url"),
+    **{
+        f"{field} with {char!r}": (changed(0, **{field: f"https://example.org/a{char}b"}), field)
+        for field in ("page", "license_url")
+        for char in ("\n", "\t", "\x1b", "\u2028", "\u200b", "<", ">", "|")
+    },
     "url and from": (changed(0, **{"from": "a-01"}), "exactly one"),
     "neither url nor from": (changed(0, remove="url"), "exactly one"),
     "from nothing": (changed(1, **{"from": "a-99"}), "a-99"),
@@ -1010,3 +1021,36 @@ def test_a_file_in_the_place_of_a_set_is_named_and_kept(
     assert links(root) == ["local.sky/a-01.jpg", "local.sky/a-02.jpg"]
     err = capsys.readouterr().err
     assert err.splitlines() == ["in the way, not touched: sets/cull.blur"]
+
+
+def test_control_characters_of_a_url_are_escaped_on_screen(
+    tmp_path: Path, server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    url = "https://photos.example.org/\x1b[2J.jpg"
+    entry = downloaded(server, "a-01", url=url)
+    server.files[url] = server.files["https://photos.example.org/a-01.jpg"]
+
+    assert build(tmp_path, server, entry) == 0
+
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and r"download a-01: https://photos.example.org/\x1b[2J.jpg" in out
+
+
+def test_control_characters_of_a_validation_error_are_escaped(
+    tmp_path: Path, server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    entry = downloaded(server, "a-01", id="a\x1b[2J")
+
+    assert build(tmp_path, server, entry) == 2
+
+    err = capsys.readouterr().err
+    assert "\x1b" not in err and r"a\x1b[2J" in err
+
+
+def test_attribution_escapes_html(tmp_path: Path, root: Path, server: Server) -> None:
+    entry = downloaded(server, "a-01", title="<img src=x>", author="<b>")
+
+    assert build(tmp_path, server, entry) == 0
+
+    row = (root / "ATTRIBUTION.md").read_text().splitlines()[-1]
+    assert r"[\<img src=x>](" in row and r"| \<b> |" in row

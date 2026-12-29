@@ -18,6 +18,7 @@ import shutil
 import sys
 import time
 import tomllib
+import unicodedata
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Sequence
@@ -89,6 +90,7 @@ def check_entry(entry: Entry) -> None:
     for field in ("purpose", "expect"):  # empty for a photo that is only a source
         if not isinstance(entry.get(field), str):
             raise ValueError(f"{field} is missing or not a text")
+    _require_text(entry, *(field for field in ("title", "camera") if field in entry))
     for field in ("id", "file"):
         if not SAFE_NAME.fullmatch(entry[field]):
             raise ValueError(f"{field} {entry[field]!r} is not a safe name")
@@ -130,6 +132,19 @@ def _check_download(entry: Entry) -> None:
     spec_of(entry)  # https, 64 hex digits, a positive size
     if entry["size"] > MAX_SIZE:
         raise ValueError(f"size is over {MAX_SIZE} bytes")
+    for field in ("page", "license_url"):  # they go into the links of ATTRIBUTION.md
+        _check_link(entry, field)
+
+
+def _check_link(entry: Entry, field: str) -> None:
+    value = entry[field]
+    bad = any(
+        char in "<>|"
+        or (char != " " and (char.isspace() or unicodedata.category(char).startswith("C")))
+        for char in value
+    )
+    if bad or urlsplit(value).scheme != "https":
+        raise ValueError(f"{field} must be an https address on one line, without <, > or |")
 
 
 def _check_derived(entry: Entry) -> None:
@@ -251,7 +266,7 @@ def download_all(
             if requested:
                 sleep(PAUSE)
             requested = True
-            print(f"download {entry['id']}: {spec.url}", flush=True)
+            print(f"download {entry['id']}: {escape_control(spec.url)}", flush=True)
             try:
                 if not download(spec, dest, fetch, sleep):
                     busy.add(host)
@@ -490,7 +505,7 @@ def capture_time_warnings(built: list[Entry], inp: Path) -> list[str]:
 
 def _cell(text: str) -> str:
     """A text for a cell or a link label of a Markdown table."""
-    return re.sub(r"([\\\[\]|])", r"\\\1", " ".join(text.split()))
+    return re.sub(r"([\\\[\]|<])", r"\\\1", " ".join(text.split()))
 
 
 def attribution(photos: list[Entry]) -> str:
@@ -538,7 +553,7 @@ def main(
         photos = load(args.manifest)
         manifest = args.manifest.read_bytes()
     except (OSError, ValueError) as exc:
-        print(f"error: {args.manifest}: {exc}", file=sys.stderr)
+        print(f"error: {args.manifest}: {escape_control(str(exc))}", file=sys.stderr)
         return 2
     if not is_test_set(root):
         print(f"error: {root} is not a test set (not empty, no sources/ folder)", file=sys.stderr)
