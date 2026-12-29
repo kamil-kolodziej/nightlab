@@ -88,3 +88,40 @@ def test_a_bright_smooth_patch_is_not_lowered() -> None:
     # the whole patch, edges included: an edge against something dark is not texture
     assert mean_ev(region(after, PATCH)) == pytest.approx(mean_ev(region(before, PATCH)), abs=0.1)
     np.testing.assert_allclose(region(after, INSIDE), region(before, INSIDE), rtol=0.01)
+
+
+def test_a_dark_surround_beyond_the_reach_of_the_filter_is_unchanged() -> None:
+    before = scene()
+    after = recover_highlights(before.copy())
+    # the patch starts at column 200 and the window radius is 12 px (2 % of 600)
+    np.testing.assert_array_equal(after[:, :130], before[:, :130])
+    np.testing.assert_array_equal(after[:, -130:], before[:, -130:])
+
+
+def test_the_channel_ratios_are_kept() -> None:
+    before = scene() * np.array([0.6, 1.0, 1.4], dtype=np.float32)
+    after = recover_highlights(before.copy())
+    factors = after / before
+    assert factors.min() < 0.5  # something was changed, or the check below means nothing
+    np.testing.assert_allclose(factors, factors[..., 1:2].repeat(3, axis=2), rtol=1e-5)
+
+
+@pytest.mark.parametrize("shape", [(1, 1), (1, 7), (7, 1), (1, 3000), (3000, 1), (40, 60)])
+def test_the_result_is_finite_for_extreme_values_and_tiny_images(shape: tuple[int, int]) -> None:
+    values = np.array([0.0, -1.0, 1e4, 2.0, 0.4, 1e-12], dtype=np.float32)
+    rng = np.random.default_rng(3)
+    image = rng.choice(values, size=(*shape, 3))
+    out = recover_highlights(image.copy())
+    assert out.shape == image.shape and out.dtype == np.float32
+    assert np.isfinite(out).all()
+    np.testing.assert_array_equal(out[image == 0], 0)
+
+
+def test_the_same_scene_changes_alike_at_every_size() -> None:
+    # both sides of the reduced copy: 600 px is used as it is, 2400 px is reduced to 1024
+    changes = []
+    for height, width in ((400, 600), (1600, 2400)):
+        before = scene(height=height, width=width)
+        after = recover_highlights(before.copy())
+        changes.append(mean_ev(region(after, INSIDE)) - mean_ev(region(before, INSIDE)))
+    assert changes[1] == pytest.approx(changes[0], abs=0.15)
