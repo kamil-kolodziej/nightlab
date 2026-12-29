@@ -220,3 +220,24 @@ def test_output_tiff_carries_srgb_profile(
     raw.write_bytes(b"x")
     out = BasicDevelop().run(raw, tmp_path, ctx_factory({}, [], "raw"))
     assert read_icc_profile(out) is not None
+
+
+def test_run_recovers_bright_highlights_before_the_curve(
+    tmp_path: Path,
+    ctx_factory: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # a textured bright patch in a dark scene: the exposure gain takes it far above 1
+    rng = np.random.default_rng(1)
+    lin = np.full((200, 300, 3), 0.01, dtype=np.float32)
+    lin[60:140, 100:200] = 0.4 * np.exp2(rng.uniform(-0.6, 0.6, (20, 25, 1))).repeat(4, 0).repeat(
+        4, 1
+    )
+    monkeypatch.setattr(develop_basic, "decode_raw", lambda path: lin.copy())
+    raw = tmp_path / "A.ARW"
+    raw.write_bytes(b"x")
+    out = BasicDevelop().run(raw, tmp_path, ctx_factory({}, [], "raw"))
+    patch = read_image(out)[80:120, 130:170].astype(np.float32) / 65535
+    # without the recovery the patch is flat near white (mean luma 0.96, deviation 0.02)
+    assert patch.mean() < 0.9
+    assert luminance(patch).std() > 0.05

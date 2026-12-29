@@ -1,4 +1,5 @@
-"""`basic` develop tool: LibRaw demosaic, auto exposure, filmic curve, sRGB, denoise."""
+"""`basic` develop tool: LibRaw demosaic, auto exposure, highlight recovery, filmic curve,
+sRGB, denoise."""
 
 import logging
 import math
@@ -15,6 +16,7 @@ from nightlab.onnx_runtime import get_session
 from nightlab.tools.base import ToolContext, check_unknown_options, is_nan
 from nightlab.tools.colour import from_oklab, luminance, saturate, srgb_encode, to_oklab
 from nightlab.tools.exif import read_metadata
+from nightlab.tools.highlights import recover_highlights
 from nightlab.tools.imageio import F32, U16, check_pixels, from_float, write_tiff16
 from nightlab.tools.lens import apply_lens_correction
 from nightlab.tools.rawdenoise import (
@@ -490,6 +492,7 @@ class BasicDevelop:
         ctx.logger.debug(
             "%s: auto exposure gain %.3f (%.2f EV)", ctx.photo_id, gain, math.log2(gain)
         )
+        exposed = recover_highlights(exposed)
         encoded = srgb_encode(tonemap(exposed))
         del exposed
         img16 = from_float(encoded, np.uint16)
