@@ -259,3 +259,39 @@ def test_invalid_manifest_writes_and_downloads_nothing(
     assert error.startswith("error: ") and "a-02" in error and error.count("\n") == 1
     assert not root.exists()
     assert server.log == []
+
+
+@pytest.mark.parametrize("content", ["a file", "a folder"])
+def test_refuses_a_folder_that_is_not_a_test_set(
+    tmp_path: Path, root: Path, server: Server, content: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root.mkdir()
+    if content == "a file":
+        (root / "notes.txt").write_text("mine")
+    else:
+        (root / "input").mkdir()
+    before = sorted(root.rglob("*"))
+
+    assert build(tmp_path, server, downloaded(server, "a-01")) == 2
+
+    assert "not a test set" in capsys.readouterr().err
+    assert sorted(root.rglob("*")) == before
+    assert server.log == []
+
+
+def test_refuses_a_root_that_is_a_file(tmp_path: Path, root: Path, server: Server) -> None:
+    root.write_text("mine")
+
+    assert build(tmp_path, server, downloaded(server, "a-01")) == 2
+
+    assert root.read_text() == "mine"
+
+
+def test_builds_into_an_empty_folder_and_again(
+    tmp_path: Path, root: Path, server: Server
+) -> None:
+    root.mkdir()
+    entry = downloaded(server, "a-01")
+
+    assert build(tmp_path, server, entry) == 0
+    assert build(tmp_path, server, entry) == 0

@@ -189,6 +189,13 @@ def write_atomic(dest: Path, data: bytes) -> None:
     os.replace(tmp, dest)
 
 
+def is_test_set(root: Path) -> bool:
+    """May the builder write here: a new folder, an empty one or an earlier test set."""
+    if not root.exists():
+        return True
+    return root.is_dir() and ((root / "sources").is_dir() or not any(root.iterdir()))
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -208,6 +215,11 @@ def main(
     except (OSError, ValueError) as exc:
         print(f"error: {args.manifest}: {exc}", file=sys.stderr)
         return 2
+    if not is_test_set(root):
+        print(
+            f"error: {root} is not a test set (not empty, no sources/ folder)", file=sys.stderr
+        )
+        return 2
 
     sources, inp, sets = root / "sources", root / "input", root / "sets"
     for folder in (sources, inp, sets):
@@ -219,7 +231,9 @@ def main(
         link_or_copy(sources / entry["file"], inp / entry["file"])
         for stage in entry["stages"]:
             (sets / stage).mkdir(exist_ok=True)
-            (sets / stage / entry["file"]).symlink_to(Path("../../input") / entry["file"])
+            link = sets / stage / entry["file"]
+            if not link.is_symlink():
+                link.symlink_to(Path("../../input") / entry["file"])
     write_atomic(root / MANIFEST, manifest)
     raw = sum(1 for entry in wanted if kind_of(Path(entry["file"])) == "raw")
     print(f"done: {len(wanted)} photos ({raw} RAW) in {root}")
