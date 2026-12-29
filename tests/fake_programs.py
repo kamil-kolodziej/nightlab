@@ -87,7 +87,7 @@ cat "$FAKE_JSON"
 #: $FAKE_MODE: ok, die (exits at once), hang (never healthy), slow (503 for two polls),
 #: $FAKE_ANSWER: the JSON text returned as the model's answer.
 #: $FAKE_NO_GPU: prints to stderr, before listening, what llama.cpp prints when it finds no
-#: usable GPU.
+#: usable GPU: about --gpu-layers, or about --gpu-layers-draft if the value is "draft".
 LLAMA_SERVER = r"""#!__PYTHON__
 import json, os, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -106,7 +106,7 @@ else:
 with open(os.environ["FAKE_PID_FILE"], "w") as handle:
     handle.write(f"{os.getpid()} {child.pid}\n")
 if os.environ.get("FAKE_NO_GPU"):
-    option = "--gpu-layers"
+    option = "--gpu-layers-draft" if os.environ["FAKE_NO_GPU"] == "draft" else "--gpu-layers"
     sys.stderr.write(
         f"warning: no usable GPU found, {option} option will be ignored\n"
         "warning: one possible reason is that llama.cpp was compiled without GPU support\n"

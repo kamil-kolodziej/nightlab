@@ -384,6 +384,19 @@ def test_the_missing_gpu_is_reported_without_waiting_for_the_model(
     assert_gone(*(int(x) for x in fake_server["pids"].read_text().split()))
 
 
+def test_the_warning_about_draft_model_layers_is_not_a_missing_gpu(
+    fake_server: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_NO_GPU", "draft")
+    instance = make_server(fake_server, tmp_path)
+    instance.start_timeout = 10
+    try:
+        instance.start()
+    finally:
+        instance.stop()
+    assert b"--gpu-layers-draft option" in (tmp_path / "server.log").read_bytes()
+
+
 # ----------------------------------------------------------- stale server after SIGKILL
 def spawn_stale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Path]:
     install_llama_server(tmp_path, monkeypatch)
