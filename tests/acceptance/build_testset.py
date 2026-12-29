@@ -8,6 +8,7 @@ harness. The fields of a manifest entry are described at the top of `testset-man
 """
 
 import argparse
+import dataclasses
 import http.client
 import math
 import os
@@ -25,10 +26,12 @@ from typing import Any
 
 import cv2
 import numpy as np
+from PIL import ExifTags, Image
 
 from nightlab import models
 from nightlab.fileops import umask_mode
 from nightlab.kinds import kind_of
+from nightlab.tools.exif import build_exif, read_file_metadata
 
 MANIFEST = "testset-manifest.toml"
 USER_AGENT = (
@@ -51,6 +54,7 @@ OPS: dict[str, tuple[str, ...]] = {
     "rotate": ("deg",),
     "jpeg_quality": ("quality",),
 }
+GPS_TIME_TAGS = (7, 29)  # GPSTimeStamp, GPSDateStamp
 TIME = re.compile(r"\d{4}:\d\d:\d\d \d\d:\d\d:\d\d(\.\d+)?", re.ASCII)
 
 Entry = dict[str, Any]
@@ -281,6 +285,54 @@ PIXEL_OPS: dict[str, Callable[..., np.ndarray]] = {
 }
 
 
+def camera_exif(source: Path, stamp: str | None, orientation: int) -> Image.Exif:
+    """The camera EXIF of `source`, with the capture time `stamp` or none at all."""
+    meta = read_file_metadata(source)
+    main, _, digits = (stamp or "").partition(".")
+    meta = dataclasses.replace(
+        meta,
+        datetime=None,
+        datetime_original=main or None,
+        datetime_digitized=main or None,
+        offset_time_original=None,
+        offset_time_digitized=None,
+        gps=tuple(item for item in meta.gps if item[0] not in GPS_TIME_TAGS),
+    )
+    exif = build_exif(meta)
+    exif[ExifTags.Base.Orientation] = orientation
+    if digits:
+        sub = exif.get_ifd(ExifTags.IFD.Exif)
+        sub[ExifTags.Base.SubsecTimeOriginal] = digits
+        sub[ExifTags.Base.SubsecTimeDigitized] = digits
+    return exif
+
+
+def with_exif(jpeg: bytes, exif: Image.Exif) -> bytes:
+    """`jpeg` with its Exif APP1 segment replaced; the image data stays byte for byte."""
+    if not jpeg.startswith(b"\xff\xd8"):
+        raise ValueError("not a JPEG file")
+    payload = exif.tobytes()
+    segment = b"\xff\xe1" + (len(payload) + 2).to_bytes(2, "big") + payload
+    kept: list[bytes] = []
+    pos = 2
+    while jpeg[pos : pos + 1] == b"\xff" and jpeg[pos + 1 : pos + 2] != b"\xda":  # to the scan
+        end = pos + 2 + int.from_bytes(jpeg[pos + 2 : pos + 4], "big")
+        part = jpeg[pos:end]
+        if not (part.startswith(b"\xff\xe1") and part[4:10] == b"Exif\0\0"):
+            kept.append(part)
+        pos = end
+    after_jfif = 1 if kept and kept[0].startswith(b"\xff\xe0") else 0
+    kept.insert(after_jfif, segment)
+    return jpeg[:2] + b"".join(kept) + jpeg[pos:]
+
+
+def stamped(source: Path, stamp: str) -> bytes:
+    """The photo with the capture time `stamp`: only its EXIF segment is rewritten."""
+    with Image.open(source) as image:
+        orientation = image.getexif().get(ExifTags.Base.Orientation, 1)
+    return with_exif(source.read_bytes(), camera_exif(source, stamp, orientation))
+
+
 def derive(entry: Entry, source: Path) -> bytes:
     """The JPEG of a derived photo: the source upright, the operations applied in order."""
     img: np.ndarray | None = cv2.imread(str(source), cv2.IMREAD_COLOR)  # applies the orientation
@@ -296,7 +348,7 @@ def derive(entry: Entry, source: Path) -> bytes:
     ok, encoded = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
     if not ok:
         raise ValueError("cannot encode the JPEG")
-    return encoded.tobytes()
+    return with_exif(encoded.tobytes(), camera_exif(source, entry.get("time"), 1))
 
 
 def link_or_copy(source: Path, dest: Path) -> None:
@@ -337,6 +389,8 @@ def build_input(
             try:
                 if "from" in entry:
                     write_atomic(dest, derive(entry, sources / source["file"]))
+                elif "time" in entry:
+                    write_atomic(dest, stamped(sources / entry["file"], entry["time"]))
                 else:
                     link_or_copy(sources / entry["file"], dest)
                 built.append(entry)

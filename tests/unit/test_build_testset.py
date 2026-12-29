@@ -6,6 +6,7 @@ import json
 import os
 import urllib.error
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from email.message import Message
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,9 @@ from typing import Any
 import numpy as np
 import pytest
 from PIL import ExifTags, Image
+from PIL.TiffImagePlugin import IFDRational
+
+from nightlab.tools.exif import read_capture_timestamp
 
 from tests.acceptance import build_testset
 
@@ -525,3 +529,118 @@ def test_a_photo_whose_new_source_fails_does_not_keep_the_old_file(
 
     assert list((root / "input").iterdir()) == []
     assert list((root / "sets" / "cull.blur").iterdir()) == []
+
+
+BASE = ExifTags.Base
+CAMERA_TAGS = {BASE.Make: "SONY", BASE.Model: "ILCE-6400"}
+EXPOSURE_TAGS = {
+    BASE.LensModel: "E PZ 16-50mm F3.5-5.6 OSS II",
+    BASE.ISOSpeedRatings: 800,
+    BASE.ExposureTime: IFDRational(1, 250),
+    BASE.FNumber: IFDRational(28, 10),
+    BASE.FocalLength: IFDRational(35, 1),
+}
+TIME_TAGS = {
+    BASE.DateTimeOriginal: "2020:05:06 07:08:09",
+    BASE.DateTimeDigitized: "2020:05:06 07:08:09",
+    BASE.SubsecTimeOriginal: "55",
+    BASE.SubsecTimeDigitized: "55",
+    BASE.OffsetTimeOriginal: "+02:00",
+}
+LATITUDE = (IFDRational(50, 1), IFDRational(3, 1), IFDRational(30, 1))
+
+
+def camera_jpeg() -> bytes:
+    """A photo as a camera writes it: stored sideways, with exposure, time and position."""
+    exif = Image.Exif()
+    exif.update(CAMERA_TAGS | {BASE.Orientation: 6, BASE.DateTime: "2020:05:06 07:08:09"})
+    exif.get_ifd(ExifTags.IFD.Exif).update(EXPOSURE_TAGS | TIME_TAGS)
+    exif.get_ifd(ExifTags.IFD.GPSInfo).update(
+        {1: "N", 2: LATITUDE, 7: LATITUDE, 29: "2020:05:06"}
+    )
+    out = io.BytesIO()
+    Image.new("RGB", (64, 48), "grey").save(out, "JPEG", exif=exif, comment=b"kept")
+    return out.getvalue()
+
+
+def tags_of(path: Path) -> tuple[dict[int, Any], dict[int, Any], dict[int, Any]]:
+    exif = Image.open(path).getexif()
+    return (
+        dict(exif),
+        dict(exif.get_ifd(ExifTags.IFD.Exif)),
+        dict(exif.get_ifd(ExifTags.IFD.GPSInfo)),
+    )
+
+
+def test_derived_photo_has_the_camera_exif_and_no_capture_time(
+    tmp_path: Path, root: Path, server: Server
+) -> None:
+    source = downloaded(server, "a-01", camera_jpeg())
+
+    assert build(tmp_path, server, source, derived("d-01", "a-01", [])) == 0
+
+    photo = root / "input" / "d-01.jpg"
+    image, exposure, gps = tags_of(photo)
+    assert image.items() >= (CAMERA_TAGS | {BASE.Orientation: 1}).items()
+    assert exposure.items() >= EXPOSURE_TAGS.items()
+    assert gps[1] == "N" and gps[2] == LATITUDE
+    assert BASE.DateTime not in image and not TIME_TAGS.keys() & exposure.keys()
+    assert 7 not in gps and 29 not in gps  # the GPS time is a capture time too
+    assert read_capture_timestamp([photo]) is None
+    assert Image.open(photo).size == (48, 64)
+
+
+STAMP = "2026:12:06 10:00:00.50"
+SECONDS = datetime(2026, 12, 6, 10, 0, 0, tzinfo=UTC).timestamp()
+
+
+@pytest.mark.parametrize(("stamp", "extra"), [(STAMP, 0.5), (STAMP[:19], 0.0)])
+def test_derived_photo_with_time(
+    tmp_path: Path, root: Path, server: Server, stamp: str, extra: float
+) -> None:
+    source = downloaded(server, "a-01", camera_jpeg())
+    entry = derived("d-01", "a-01", [], time=stamp)
+
+    assert build(tmp_path, server, source, entry) == 0
+
+    assert read_capture_timestamp([root / "input" / "d-01.jpg"]) == SECONDS + extra
+
+
+def without_exif(data: bytes) -> bytes:
+    """The JPEG with the Exif segment cut out."""
+    start = data.index(b"Exif\0\0") - 4
+    assert data[start : start + 2] == b"\xff\xe1"
+    end = start + 2 + int.from_bytes(data[start + 2 : start + 4], "big")
+    return data[:start] + data[end:]
+
+
+def test_time_rewrites_only_the_exif_of_a_downloaded_photo(
+    tmp_path: Path, root: Path, server: Server
+) -> None:
+    data = camera_jpeg()
+    entry = downloaded(server, "a-01", data, time=STAMP)
+
+    assert build(tmp_path, server, entry) == 0
+    assert build(tmp_path, server, entry) == 0
+
+    photo, source = root / "input" / "a-01.jpg", root / "sources" / "a-01.jpg"
+    assert source.read_bytes() == data  # never written through a link
+    assert not os.path.samefile(photo, source)
+    assert without_exif(photo.read_bytes()) == without_exif(data)
+    assert read_capture_timestamp([photo]) == SECONDS + 0.5
+    image, exposure, _ = tags_of(photo)
+    assert image.items() >= (CAMERA_TAGS | {BASE.Orientation: 6}).items()  # pixels as before
+    assert exposure.items() >= EXPOSURE_TAGS.items()
+
+
+def test_time_added_to_a_linked_photo_leaves_the_source(
+    tmp_path: Path, root: Path, server: Server
+) -> None:
+    data = camera_jpeg()
+    entry = downloaded(server, "a-01", data)
+    assert build(tmp_path, server, entry) == 0
+
+    assert build(tmp_path, server, entry | {"time": STAMP}) == 0
+
+    assert (root / "sources" / "a-01.jpg").read_bytes() == data
+    assert read_capture_timestamp([root / "input" / "a-01.jpg"]) == SECONDS + 0.5
