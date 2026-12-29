@@ -1,4 +1,4 @@
-"""Acceptance test on a private test set of real photos (see `harness.py`).
+"""Acceptance test on a set of real photos, the shipped one or your own (see `harness.py`).
 
     NIGHTLAB_TESTSET=/path/to/set uv run pytest tests/acceptance
     NIGHTLAB_TESTSET_REPORT=/path/to/report.json   # also check a full run's report.json

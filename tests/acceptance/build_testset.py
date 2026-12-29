@@ -410,7 +410,7 @@ def link_or_copy(source: Path, dest: Path) -> None:
     tmp.unlink(missing_ok=True)
     try:
         try:
-            os.link(source, tmp)
+            os.link(os.path.realpath(source), tmp)  # a link of the file, not of a symlink
         except OSError:
             shutil.copyfile(source, tmp)
         os.replace(tmp, dest)
@@ -566,6 +566,7 @@ def main(
             return 2
     for folder in (sources, inp, sets):
         folder.mkdir(parents=True, exist_ok=True)
+    models._sweep_stale_downloads(sources)  # temporary files of an interrupted run
     failed = download_all(photos, sources, fetch, sleep)
     built = build_input(photos, sources, inp, failed)
     in_the_way = link_sets(built, sets)

@@ -880,8 +880,12 @@ def test_the_shipped_manifest_is_valid_and_freely_licensed() -> None:
     photos = build_testset.load(ACCEPTANCE / "testset-manifest.toml")
 
     assert harness.load_expectations(ACCEPTANCE)
-    licences = {photo["license"] for photo in photos if "url" in photo}
+    downloads = [photo for photo in photos if "url" in photo]
+    licences = {photo["license"] for photo in downloads}
     assert licences and all(re.fullmatch(r"CC0 1\.0|CC BY \d\.\d", item) for item in licences)
+    # real values, not placeholders
+    assert not [photo["id"] for photo in downloads if photo["size"] < 10_000]
+    assert len({photo["sha256"].lower() for photo in downloads}) == len(downloads)
 
 
 @pytest.mark.parametrize("name", ["testset-manifest.toml", "pipeline-light.toml"])
@@ -1054,3 +1058,33 @@ def test_attribution_escapes_html(tmp_path: Path, root: Path, server: Server) ->
 
     row = (root / "ATTRIBUTION.md").read_text().splitlines()[-1]
     assert r"[\<img src=x>](" in row and r"| \<b> |" in row
+
+
+def test_a_symlinked_source_gives_a_hard_link_of_the_file(
+    tmp_path: Path, root: Path, server: Server
+) -> None:
+    entry = downloaded(server, "a-01")
+    assert build(tmp_path, server, entry) == 0
+    source, photo = root / "sources" / "a-01.jpg", root / "input" / "a-01.jpg"
+    source.rename(tmp_path / "elsewhere.jpg")
+    source.symlink_to(tmp_path / "elsewhere.jpg")
+    photo.unlink()
+
+    assert build(tmp_path, server, entry) == 0
+    assert build(tmp_path, server, entry) == 0
+
+    assert not photo.is_symlink() and os.path.samefile(photo, tmp_path / "elsewhere.jpg")
+    assert [p.name for p in (root / "input").iterdir()] == ["a-01.jpg"]
+
+
+def test_sweeps_what_an_interrupted_download_left(
+    tmp_path: Path, root: Path, server: Server
+) -> None:
+    (root / "sources").mkdir(parents=True)
+    (root / "sources" / ".tmp-abcd1234").write_bytes(b"half a photo")
+    (root / "sources" / "notes.txt").write_text("mine")
+
+    assert build(tmp_path, server, downloaded(server, "a-01")) == 0
+
+    names = sorted(p.name for p in (root / "sources").iterdir())
+    assert names == ["a-01.jpg", "notes.txt"]
