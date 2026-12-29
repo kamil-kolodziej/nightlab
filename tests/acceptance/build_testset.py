@@ -10,6 +10,7 @@ harness. The fields of a manifest entry are described at the top of `testset-man
 import argparse
 import dataclasses
 import http.client
+import itertools
 import math
 import os
 import re
@@ -32,7 +33,7 @@ from nightlab import models
 from nightlab.fileops import umask_mode
 from nightlab.kinds import kind_of
 from nightlab.report import escape_control
-from nightlab.tools.exif import build_exif, read_file_metadata
+from nightlab.tools.exif import build_exif, read_capture_timestamp, read_file_metadata
 
 MANIFEST = "testset-manifest.toml"
 USER_AGENT = (
@@ -56,6 +57,7 @@ OPS: dict[str, tuple[str, ...]] = {
     "jpeg_quality": ("quality",),
 }
 GPS_TIME_TAGS = (7, 29)  # GPSTimeStamp, GPSDateStamp
+SERIES_GAP = 10  # seconds; closer capture times are warned about
 TIME = re.compile(r"\d{4}:\d\d:\d\d \d\d:\d\d:\d\d(\.\d+)?", re.ASCII)
 
 Entry = dict[str, Any]
@@ -428,6 +430,20 @@ def link_sets(built: list[Entry], sets: Path) -> list[Path]:
     return in_the_way
 
 
+def capture_time_warnings(built: list[Entry], inp: Path) -> list[str]:
+    """Photos taken close together would be judged as one series: name the unintended ones."""
+    timed = []
+    for entry in built:
+        seconds = read_capture_timestamp([inp / entry["file"]])
+        if seconds is not None:
+            timed.append((seconds, entry["id"], "time" in entry))
+    return [
+        f"capture times of {a} and {b} are {later - earlier:.1f} s apart"
+        for (earlier, a, meant_a), (later, b, meant_b) in itertools.combinations(sorted(timed), 2)
+        if later - earlier < SERIES_GAP and not (meant_a and meant_b)
+    ]
+
+
 def is_test_set(root: Path) -> bool:
     """May the builder write here: a new folder, an empty one or an earlier test set."""
     if not root.exists():
@@ -469,6 +485,8 @@ def main(
     known = {entry["file"] for entry in photos if entry.get("input", True)}
     unknown = sorted(path for path in inp.iterdir() if path.name not in known)
     write_atomic(root / MANIFEST, manifest)
+    for message in capture_time_warnings(built, inp):
+        print(f"warning: {message}")
     raw = sum(1 for entry in built if kind_of(Path(entry["file"])) == "raw")
     print(f"done: {len(built)} photos ({raw} RAW) in {root}")
     for path in unknown:

@@ -60,7 +60,7 @@ def jpeg(seed: int = 0, exif: Image.Exif | None = None, size: tuple[int, int] = 
     """A small noise JPEG."""
     pixels = np.random.default_rng(seed).integers(0, 256, (size[1], size[0], 3), dtype=np.uint8)
     out = io.BytesIO()
-    Image.fromarray(pixels).save(out, "JPEG", quality=90, exif=exif or Image.Exif())
+    Image.fromarray(pixels).save(out, "JPEG", quality=90, exif=Image.Exif() if exif is None else exif)
     return out.getvalue()
 
 
@@ -724,3 +724,34 @@ def test_repairs_a_link_that_points_elsewhere(
     assert build(tmp_path, server, entry) == 0
 
     assert os.readlink(link) == "../../input/a-01.jpg"
+
+
+def timed_jpeg(stamp: str) -> bytes:
+    exif = Image.Exif()
+    exif.get_ifd(ExifTags.IFD.Exif)[BASE.DateTimeOriginal] = stamp
+    return jpeg(exif=exif)
+
+
+def test_warns_about_capture_times_close_together(
+    tmp_path: Path, server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photos = [
+        downloaded(server, "a-01", timed_jpeg("2020:01:01 10:00:00")),
+        downloaded(server, "a-02", timed_jpeg("2020:01:01 10:00:09")),
+        downloaded(server, "a-03", timed_jpeg("2020:01:01 10:00:19")),
+        downloaded(server, "a-04"),
+        downloaded(server, "s-01", time="2030:01:01 10:00:00.1"),
+        downloaded(server, "s-02", time="2030:01:01 10:00:00.5"),
+        downloaded(server, "a-05", timed_jpeg("2030:01:01 10:00:05")),
+    ]
+
+    assert build(tmp_path, server, *photos) == 0
+
+    warnings = [
+        line for line in capsys.readouterr().out.splitlines() if line.startswith("warning")
+    ]
+    assert warnings == [
+        "warning: capture times of a-01 and a-02 are 9.0 s apart",
+        "warning: capture times of s-01 and a-05 are 4.9 s apart",
+        "warning: capture times of s-02 and a-05 are 4.5 s apart",
+    ]
