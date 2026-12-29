@@ -8,12 +8,14 @@ harness. The fields of a manifest entry are described at the top of `testset-man
 """
 
 import argparse
+import http.client
 import os
 import re
 import shutil
 import sys
 import time
 import tomllib
+import urllib.error
 import urllib.request
 from collections.abc import Callable, Sequence
 from datetime import datetime
@@ -31,6 +33,10 @@ USER_AGENT = (
 #: Ids, file names and stage names: single path parts that are not hidden.
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 MAX_SIZE = 200_000_000  # bytes of one download
+PAUSE = 5  # seconds between two downloads
+RETRIES = 5  # of one download, when the server is busy
+MIN_WAIT = 30
+MAX_WAIT = 120  # seconds of `Retry-After` that are honoured
 #: Operations of derived photos and the values each one takes.
 OPS: dict[str, tuple[str, ...]] = {
     "ev": ("ev",),
@@ -162,10 +168,52 @@ def spec_of(entry: Entry) -> models.ModelSpec:
     )
 
 
-def download(entry: Entry, dest: Path, fetch: models.Fetch) -> None:
-    spec = spec_of(entry)
+def retry_wait(retry_after: str | None, retry: int) -> int:
+    """Seconds to wait before the given retry (1, 2, ...)."""
+    value = (retry_after or "").strip()
+    if value.isascii() and value.isdigit():
+        return min(MAX_WAIT, max(MIN_WAIT, int(value)))
+    return MIN_WAIT * retry
+
+
+def download(
+    spec: models.ModelSpec, dest: Path, fetch: models.Fetch, sleep: Callable[[float], None]
+) -> None:
+    """One file with nightlab's model downloader, retried while the server is busy."""
     deadline = models.download_deadline(spec.size)
-    models._download(spec, dest, fetch, models.DEFAULT_TIMEOUT, deadline)
+    retry = 0
+    while True:
+        try:
+            models._download(spec, dest, fetch, models.DEFAULT_TIMEOUT, deadline)
+            return
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (429, 503) or retry == RETRIES:
+                raise
+            retry += 1
+            sleep(retry_wait(exc.headers.get("Retry-After"), retry))
+
+
+def download_all(
+    photos: list[Entry], sources: Path, fetch: models.Fetch, sleep: Callable[[float], None]
+) -> dict[str, str]:
+    """Download the missing sources one at a time; returns why each failed id failed."""
+    failed: dict[str, str] = {}
+    requested = False
+    for entry in photos:
+        if "url" not in entry:
+            continue
+        spec, dest = spec_of(entry), sources / entry["file"]
+        if dest.is_file() and models.file_sha256(dest) == spec.sha256:
+            continue
+        if requested:
+            sleep(PAUSE)
+        requested = True
+        print(f"download {entry['id']}: {spec.url}", flush=True)
+        try:
+            download(spec, dest, fetch, sleep)
+        except (models.ModelError, OSError, ValueError, http.client.HTTPException) as exc:
+            failed[entry["id"]] = str(exc)
+    return failed
 
 
 def link_or_copy(source: Path, dest: Path) -> None:
@@ -224,9 +272,10 @@ def main(
     sources, inp, sets = root / "sources", root / "input", root / "sets"
     for folder in (sources, inp, sets):
         folder.mkdir(parents=True, exist_ok=True)
-    for entry in photos:
-        download(entry, sources / entry["file"], fetch)
-    wanted = [entry for entry in photos if entry.get("input", True)]
+    failed = download_all(photos, sources, fetch, sleep)
+    wanted = [
+        entry for entry in photos if entry.get("input", True) and entry["id"] not in failed
+    ]
     for entry in wanted:
         link_or_copy(sources / entry["file"], inp / entry["file"])
         for stage in entry["stages"]:
@@ -237,7 +286,9 @@ def main(
     write_atomic(root / MANIFEST, manifest)
     raw = sum(1 for entry in wanted if kind_of(Path(entry["file"])) == "raw")
     print(f"done: {len(wanted)} photos ({raw} RAW) in {root}")
-    return 0
+    for pid, reason in failed.items():
+        print(f"left out {pid}: {reason}", file=sys.stderr)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

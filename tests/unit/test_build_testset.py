@@ -4,7 +4,9 @@ import hashlib
 import io
 import json
 import os
+import urllib.error
 from collections.abc import Mapping
+from email.message import Message
 from pathlib import Path
 from typing import Any
 
@@ -295,3 +297,65 @@ def test_builds_into_an_empty_folder_and_again(
 
     assert build(tmp_path, server, entry) == 0
     assert build(tmp_path, server, entry) == 0
+
+
+def busy(url: str, code: int = 429, retry_after: str | None = None) -> urllib.error.HTTPError:
+    headers = Message()
+    if retry_after is not None:
+        headers["Retry-After"] = retry_after
+    return urllib.error.HTTPError(url, code, "busy", headers, None)
+
+
+def test_pauses_between_downloads(tmp_path: Path, server: Server) -> None:
+    photos = [downloaded(server, f"a-0{n}") for n in (1, 2, 3)]
+
+    assert build(tmp_path, server, *photos) == 0
+
+    first, second, third = (photo["url"] for photo in photos)
+    assert server.log == [first, 5, second, 5, third]
+
+
+def test_downloads_only_what_is_missing_or_wrong(
+    tmp_path: Path, root: Path, server: Server
+) -> None:
+    photos = [downloaded(server, f"a-0{n}") for n in (1, 2, 3)]
+    assert build(tmp_path, server, *photos) == 0
+    (root / "sources" / "a-02.jpg").unlink()
+    server.log.clear()
+
+    assert build(tmp_path, server, *photos) == 0
+
+    assert server.log == [photos[1]["url"]]
+
+
+@pytest.mark.parametrize(
+    ("code", "retry_after", "waited"),
+    [
+        (429, "45", 45),
+        (503, "45", 45),
+        (429, "0", 30),
+        (429, "3600", 120),
+        (429, None, 30),
+        (429, "Mon, 28 Dec 2026 10:00:00 GMT", 30),
+    ],
+)
+def test_waits_and_retries_when_the_server_is_busy(
+    tmp_path: Path, server: Server, code: int, retry_after: str | None, waited: int
+) -> None:
+    photo = downloaded(server, "a-01")
+    server.errors[photo["url"]] = [busy(photo["url"], code, retry_after)]
+
+    assert build(tmp_path, server, photo) == 0
+
+    assert server.log == [photo["url"], waited, photo["url"]]
+
+
+def test_gives_up_after_five_retries(tmp_path: Path, root: Path, server: Server) -> None:
+    photo = downloaded(server, "a-01")
+    server.errors[photo["url"]] = [busy(photo["url"]) for _ in range(6)]
+
+    assert build(tmp_path, server, photo) == 1
+
+    assert server.sleeps == [30, 60, 90, 120, 150]
+    assert len(server.requests) == 6
+    assert not (root / "input" / "a-01.jpg").exists()
