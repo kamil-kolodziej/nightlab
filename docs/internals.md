@@ -175,9 +175,20 @@ with unsafe paths are refused. The cache folder is created with mode `0700`.
 
 ## Acceptance test on a photo set
 
-`tests/acceptance` checks the cull judges and the `level` estimate against photos you own. Set
-`NIGHTLAB_TESTSET` to a folder with `input/` (all photos, flat) and `testset-manifest.toml`; the
-test is skipped otherwise. Every `[[photo]]` entry has an `id` (the file name stem) and may add
+`tests/acceptance` checks the cull judges and the `level` estimate against a set of photos.
+`uv run python -m tests.acceptance.build_testset ROOT` builds the shipped set (about 0.9 GB): it
+downloads the openly licensed photos of `tests/acceptance/testset-manifest.toml` one at a time (20 s
+apart), derives the rest (blur, exposure, crop, rotation, ...), links them by stage into
+`ROOT/sets/<stage>/` and writes `ROOT/ATTRIBUTION.md`; photos are never committed. A busy server
+is waited for as long as it asks; after a request to wait more than 15 minutes, or a third refusal
+in a row, its host gets no more requests in that run. A failed download leaves out that photo and
+what is derived from it (exit 1), and running it again fetches only what is missing.
+`--manifest FILE` builds a set of your own, with the fields described at the top of the shipped
+manifest. `tests/acceptance/pipeline-light.toml` is a CPU-only config for a full run on the set
+(needs `uv sync --extra ai`).
+
+Set `NIGHTLAB_TESTSET` to `ROOT`, or to any folder with `input/` (all photos, flat) and
+`testset-manifest.toml`; the test is skipped otherwise. Every `[[photo]]` entry has an `id` (the file name stem) and may add
 `keep` (bool; `false` means a judge must reject it), `reject_tool` (with `keep = false`: the judge
 that must reject it, such as `blur`, `exposure`, `eyes` or `duplicates`), `level_deg` (the
 rotation `level` should apply, counter-clockwise positive, `0` = leave alone) with `level_tol`

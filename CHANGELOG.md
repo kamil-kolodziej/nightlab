@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The acceptance test set can be built from the repository:**
+  `uv run python -m tests.acceptance.build_testset ROOT` downloads openly licensed photos, derives
+  the rest and lays them out for `tests/acceptance`; `ATTRIBUTION.md` in the set names the authors
+  and licences.
 - **A `llama-server` without a usable GPU stops the run:** if the server started by nightlab
   warns that it found no usable GPU, the run now stops and names the likely causes, instead of
   answering on the CPU about 20 times slower. A machine without a usable GPU now needs
