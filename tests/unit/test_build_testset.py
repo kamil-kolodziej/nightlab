@@ -644,3 +644,83 @@ def test_time_added_to_a_linked_photo_leaves_the_source(
 
     assert (root / "sources" / "a-01.jpg").read_bytes() == data
     assert read_capture_timestamp([root / "input" / "a-01.jpg"]) == SECONDS + 0.5
+
+
+def links(root: Path) -> list[str]:
+    return sorted(str(p.relative_to(root / "sets")) for p in (root / "sets").glob("*/*"))
+
+
+def test_running_again_follows_the_edited_manifest(
+    tmp_path: Path, root: Path, server: Server
+) -> None:
+    moved = downloaded(server, "a-01")
+    source = downloaded(server, "a-02")
+    changing = derived("d-01", "a-02", [])
+    assert build(tmp_path, server, moved, source, changing) == 0
+    (root / "sets" / "cull.blur" / "note.txt").write_text("mine")
+    (root / "sets" / "old.stage").symlink_to(tmp_path)
+
+    replaced = downloaded(server, "a-02", jpeg(7))
+    moved["stages"] = ["local.sky"]
+    changing["ops"] = [{"op": "resize", "scale": 0.5}]
+    assert build(tmp_path, server, moved, replaced, changing) == 0
+
+    assert links(root) == [
+        "cull.blur/a-02.jpg",
+        "cull.blur/d-01.jpg",
+        "cull.blur/note.txt",
+        "local.sky/a-01.jpg",
+    ]
+    assert (root / "sets" / "cull.blur" / "note.txt").read_text() == "mine"
+    assert not (root / "sets" / "old.stage").is_symlink()
+    assert tmp_path.is_dir()
+    assert (root / "input" / "a-02.jpg").read_bytes() == jpeg(7)
+    assert Image.open(root / "input" / "d-01.jpg").size == (32, 24)
+
+
+@pytest.mark.parametrize("edit", ["removed", "input = false"])
+def test_names_and_keeps_files_the_manifest_does_not_know(
+    tmp_path: Path, root: Path, server: Server, edit: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kept = downloaded(server, "a-01")
+    dropped = downloaded(server, "a-02")
+    assert build(tmp_path, server, kept, dropped) == 0
+    (root / "input" / "mine.jpg").write_bytes(b"mine")
+    entries = [kept] if edit == "removed" else [kept, dropped | {"input": False}]
+
+    assert build(tmp_path, server, *entries) == 1
+
+    names = sorted(p.name for p in (root / "input").iterdir())
+    assert names == ["a-01.jpg", "a-02.jpg", "mine.jpg"]
+    assert links(root) == ["cull.blur/a-01.jpg"]
+    out, err = capsys.readouterr()
+    assert "a-02.jpg" in err and "mine.jpg" in err and "a-01.jpg" not in err
+
+
+def test_does_not_replace_a_file_in_sets(
+    tmp_path: Path, root: Path, server: Server, capsys: pytest.CaptureFixture[str]
+) -> None:
+    entry = downloaded(server, "a-01")
+    assert build(tmp_path, server, entry) == 0
+    link = root / "sets" / "cull.blur" / "a-01.jpg"
+    link.unlink()
+    link.write_text("mine")
+
+    assert build(tmp_path, server, entry) == 1
+
+    assert link.read_text() == "mine"
+    assert "cull.blur/a-01.jpg" in capsys.readouterr().err
+
+
+def test_repairs_a_link_that_points_elsewhere(
+    tmp_path: Path, root: Path, server: Server
+) -> None:
+    entry = downloaded(server, "a-01")
+    assert build(tmp_path, server, entry) == 0
+    link = root / "sets" / "cull.blur" / "a-01.jpg"
+    link.unlink()
+    link.symlink_to(tmp_path / "manifest.toml")
+
+    assert build(tmp_path, server, entry) == 0
+
+    assert os.readlink(link) == "../../input/a-01.jpg"

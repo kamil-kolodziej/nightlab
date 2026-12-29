@@ -31,6 +31,7 @@ from PIL import ExifTags, Image
 from nightlab import models
 from nightlab.fileops import umask_mode
 from nightlab.kinds import kind_of
+from nightlab.report import escape_control
 from nightlab.tools.exif import build_exif, read_file_metadata
 
 MANIFEST = "testset-manifest.toml"
@@ -401,8 +402,11 @@ def build_input(
     return built
 
 
-def link_sets(built: list[Entry], sets: Path) -> None:
-    """Make `sets/<stage>/` links of the photos; other symlinks in `sets/` are removed."""
+def link_sets(built: list[Entry], sets: Path) -> list[Path]:
+    """Make the `sets/<stage>/` links of the photos and remove other symlinks in `sets/`.
+
+    Returns the places where something else than a symlink is in the way of a link.
+    """
     wanted = {sets / stage / entry["file"] for entry in built for stage in entry["stages"]}
     for folder in sets.iterdir():
         if folder.is_symlink():
@@ -411,10 +415,17 @@ def link_sets(built: list[Entry], sets: Path) -> None:
             for link in folder.iterdir():
                 if link.is_symlink() and link not in wanted:
                     link.unlink()
+    in_the_way = []
     for link in sorted(wanted):
         link.parent.mkdir(exist_ok=True)
-        if not link.is_symlink():
-            link.symlink_to(Path("../../input") / link.name)
+        if link.exists() and not link.is_symlink():
+            in_the_way.append(link)
+            continue
+        tmp = link.with_name(f".tmp-{link.name}")
+        tmp.unlink(missing_ok=True)
+        tmp.symlink_to(Path("../../input") / link.name)
+        os.replace(tmp, link)
+    return in_the_way
 
 
 def is_test_set(root: Path) -> bool:
@@ -454,13 +465,21 @@ def main(
         folder.mkdir(parents=True, exist_ok=True)
     failed = download_all(photos, sources, fetch, sleep)
     built = build_input(photos, sources, inp, failed)
-    link_sets(built, sets)
+    in_the_way = link_sets(built, sets)
+    known = {entry["file"] for entry in photos if entry.get("input", True)}
+    unknown = sorted(path for path in inp.iterdir() if path.name not in known)
     write_atomic(root / MANIFEST, manifest)
     raw = sum(1 for entry in built if kind_of(Path(entry["file"])) == "raw")
     print(f"done: {len(built)} photos ({raw} RAW) in {root}")
+    for path in unknown:
+        name = escape_control(path.name)
+        print(f"not in the manifest, not touched: input/{name}", file=sys.stderr)
+    for path in in_the_way:
+        name = escape_control(str(path.relative_to(root)))
+        print(f"not a link, not touched: {name}", file=sys.stderr)
     for pid, reason in failed.items():
-        print(f"left out {pid}: {reason}", file=sys.stderr)
-    return 1 if failed else 0
+        print(f"left out {pid}: {escape_control(reason)}", file=sys.stderr)
+    return 1 if failed or unknown or in_the_way else 0
 
 
 if __name__ == "__main__":
