@@ -390,10 +390,10 @@ nightlab starts one `llama-server` per run on `127.0.0.1` and a free port, only 
 question has to be asked (answers found in the cache need no server), waits for it to be
 ready, uses it for all photos and stops it at the end, also on errors and interrupts.
 
-With `gpu_layers` above 0, a `llama-server` started by nightlab that finds no usable GPU stops the
-run before the first question, because it would answer on the CPU, about 20 times slower. nightlab
-does not look for GPUs itself: it searches the first 64 KiB of the server's log for llama.cpp's
-warning `--gpu-layers option will be ignored`. Possible causes:
+With `gpu_layers` above 0, a `llama-server` started by nightlab that warns that it found no usable
+GPU stops the run before that server gets a question, because it would answer on the CPU, about 20
+times slower. nightlab does not look for GPUs itself: it searches the first 64 KiB of the server's
+log for llama.cpp's warning `--gpu-layers option will be ignored`. Possible causes:
 
 - there is no GPU device;
 - no permission to open it (`/dev/dri/renderD*`), for example in an SSH session with nobody logged
@@ -402,6 +402,9 @@ warning `--gpu-layers option will be ignored`. Possible causes:
 - llama.cpp was built without GPU support: use a Vulkan or CUDA build.
 
 Set `[vlm] gpu_layers = 0` to run on the CPU on purpose. An external `endpoint` is not checked.
+A llama.cpp built with the RPC backend (`GGML_RPC=ON`, as in the project's release binaries) never
+prints this warning, so with such a build a fallback to the CPU is not noticed: if answers take
+minutes instead of seconds, check which devices `llama-server --list-devices` shows.
 
 An `endpoint` must be a loopback address (`127.0.0.1`, `::1`, `localhost`); anything else is a
 configuration error, and nightlab then neither starts nor stops a server. A server that cannot

@@ -42,7 +42,7 @@ LOG_TAIL = 600
 LOG_MAX = 4 * 1024 * 1024
 LOG_KEEP = 512 * 1024
 #: What llama.cpp's warning says when it cannot use a GPU; it comes before anything else, so
-#: only the first `LOG_HEAD` bytes of the log are read.
+#: only the first `LOG_HEAD` bytes of the log are read. A build with the RPC backend never says it.
 NO_GPU_WARNING = b"--gpu-layers option will be ignored"
 LOG_HEAD = 64 * 1024
 
