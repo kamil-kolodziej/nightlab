@@ -12,7 +12,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from PIL import Image
+from PIL import ExifTags, Image
 
 from tests.acceptance import build_testset
 
@@ -359,3 +359,112 @@ def test_gives_up_after_five_retries(tmp_path: Path, root: Path, server: Server)
     assert server.sleeps == [30, 60, 90, 120, 150]
     assert len(server.requests) == 6
     assert not (root / "input" / "a-01.jpg").exists()
+
+
+def picture(pixels: np.ndarray, orientation: int | None = None) -> bytes:
+    """A JPEG of the given pixels, stored (almost) without loss."""
+    exif = Image.Exif()
+    if orientation:
+        exif[ExifTags.Base.Orientation] = orientation
+    out = io.BytesIO()
+    Image.fromarray(pixels).save(out, "JPEG", quality=100, subsampling=0, exif=exif)
+    return out.getvalue()
+
+
+def split_picture(axis: int) -> np.ndarray:
+    """300x400 grey: the first half dark, the second light (axis 0: top and bottom)."""
+    pixels = np.full((300, 400, 3), 40, dtype=np.uint8)
+    if axis == 0:
+        pixels[150:] = 210
+    else:
+        pixels[:, 200:] = 210
+    return pixels
+
+
+def derive(tmp_path: Path, server: Server, source: bytes, *ops: dict[str, Any]) -> np.ndarray:
+    """The pixels of a photo derived from `source` with `ops`."""
+    entries = [downloaded(server, "src", source, input=False), derived("d-01", "src", list(ops))]
+    assert build(tmp_path, server, *entries) == 0
+    return np.asarray(Image.open(tmp_path / "set" / "input" / "d-01.jpg"), dtype=int)
+
+
+@pytest.mark.parametrize(("ev", "grey"), [(-1.0, 92), (1.0, 176)])
+def test_ev_changes_the_exposure_in_linear_light(
+    tmp_path: Path, server: Server, ev: float, grey: int
+) -> None:
+    source = picture(np.full((30, 40, 3), 128, dtype=np.uint8))
+
+    pixels = derive(tmp_path, server, source, {"op": "ev", "ev": ev})
+
+    assert np.abs(pixels - grey).max() <= 1
+
+
+def test_crop_and_resize_apply_in_order(tmp_path: Path, server: Server) -> None:
+    ops = [{"op": "crop", "box": [0.0, 0.0, 0.5, 1.0]}, {"op": "resize", "scale": 0.5}]
+
+    pixels = derive(tmp_path, server, picture(split_picture(axis=1)), *ops)
+
+    assert pixels.shape == (150, 100, 3)
+    assert np.abs(pixels - 40).max() <= 3  # the dark left half only
+
+
+def test_rotate_turns_counter_clockwise_and_crops_the_corners(
+    tmp_path: Path, server: Server
+) -> None:
+    pixels = derive(tmp_path, server, picture(split_picture(axis=0)), {"op": "rotate", "deg": 3})
+
+    assert pixels.shape == (280, 374, 3)
+    left_edge = int(np.argmax(pixels[:, 5, 0] > 125))
+    right_edge = int(np.argmax(pixels[:, -6, 0] > 125))
+    assert 15 <= left_edge - right_edge <= 23  # tan(3 deg) over 363 px: the line rises 19 px
+    corners = pixels[[0, 0, -1, -1], [0, -1, 0, -1]]
+    assert corners.min() >= 30  # no black corners left by the rotation
+
+
+def test_gauss_blurs(tmp_path: Path, server: Server) -> None:
+    pixels = derive(tmp_path, server, picture(split_picture(axis=1)), {"op": "gauss", "sigma": 8})
+
+    assert 80 < pixels[150, 195, 0] < 125 < pixels[150, 205, 0] < 170
+
+
+def test_motion_blurs_along_its_angle(tmp_path: Path, server: Server) -> None:
+    ops = {"op": "motion", "length": 41, "angle": 0.0}
+    across = derive(tmp_path, server, picture(split_picture(axis=1)), ops)
+    assert 80 < across[150, 195, 0] < 125
+
+    (tmp_path / "set" / "sources" / "src.jpg").unlink()
+    along = derive(tmp_path, Server(), picture(split_picture(axis=0)), ops)
+    assert abs(along[145, 200, 0] - 40) <= 3 and abs(along[155, 200, 0] - 210) <= 3
+
+
+def test_derived_pixels_are_upright(tmp_path: Path, server: Server) -> None:
+    source = picture(np.full((30, 40, 3), 128, dtype=np.uint8), orientation=6)
+
+    assert derive(tmp_path, server, source).shape == (40, 30, 3)
+
+
+@pytest.mark.parametrize(("ops", "quality"), [([], 95), ([{"op": "jpeg_quality", "quality": 60}], 60)])
+def test_derived_jpeg_quality(
+    tmp_path: Path, server: Server, ops: list[dict[str, Any]], quality: int
+) -> None:
+    derive(tmp_path, server, jpeg(), *ops)
+
+    reference = Image.open(io.BytesIO(picture_at(quality))).quantization
+    assert Image.open(tmp_path / "set" / "input" / "d-01.jpg").quantization == reference
+
+
+def picture_at(quality: int) -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (16, 16)).save(out, "JPEG", quality=quality)
+    return out.getvalue()
+
+
+def test_derived_photo_is_in_its_sets(tmp_path: Path, root: Path, server: Server) -> None:
+    source = downloaded(server, "a-01")
+    entry = derived("d-01", "a-01", [], stages=["cull.duplicates"])
+
+    assert build(tmp_path, server, source, entry) == 0
+
+    link = root / "sets" / "cull.duplicates" / "d-01.jpg"
+    assert link.read_bytes() == (root / "input" / "d-01.jpg").read_bytes()
+    assert sorted(p.name for p in (root / "sources").iterdir()) == ["a-01.jpg"]

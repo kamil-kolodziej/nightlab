@@ -9,6 +9,7 @@ harness. The fields of a manifest entry are described at the top of `testset-man
 
 import argparse
 import http.client
+import math
 import os
 import re
 import shutil
@@ -21,6 +22,9 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+import cv2
+import numpy as np
 
 from nightlab import models
 from nightlab.fileops import umask_mode
@@ -216,6 +220,85 @@ def download_all(
     return failed
 
 
+def _srgb_to_linear(x: np.ndarray) -> np.ndarray:
+    return np.where(x <= 0.04045, x / 12.92, ((x + 0.055) / 1.055) ** 2.4)
+
+
+def _linear_to_srgb(x: np.ndarray) -> np.ndarray:
+    x = np.clip(x, 0.0, 1.0)
+    return np.where(x <= 0.0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - 0.055)
+
+
+def _ev(img: np.ndarray, ev: float) -> np.ndarray:
+    lin = _srgb_to_linear(img.astype(np.float32) / 255.0) * (2.0**ev)
+    return np.round(_linear_to_srgb(lin) * 255.0).astype(np.uint8)
+
+
+def _gauss(img: np.ndarray, sigma: float) -> np.ndarray:
+    return cv2.GaussianBlur(img, (0, 0), sigmaX=sigma)
+
+
+def _motion(img: np.ndarray, length: int, angle: float) -> np.ndarray:
+    kernel = np.zeros((length, length), np.float32)
+    kernel[length // 2, :] = 1.0
+    centre = (length / 2 - 0.5, length / 2 - 0.5)
+    kernel = cv2.warpAffine(
+        kernel, cv2.getRotationMatrix2D(centre, angle, 1.0), (length, length)
+    )
+    return cv2.filter2D(img, -1, kernel / kernel.sum())
+
+
+def _crop(img: np.ndarray, box: list[float]) -> np.ndarray:
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = box
+    return img[round(y0 * h) : round(y1 * h), round(x0 * w) : round(x1 * w)].copy()
+
+
+def _resize(img: np.ndarray, scale: float) -> np.ndarray:
+    h, w = img.shape[:2]
+    return cv2.resize(img, (round(w * scale), round(h * scale)), interpolation=cv2.INTER_AREA)
+
+
+def _rotate(img: np.ndarray, deg: float) -> np.ndarray:
+    """Rotate counter-clockwise by `deg`, then crop to the inner rectangle of the same shape."""
+    h, w = img.shape[:2]
+    matrix = cv2.getRotationMatrix2D((w / 2, h / 2), deg, 1.0)
+    out = cv2.warpAffine(img, matrix, (w, h), flags=cv2.INTER_LANCZOS4)
+    a = math.radians(abs(deg))
+    scale = 1.0 / (math.cos(a) + math.sin(a) * max(w / h, h / w))
+    cw, ch = int(w * scale), int(h * scale)
+    x0, y0 = (w - cw) // 2, (h - ch) // 2
+    return out[y0 : y0 + ch, x0 : x0 + cw].copy()
+
+
+PIXEL_OPS: dict[str, Callable[..., np.ndarray]] = {
+    "ev": _ev,
+    "gauss": _gauss,
+    "motion": _motion,
+    "crop": _crop,
+    "resize": _resize,
+    "rotate": _rotate,
+}
+
+
+def derive(entry: Entry, source: Path) -> bytes:
+    """The JPEG of a derived photo: the source upright, the operations applied in order."""
+    img: np.ndarray | None = cv2.imread(str(source), cv2.IMREAD_COLOR)  # applies the orientation
+    if img is None:
+        raise ValueError(f"cannot read {source.name}")
+    quality = 95
+    for op in entry["ops"]:
+        values = {key: value for key, value in op.items() if key != "op"}
+        if op["op"] == "jpeg_quality":
+            quality = int(values["quality"])
+        else:
+            img = PIXEL_OPS[op["op"]](img, **values)
+    ok, encoded = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    if not ok:
+        raise ValueError("cannot encode the JPEG")
+    return encoded.tobytes()
+
+
 def link_or_copy(source: Path, dest: Path) -> None:
     """Make `dest` a hard link of `source` (a copy where linking fails), atomically."""
     if dest.exists() and not dest.is_symlink() and dest.samefile(source):
@@ -276,8 +359,12 @@ def main(
     wanted = [
         entry for entry in photos if entry.get("input", True) and entry["id"] not in failed
     ]
+    files = {entry["id"]: sources / entry["file"] for entry in photos if "url" in entry}
     for entry in wanted:
-        link_or_copy(sources / entry["file"], inp / entry["file"])
+        if "from" in entry:
+            write_atomic(inp / entry["file"], derive(entry, files[entry["from"]]))
+        else:
+            link_or_copy(files[entry["id"]], inp / entry["file"])
         for stage in entry["stages"]:
             (sets / stage).mkdir(exist_ok=True)
             link = sets / stage / entry["file"]
