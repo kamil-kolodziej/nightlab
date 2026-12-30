@@ -176,8 +176,8 @@ def test_skin_guard_only_when_it_changed_the_temperature() -> None:
 @pytest.mark.parametrize(
     ("kind", "line"),
     [
-        ("series", "kept from a series (best: B)"),
-        ("duplicates", "kept from a group of duplicates (best: B)"),
+        ("series", "from a series (best: B)"),
+        ("duplicates", "from a group of duplicates (best: B)"),
     ],
 )
 def test_group_data_of_the_cull_judges(kind: str, line: str) -> None:

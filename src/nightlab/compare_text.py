@@ -235,7 +235,7 @@ def _tool_lines(step: str, tool: str, data: Any) -> list[Line]:
             lines = _vlm_local(label, _mapping(data))
         elif isinstance(data, dict) and data.get("group_kind") in ("series", "duplicates"):
             group = _GROUPS[data["group_kind"]]
-            lines = [(f"kept from {group} (best: {data['best']})", "normal")]
+            lines = [(f"from {group} (best: {data['best']})", "normal")]
             if rest := {key: value for key, value in data.items() if key not in _GROUP_KEYS}:
                 lines.append(_generic(label, rest))
         elif data != {}:
