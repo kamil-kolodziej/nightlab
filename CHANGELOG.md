@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`basic` keeps the detail of bright highlights:** a bright textured object in a darker scene (a
+  white star on a Christmas tree, for example) no longer turns into a flat white shape: before the
+  tone curve its neighbourhood is lowered and its detail amplified. Smooth bright areas are not
+  lowered, and areas that are not bright are unchanged.
 - **The acceptance test set can be built from the repository:**
   `uv run python -m tests.acceptance.build_testset ROOT` downloads openly licensed photos, derives
   the rest and lays them out for `tests/acceptance`; `ATTRIBUTION.md` in the set names the authors
