@@ -233,3 +233,17 @@ def test_an_impossible_exif_value_is_unknown(value: Fraction) -> None:
         focal_length=value, f_number=value, exposure_time=value, exposure_bias=value, iso=100
     )
     assert texts(photo_lines(["A.JPG"], "camera JPEG", meta))[1:] == ["ISO 100"]
+
+
+@pytest.mark.parametrize(
+    ("seconds", "shown"),
+    [
+        (Fraction(1, 8000), "1/8000 s"),
+        (Fraction(1, 4), "1/4 s"),
+        (Fraction(3, 10), "0.3 s"),
+        (Fraction(2, 5), "0.4 s"),
+    ],
+)
+def test_shutter_speed(seconds: Fraction, shown: str) -> None:
+    lines = photo_lines(["A.JPG"], "camera JPEG", Metadata(exposure_time=seconds))
+    assert texts(lines)[1:] == [shown]

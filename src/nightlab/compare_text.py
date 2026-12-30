@@ -83,7 +83,7 @@ def photo_lines(names: Sequence[str], source: str, meta: Metadata) -> list[Line]
     seconds = _positive(meta.exposure_time)
     shutter = None
     if seconds is not None:
-        shutter = f"1/{round(1 / seconds)} s" if seconds < 0.5 else f"{_num(seconds)} s"
+        shutter = f"1/{round(1 / seconds)} s" if seconds < 0.3 else f"{_num(seconds)} s"
     bias = _known(meta.exposure_bias)
     flash = None
     if meta.flash is not None:
