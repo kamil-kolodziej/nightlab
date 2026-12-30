@@ -116,7 +116,7 @@ def test_basic_with_a_reason_shows_it_once() -> None:
 
 def test_basic_with_lens_correction_switched_off() -> None:
     assert corrections(basic(lens_correction=False, denoise={"model": "none"})) == [
-        "develop/basic: exposure +0.42 EV · denoise none",
+        "develop/basic: exposure +0.42 EV · no denoise",
         "lens correction: off",
     ]
 
@@ -247,3 +247,30 @@ def test_an_impossible_exif_value_is_unknown(value: Fraction) -> None:
 def test_shutter_speed(seconds: Fraction, shown: str) -> None:
     lines = photo_lines(["A.JPG"], "camera JPEG", Metadata(exposure_time=seconds))
     assert texts(lines)[1:] == [shown]
+
+
+def test_a_number_that_rounds_to_zero_has_no_sign() -> None:
+    meta = Metadata(exposure_bias=Fraction(-1, 1000))
+    assert texts(photo_lines(["A.JPG"], "camera JPEG", meta))[1:] == ["exposure compensation 0 EV"]
+    edit = {"iterations": [], "total": {"exposure_ev": 0.001, "contrast": -0.004}}
+    assert corrections({"develop": {"vlm_edit": edit}}) == [
+        "develop/vlm_edit: 0 rounds, total no changes"
+    ]
+    for gain in (0.001, -0.001):
+        assert corrections({"develop": {"basic": {"exposure_gain_ev": gain}}})[0] == (
+            "develop/basic: exposure 0 EV"
+        )
+
+
+def test_a_skin_guard_change_too_small_to_show_is_left_out() -> None:
+    data = {"contrast": 0.1, "skin_guard": {"scaled_temperature_from": 0.2, "to": 0.1999}}
+    assert corrections({"style": {"adjust": data}}) == ["style/adjust: contrast 0.1"]
+
+
+def test_nlm_with_strength_zero_did_not_denoise() -> None:
+    applied = basic(denoise={"model": "nlm", "h": 0})
+    assert corrections(applied)[0] == "develop/basic: exposure +0.42 EV · no denoise"
+    applied = basic(denoise={"model": "nlm", "h": 0, "fallback_from": "nind"})
+    assert corrections(applied)[0] == (
+        "develop/basic: exposure +0.42 EV · no denoise (instead of nind)"
+    )

@@ -44,11 +44,13 @@ def _lines(rows: Sequence[Line]) -> list[Line]:
 
 
 def _num(value: float) -> str:
-    return f"{value:.2f}".rstrip("0").rstrip(".")
+    text = f"{value:.2f}".rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text
 
 
 def _signed(value: float) -> str:
-    return ("+" if value > 0 else "") + _num(value)
+    text = _num(value)
+    return "+" + text if value > 0 and text != "0" else text
 
 
 def _known(value: Fraction | None) -> float | None:
@@ -159,17 +161,21 @@ def _generic(label: str, data: Any) -> Line:
     return f"{label}: {_value(data)}", "normal"
 
 
+def _denoise(denoise: Mapping[str, Any]) -> str:
+    model = denoise["model"]
+    values = {key: _number(denoise[key]) for key in ("strength", "h") if key in denoise}
+    done = model != "none" and not (model == "nlm" and values.get("h") == 0)
+    details = [f"{key} {_num(value)}" for key, value in values.items()] if done else []
+    if "fallback_from" in denoise:
+        details.append(f"instead of {denoise['fallback_from']}")
+    text = f"denoise {model}" if done else "no denoise"
+    return text + (f" ({', '.join(details)})" if details else "")
+
+
 def _basic(label: str, data: Mapping[str, Any]) -> list[Line]:
     text = f"exposure {_signed(_number(data['exposure_gain_ev']))} EV"
     if "denoise" in data:
-        denoise = _mapping(data["denoise"])
-        details = [
-            f"{key} {_num(_number(denoise[key]))}" for key in ("strength", "h") if key in denoise
-        ]
-        if "fallback_from" in denoise:
-            details.append(f"instead of {denoise['fallback_from']}")
-        text += f" · denoise {denoise['model']}"
-        text += f" ({', '.join(details)})" if details else ""
+        text += f" · {_denoise(_mapping(data['denoise']))}"
     reason = data.get("lens_correction_reason")
     if data.get("lens_correction") is True:
         lens = f"lens correction: {data.get('lens_profile') or 'yes'}"
@@ -183,9 +189,10 @@ def _basic(label: str, data: Mapping[str, Any]) -> list[Line]:
 def _adjustments(values: Mapping[str, Any]) -> str:
     parts = []
     for name, value in values.items():
-        if number := _number(value):
+        number = _signed(_number(value))
+        if number != "0":
             label = "exposure" if name == "exposure_ev" else name
-            parts.append(f"{label} {_signed(number)}" + (" EV" if name == "exposure_ev" else ""))
+            parts.append(f"{label} {number}" + (" EV" if name == "exposure_ev" else ""))
     return ", ".join(parts) or "no changes"
 
 
@@ -249,7 +256,7 @@ def _tool_lines(step: str, tool: str, data: Any) -> list[Line]:
         except (KeyError, TypeError, OverflowError):
             lines.append(_generic(f"skin guard ({label})", guard))
         else:
-            if before != after:
+            if _signed(before) != _signed(after):
                 change = f"temperature {_signed(before)} -> {_signed(after)}"
                 lines.append((f"skin guard ({label}): {change}", "normal"))
     return lines
