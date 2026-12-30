@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`basic` corrects Sony lenses that lensfun does not know:** if lensfun has no camera, lens or
+  calibration data for an ARW file, distortion and chromatic aberration are now corrected with the
+  data the camera stored in the file for that shot (for example for the
+  `E PZ 16-50mm F3.5-5.6 OSS II`); `lens_profile` in the report says so. Vignetting is not
+  corrected in that case. Photos whose lens lensfun knows are developed as before.
 - **`basic` keeps the detail of bright highlights:** a bright textured object in a darker scene (a
   white star on a Christmas tree, for example) no longer turns into a flat white shape: before the
   tone curve its detail is amplified and its level lowered. Smooth bright areas are not lowered,

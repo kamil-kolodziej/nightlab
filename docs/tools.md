@@ -138,16 +138,25 @@ model, for ranking. It never rejects unless `reject_below` is set (a number from
 `basic` corrects the lens (`lens_correction = true`, the default): distortion, lateral
 chromatic aberration and vignetting from the [lensfun](https://lensfun.github.io/) database,
 looked up by the EXIF camera and lens name and applied in linear light before tone mapping.
-A lens that is not in the database leaves the photo as it is and adds the hint
-`lens not in lensfun database: <name>`. `lens_correction = false` switches it off.
+`lens_correction = false` switches it off.
+
+Sony cameras store the distortion and chromatic aberration of the lens at the settings of the
+shot in the ARW file. When lensfun has no camera, lens or calibration data for the photo, `basic`
+corrects with these data instead (for example the `E PZ 16-50mm F3.5-5.6 OSS II`). The picture is
+enlarged or reduced just enough to fill the frame, like the camera's own JPEG. Vignetting is then
+not corrected and the `vignetting` option has no effect, because the meaning of the stored
+vignetting data could not be confirmed. The lens must be named in the EXIF data and the focal
+length known. Without such data the photo stays as it is and gets a hint such as
+`lens not in lensfun database: <name>`.
 
 The report (`applied`, `develop.basic`) records what really happened: `lens_correction` is
 `true` only when a correction was applied, and then `lens_profile` holds the name of the
-lensfun profile used. When the option is on but nothing was corrected (lens or camera not in
-the database, lens not named in the EXIF data, focal length unknown, `lensfunpy` missing or
-the lensfun database unusable, no calibration data, or a profile with vignetting data only
-while `vignetting = 0`), `lens_correction` is `false` and `lens_correction_reason` holds the
-hint text. With `lens_correction = false` there are no further keys.
+lensfun profile used, or `Sony correction data in the RAW (distortion, chromatic aberration)`.
+When the option is on but nothing was corrected (no data in the RAW and lens or camera not in
+the database, lens not named in the EXIF data, focal length unknown, `lensfunpy` missing or the
+lensfun database unusable, no calibration data, or a profile with vignetting data only while
+`vignetting = 0`), `lens_correction` is `false` and `lens_correction_reason` holds the hint
+text. With `lens_correction = false` there are no further keys.
 
 `vignetting` (a number from 0 to 1, default `0.5`) sets the strength of the vignetting
 correction: each pixel is multiplied by `1 + vignetting * (gain - 1)`, where `gain` is the
