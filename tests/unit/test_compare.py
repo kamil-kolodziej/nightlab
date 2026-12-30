@@ -498,3 +498,14 @@ def test_a_photo_whose_text_cannot_be_made_does_not_stop_the_rest(
     err = capsys.readouterr().err
     assert "A: strange metadata" in err and "B: " not in err
     assert sheets(dest_of(out)) == ["A.jpg", "B.jpg"]
+
+
+def test_the_real_folder_of_a_linked_job_is_never_the_destination(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = make_job(tmp_path, ["A.JPG"], ["A.jpg"])
+    disk = tmp_path / "disk"
+    (out / ".nightlab").rename(disk)
+    (out / ".nightlab").symlink_to(disk)
+    assert "inside the output folder" in refused(tmp_path, out, capsys, disk / "sheets")
+    assert "inside the output folder" in refused(tmp_path, out, capsys, disk)

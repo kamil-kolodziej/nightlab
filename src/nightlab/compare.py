@@ -181,7 +181,8 @@ def _check_destination(comparison: Comparison, dest: Path, needed: list[str]) ->
     Returns the files the record of an earlier `compare` there names."""
     output = comparison.job.output
     real = Path(os.path.realpath(dest))
-    if any(_same(folder, output) for folder in (real, *real.parents)):
+    job = (output, comparison.job.root)  # `.nightlab` may be a link to another disk
+    if any(_same(folder, place) for folder in (real, *real.parents) for place in job):
         raise CompareError(f"{dest} is inside the output folder {output}; choose another folder")
     if comparison.input is not None and _same(dest, comparison.input):
         raise CompareError(f"{dest} is the job's input folder, which the next run reads")
