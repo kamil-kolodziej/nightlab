@@ -1,8 +1,10 @@
-"""Lens correction with the lensfun database (through `lensfunpy`).
+"""Lens correction with the lensfun database (through `lensfunpy`) or the RAW file's own data.
 
 Corrects vignetting (in place on a copy, linear light), geometric distortion and lateral
 chromatic aberration (one resampling per colour channel, in horizontal strips to bound the
-memory use). The lens is looked up from the EXIF make, model and lens model.
+memory use). The lens is looked up from the EXIF make, model and lens model. Where lensfun has
+nothing to correct with, the distortion and chromatic aberration data that a Sony raw file
+stores for the shot are used (`sony_lens`), without vignetting.
 """
 
 import logging
@@ -76,9 +78,10 @@ def apply_lens_correction(
 ) -> LensResult:
     """Correct `image` (linear float32 BGR) for the lens named in `meta`.
 
-    The input array is never modified. Without a usable lens profile the same array is
-    returned together with a hint. `vignetting` (0 to 1) scales the vignetting correction:
-    the gain is blended linearly, `original * (1 + vignetting * (gain - 1))`.
+    The input array is never modified. Without a usable lens profile the data in `raw` (the
+    RAW file of the photo) are used, and without those the same array is returned together
+    with a hint. `vignetting` (0 to 1) scales lensfun's vignetting correction: the gain is
+    blended linearly, `original * (1 + vignetting * (gain - 1))`.
     """
     if not meta.lens_model:
         return LensResult(image, "lens correction skipped: the lens is not named in the EXIF data")
@@ -96,7 +99,7 @@ def apply_lens_correction(
 
     camera = _find_camera(database, meta.make or "", meta.model or "")
     if camera is None:
-        return LensResult(image, f"camera not in lensfun database: {meta.make} {meta.model}")
+        return _from_raw(image, raw, f"camera not in lensfun database: {meta.make} {meta.model}")
     profiles = database.find_lenses(camera, None, meta.lens_model)
     if not profiles:
         return _from_raw(image, raw, f"lens not in lensfun database: {meta.lens_model}")
@@ -116,10 +119,11 @@ def apply_lens_correction(
     )
     if geometry is None:
         if not vignetted:
-            return LensResult(image, f"no lens calibration data for {meta.lens_model}")
+            return _from_raw(image, raw, f"no lens calibration data for {meta.lens_model}")
         if vignetting <= 0.0:
-            return LensResult(
+            return _from_raw(
                 image,
+                raw,
                 "lens correction skipped: profile has no distortion data "
                 "and vignetting correction is off",
             )

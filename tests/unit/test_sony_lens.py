@@ -9,7 +9,7 @@ import pytest
 
 from nightlab.tools import lens
 from nightlab.tools.sony_lens import SonyCorrection, read_correction
-from tests.lens_fakes import install_lensfun, sample_meta
+from tests.lens_fakes import FakeModifier, install_lensfun, sample_meta
 from tests.sony_fakes import CHROMATIC, DISTORTION, counted, tiff, write_sony_raw
 
 
@@ -240,3 +240,98 @@ def test_strips_give_the_same_picture_and_leave_the_input_alone(
     assert np.array_equal(striped, whole)
     assert np.array_equal(image, before)
     assert whole.dtype == np.float32 and whole.min() >= 0
+
+
+def barrel(tmp_path: Path) -> Path:
+    return write_sony_raw(tmp_path / "A.ARW", [0, -2048])
+
+
+@pytest.mark.parametrize(
+    ("meta", "lensfun_data", "vignetting"),
+    [
+        ({"model": "ZZ-9"}, (True, True), 1.0),  # camera unknown
+        ({}, (False, False), 1.0),  # a profile without any calibration data
+        ({}, (False, True), 0.0),  # vignetting data only, and that correction is off
+    ],
+)
+def test_the_raw_data_are_used_when_lensfun_has_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    meta: dict[str, Any],
+    lensfun_data: tuple[bool, bool],
+    vignetting: float,
+) -> None:
+    install_lensfun(monkeypatch)
+    FakeModifier.distortion, FakeModifier.vignetting = lensfun_data
+    image = noise()
+    result = lens.apply_lens_correction(
+        image, sample_meta(**meta), vignetting=vignetting, raw=barrel(tmp_path)
+    )
+    assert result.hint is None and result.profile == SONY_PROFILE
+    assert not np.array_equal(result.image, image)
+
+
+@pytest.mark.parametrize("lensfun_data", [(True, True), (True, False), (False, True)])
+def test_a_lensfun_profile_that_corrected_anything_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lensfun_data: tuple[bool, bool]
+) -> None:
+    install_lensfun(monkeypatch)
+    FakeModifier.distortion, FakeModifier.vignetting = lensfun_data
+    image = noise()
+    result = lens.apply_lens_correction(image, sample_meta(), raw=barrel(tmp_path))
+    without_raw = lens.apply_lens_correction(image, sample_meta())
+    assert result.profile == "Example Zoom 18-55mm"
+    assert np.array_equal(result.image, without_raw.image)
+
+
+def test_vignetting_has_no_effect_on_the_raw_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_lensfun(monkeypatch)
+    meta, raw = sample_meta(lens_model=UNKNOWN_LENS), barrel(tmp_path)
+    image = noise()
+    full = lens.apply_lens_correction(image, meta, vignetting=1.0, raw=raw).image
+    off = lens.apply_lens_correction(image, meta, vignetting=0.0, raw=raw).image
+    assert np.array_equal(full, off)
+
+
+@pytest.mark.parametrize(
+    ("meta", "hint"),
+    [
+        ({"lens_model": UNKNOWN_LENS}, f"lens not in lensfun database: {UNKNOWN_LENS}"),
+        ({"model": "ZZ-9"}, "camera not in lensfun database: EXAMPLE ZZ-9"),
+    ],
+)
+def test_a_raw_without_the_data_keeps_the_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, meta: dict[str, Any], hint: str
+) -> None:
+    install_lensfun(monkeypatch)
+    raw = tmp_path / "A.ARW"
+    raw.write_bytes(b"x")
+    image = noise()
+    result = lens.apply_lens_correction(image, sample_meta(**meta), raw=raw)
+    assert result.image is image and result.hint == hint and result.profile is None
+
+
+@pytest.mark.parametrize("meta", [{"lens_model": None}, {"focal_length": None}])
+def test_the_lens_and_the_focal_length_have_to_be_known(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, meta: dict[str, Any]
+) -> None:
+    install_lensfun(monkeypatch)
+    image = noise()
+    result = lens.apply_lens_correction(image, sample_meta(**meta), raw=barrel(tmp_path))
+    assert result.image is image and result.hint is not None and result.profile is None
+
+
+@pytest.mark.parametrize("error", [ImportError("no lensfunpy"), RuntimeError("corrupt database")])
+def test_without_a_working_lensfun_nothing_is_corrected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def broken() -> object:
+        raise error
+
+    lens.clear_database()
+    monkeypatch.setattr(lens, "_lensfun", broken)
+    image = noise()
+    result = lens.apply_lens_correction(image, sample_meta(), raw=barrel(tmp_path))
+    assert result.image is image and result.hint is not None and str(error) in result.hint
