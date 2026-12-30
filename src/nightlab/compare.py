@@ -92,15 +92,14 @@ def collect(job: Job) -> Comparison:
     if not originals:
         raise CompareError(f"no photos in 01_import of {job.output} (emptied by `clean`?)")
     clean, _ = clean_last_run(section)
-    delivered: dict[str, Photo] = {}
-    for stem, photo in scan_folder(job.output).items():
-        delivered[delivery_key(stem)] = photo
+    exact = scan_folder(job.output)
+    delivered = {delivery_key(stem): photo for stem, photo in exact.items()}
     errors: dict[str, list[str]] = {}
     for entry in _rows(section.get("errors"), "photo", "step", "message"):
         errors.setdefault(entry["photo"], []).append(f"{entry['step']}: {entry['message']}")
     photos = []
     for stem, photo in originals.items():
-        result = delivered.get(delivery_key(stem))
+        result = exact.get(stem) or delivered.get(delivery_key(stem))
         photos.append(
             ComparedPhoto(
                 stem=stem,

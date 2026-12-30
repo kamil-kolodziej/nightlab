@@ -509,3 +509,15 @@ def test_the_real_folder_of_a_linked_job_is_never_the_destination(
     (out / ".nightlab").symlink_to(disk)
     assert "inside the output folder" in refused(tmp_path, out, capsys, disk / "sheets")
     assert "inside the output folder" in refused(tmp_path, out, capsys, disk)
+
+
+def test_the_result_with_the_exact_name_wins(tmp_path: Path) -> None:
+    out = make_job(tmp_path, ["IMG.JPG"], ["IMG.jpg"])
+    (out / "img.tif").write_bytes(b"not a picture")  # the user's own file
+    assert compare(out) == 0
+
+
+def test_a_result_in_another_letter_case_still_counts(tmp_path: Path) -> None:
+    out = make_job(tmp_path, ["IMG.JPG"], ["img.jpg"])
+    assert compare(out) == 0
+    assert "1 done" in Page(dest_of(out) / "index.html").text
