@@ -29,7 +29,6 @@ from nightlab.tools.rawdenoise import (
     denoise_linear,
     resolve_strength,
 )
-from nightlab.tools.sony_lens import read_correction
 
 log = logging.getLogger(__name__)
 
@@ -464,13 +463,11 @@ class BasicDevelop:
                 )
         applied["lens_correction"] = False
         if ctx.options.get("lens_correction", True):
-            # the RAW is passed on only when it has correction data to fall back on
-            own_data = {} if read_correction(input_path) is None else {"raw": input_path}
             corrected = apply_lens_correction(
                 lin,
                 meta,
                 vignetting=float(ctx.options.get("vignetting", DEFAULT_VIGNETTING)),
-                **own_data,
+                raw=input_path,
             )
             if corrected.hint:
                 ctx.add_hint(corrected.hint)

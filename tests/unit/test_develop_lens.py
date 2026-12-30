@@ -122,9 +122,9 @@ def test_vignetting_option_reaches_the_correction(
     seen: list[float] = []
     original = develop_basic.apply_lens_correction
 
-    def spy(image: Any, meta: Any, vignetting: float = 1.0) -> Any:
+    def spy(image: Any, meta: Any, vignetting: float = 1.0, **kwargs: Any) -> Any:
         seen.append(vignetting)
-        return original(image, meta, vignetting=vignetting)
+        return original(image, meta, vignetting=vignetting, **kwargs)
 
     monkeypatch.setattr(develop_basic, "apply_lens_correction", spy)
     database = install_lensfun(monkeypatch, lenses=("Test Lens 50mm",))
