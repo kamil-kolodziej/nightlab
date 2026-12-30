@@ -16,6 +16,7 @@ from typing import Any
 
 from nightlab import __version__
 from nightlab.clean import clean_job, needs_confirmation, sweep_stale
+from nightlab.compare import INDEX, collect, summary, write_comparison
 from nightlab.config import (
     ConfigError,
     PipelineConfig,
@@ -96,6 +97,13 @@ def build_parser() -> argparse.ArgumentParser:
     clean_p.add_argument("--yes", "-y", action="store_true", help="do not ask for confirmation")
     clean_p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
 
+    compare_p = sub.add_parser("compare", help="write before/after sheets of a job's photos")
+    compare_p.add_argument("--output", "-o", type=_absolute, required=True, help="the job")
+    compare_p.add_argument(
+        "--dest", "-d", type=_absolute, help="folder for the sheets (default: <OUT>-compare)"
+    )
+    compare_p.add_argument("-v", "--verbose", action="store_true", help="debug logging")
+
     sub.add_parser("tools", help="list installed tools")
 
     models_p = sub.add_parser("models", help="list and download the models tools may need")
@@ -127,6 +135,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "run":
             return _cmd_run(args, handlers, progress)
+        if args.command == "compare":
+            return _cmd_compare(args)
         return _cmd_clean(args)
     except KeyboardInterrupt:
         print("error: interrupted", file=sys.stderr)
@@ -392,6 +402,21 @@ def _print_report(report: RunReport, show_hints: bool = True) -> None:
     print(report.render(show_hints))
     if report.problems:
         print("\n" + report.render_problems())
+
+
+# ----------------------------------------------------------------------- compare
+def _cmd_compare(args: argparse.Namespace) -> int:
+    output: Path = args.output
+    dest: Path = args.dest or output.parent / f"{output.name}-compare"
+    comparison = collect(Job(output))
+
+    def on_sheet(number: int, total: int, name: str) -> None:
+        print(f"[{number}/{total}] {escape_control(name)}", flush=True)
+
+    write_comparison(comparison, dest, on_sheet)
+    print(summary(comparison))
+    print(escape_control(str(dest / INDEX)))
+    return 0
 
 
 # ------------------------------------------------------------------------- clean
