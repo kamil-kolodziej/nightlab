@@ -4,6 +4,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
+import cv2
 import numpy as np
 import pytest
 
@@ -119,9 +120,11 @@ def test_a_missing_file_or_a_directory_gives_none(tmp_path: Path) -> None:
     assert read_correction(tmp_path) is None
 
 
-# Geometry. The frames are 161x121 (centre 80,60; half-diagonal 100 pixels) unless said
-# otherwise. With two knots, at 0.5 and 1.5 of the half-diagonal, a last value of -2048 makes
-# the factor fall from 1 to 0.875 between them (barrel), +2048 rise to 1.125 (pincushion).
+# Geometry. The pictures are 161x121 (centre 80,60) unless said otherwise: completed to the
+# 3:2 frame they are 181.5x121, so the unit of the knots is 108.375 pixels, the middle of the
+# long sides lies at 0.5536 and the corners at 0.9227. With two knots,
+# at 0.5 and 1.5 of that unit, a last value of -2048 makes the factor fall from 1 to 0.875
+# between them (barrel), +2048 rise to 1.125 (pincushion).
 
 UNKNOWN_LENS = "Mystery Prime 85mm"
 SONY_PROFILE = "Sony correction data in the RAW (distortion, chromatic aberration)"
@@ -155,7 +158,7 @@ def assert_samples(
 def test_barrel_distortion_is_undone_up_to_the_short_side(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # z = 1.013714 solves z * factor(0.6 z) = 1: the middle of the long sides reaches the edge
+    # z = 1.007259 solves z * factor(0.5536 z) = 1: the middle of the long sides reaches the edge
     raw = write_sony_raw(tmp_path / "A.ARW", [0, -2048])
     assert_samples(
         sampled_from(monkeypatch, raw),
@@ -163,10 +166,10 @@ def test_barrel_distortion_is_undone_up_to_the_short_side(
             (80, 0): (80, 0.0),
             (80, 120): (80, 120.0),
             (80, 60): (80, 60),
-            (110, 60): (110.41, 60),
-            (0, 60): (2.05, 60),
-            (0, 0): (4.11, 3.08),
-            (160, 120): (155.89, 116.92),
+            (110, 60): (110.22, 60),
+            (0, 60): (1.87, 60),
+            (0, 0): (3.74, 2.81),
+            (160, 120): (156.26, 117.19),
         },
     )
 
@@ -174,16 +177,16 @@ def test_barrel_distortion_is_undone_up_to_the_short_side(
 def test_pincushion_distortion_is_undone_up_to_the_corners(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # z = 0.947072 solves z * factor(z) = 1: the corners reach the corners
+    # z = 0.954563 solves z * factor(0.9227 z) = 1: the corners reach the corners
     raw = write_sony_raw(tmp_path / "A.ARW", [0, 2048])
     assert_samples(
         sampled_from(monkeypatch, raw),
         {
             (0, 0): (0.0, 0.0),
             (160, 120): (160.0, 120.0),
-            (80, 0): (80, 2.69),
-            (0, 60): (1.79, 60),
-            (110, 60): (108.41, 60),
+            (80, 0): (80, 2.52),
+            (0, 60): (1.68, 60),
+            (110, 60): (108.64, 60),
         },
     )
 
@@ -194,19 +197,19 @@ def test_a_portrait_picture_is_limited_by_its_short_side_too(
     raw = write_sony_raw(tmp_path / "A.ARW", [0, -2048])
     assert_samples(
         sampled_from(monkeypatch, raw, width=121, height=161),
-        {(0, 80): (0.0, 80), (120, 80): (120.0, 80), (60, 0): (60, 2.05)},
+        {(0, 80): (0.0, 80), (120, 80): (120.0, 80), (60, 0): (60, 1.87)},
     )
 
 
 def test_a_factor_that_peaks_between_the_corners_and_the_sides_stays_inside(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # knots at 0.25, 0.75 and 1.25; z = 1/1.125: a point of the top edge near column 139
+    # knots at 0.25, 0.75 and 1.25; z = 1/1.125: a point of the top edge near column 149
     # reaches the edge, while the corners and the side middles stay inside
     raw = write_sony_raw(tmp_path / "A.ARW", [0, 2048, 0])
     assert_samples(
         sampled_from(monkeypatch, raw),
-        {(139, 0): (138.97, 0.03), (0, 0): (2.47, 1.85), (80, 0): (80, 2.89)},
+        {(149, 0): (149.0, 0.0), (0, 0): (1.25, 0.94), (80, 0): (80, 3.44)},
     )
 
 
@@ -220,6 +223,74 @@ def test_red_and_blue_are_scaled_on_their_own(
     assert (red, green, blue) == pytest.approx((150.55, 150, 149.45), abs=0.15)
     blue, green, red = (float(v) for v in ys[10, 80])  # 50 pixels above it
     assert (red, green, blue) == pytest.approx((9.61, 10, 10.39), abs=0.15)
+
+
+def cropped_sources(
+    monkeypatch: pytest.MonkeyPatch, raw: Path, frame: tuple[int, int], crop: tuple[int, int]
+) -> tuple[Any, Any]:
+    """Where the corrected pixels come from, as x and y in the whole `frame`, for the frame
+    and for its centre `crop` (both (width, height)). Green channel."""
+    install_lensfun(monkeypatch)
+    meta = sample_meta(lens_model=UNKNOWN_LENS)
+    left, top = (frame[0] - crop[0]) // 2, (frame[1] - crop[1]) // 2
+    ys, xs = np.mgrid[0 : frame[1], 0 : frame[0]].astype(np.float32)
+    whole, part = [], []
+    for ramp in (xs, ys):
+        image = np.dstack([ramp, ramp, ramp])
+        inner = image[top : top + crop[1], left : left + crop[0]]
+        whole.append(lens.apply_lens_correction(image, meta, raw=raw).image[:, :, 1])
+        part.append(lens.apply_lens_correction(inner, meta, raw=raw).image[:, :, 1])
+    return np.dstack(whole), np.dstack(part)
+
+
+@pytest.mark.parametrize("last", [-2048, 2048])
+@pytest.mark.parametrize(
+    ("frame", "crop"),
+    [
+        ((300, 200), (300, 168)),  # 16:9
+        ((300, 200), (200, 200)),  # 1:1
+        ((200, 300), (168, 300)),  # 9:16, held upright
+        ((200, 300), (200, 200)),
+    ],
+)
+def test_a_crop_is_corrected_like_the_middle_of_the_whole_frame(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    frame: tuple[int, int],
+    crop: tuple[int, int],
+    last: int,
+) -> None:
+    raw = write_sony_raw(tmp_path / "A.ARW", [0, last])
+    whole, part = cropped_sources(monkeypatch, raw, frame, crop)
+    width, height = crop
+    ys, xs = np.mgrid[0:height, 0:width].astype(np.float32)
+    xs, ys = xs - (width - 1) / 2, ys - (height - 1) / 2
+
+    def difference(scale: float) -> float:
+        """Largest distance to the whole frame's result, enlarged by `scale` about the centre."""
+        map_x = (frame[0] - 1) / 2 + np.float32(scale) * xs
+        map_y = (frame[1] - 1) / 2 + np.float32(scale) * ys
+        inside = (np.abs(np.float32(scale) * xs) <= (frame[0] - 1) / 2) & (
+            np.abs(np.float32(scale) * ys) <= (frame[1] - 1) / 2
+        )
+        sampled = cv2.remap(whole, map_x, map_y, cv2.INTER_LINEAR)
+        return float(np.abs(sampled - part)[inside].max())
+
+    low, high = 0.9, 1.1
+    for _ in range(3):
+        steps = np.linspace(low, high, 21)
+        best = float(min(steps, key=difference))
+        low, high = best - (steps[1] - steps[0]), best + (steps[1] - steps[0])
+    assert difference(best) < 0.2
+    # the zoom is the crop's own: the picture reaches the edge of the crop, not beyond
+    left, top = (frame[0] - width) // 2, (frame[1] - height) // 2
+    margin = min(
+        float(part[:, :, 0].min()) - left,
+        left + width - 1 - float(part[:, :, 0].max()),
+        float(part[:, :, 1].min()) - top,
+        top + height - 1 - float(part[:, :, 1].max()),
+    )
+    assert margin == pytest.approx(0, abs=0.15)
 
 
 def noise(height: int = 121, width: int = 161) -> Any:
