@@ -114,7 +114,7 @@ def load_preview(photo: JudgeInput, max_side: int = 1500) -> Bgr8:
     raise PhotoError(f"cannot load a preview of {photo.stem} ({'; '.join(problems) or 'no image'})")
 
 
-def _file_loader(path: Path, max_side: int) -> Callable[[], _Loaded | None]:
+def _file_loader(path: Path, max_side: int) -> Callable[[], _Loaded]:
     def load() -> _Loaded:
         if kind_of(path) == "tiff":
             image = read_image(path)

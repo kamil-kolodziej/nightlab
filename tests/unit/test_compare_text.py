@@ -157,9 +157,7 @@ def test_vlm_edit_and_vlm_local() -> None:
 
 
 def test_vlm_local_without_regions() -> None:
-    assert corrections({"local": {"vlm_local": {"regions": []}}}) == [
-        "local/vlm_local: no changes"
-    ]
+    assert corrections({"local": {"vlm_local": {"regions": []}}}) == ["local/vlm_local: no changes"]
 
 
 def test_skin_guard_only_when_it_changed_the_temperature() -> None:
@@ -192,7 +190,7 @@ def test_every_other_tool_gets_a_generic_line_in_pipeline_order() -> None:
         "retouch": {"my_plugin": {"on": True, "points": [1, 2], "note": "x"}},
     }
     assert corrections(applied) == [
-        'retouch/my_plugin: on yes, points [1, 2], note x',
+        "retouch/my_plugin: on yes, points [1, 2], note x",
         "export/jpeg: quality 92, sharpen 0.5",
     ]
 
@@ -211,15 +209,13 @@ def test_nothing_recorded() -> None:
         ("basic", [1, 2], "develop/basic: [1, 2]"),
         ("basic", {"denoise": "nlm"}, "develop/basic: denoise nlm"),
         ("basic", {"exposure_gain_ev": "much"}, "develop/basic: exposure_gain_ev much"),
-        ("vlm_edit", {"iterations": 3, "total": {}}, 'develop/vlm_edit: iterations 3, total {}'),
+        ("vlm_edit", {"iterations": 3, "total": {}}, "develop/vlm_edit: iterations 3, total {}"),
         ("vlm_local", {"regions": [1]}, "develop/vlm_local: regions [1]"),
         ("vlm_local", None, "develop/vlm_local: none"),
         ("other", "text", "develop/other: text"),
     ],
 )
-def test_data_of_an_unexpected_shape_gets_the_generic_line(
-    tool: str, data: Any, line: str
-) -> None:
+def test_data_of_an_unexpected_shape_gets_the_generic_line(tool: str, data: Any, line: str) -> None:
     assert corrections({"develop": {tool: data}}) == [line]
 
 

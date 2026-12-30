@@ -11,6 +11,7 @@ import os
 import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import IO, Any
 from urllib.parse import quote
@@ -27,7 +28,7 @@ from nightlab.compare_text import (
 )
 from nightlab.fileops import read_small_file, umask_mode
 from nightlab.input_record import InputRecordError, load_record
-from nightlab.job import Job, JobError, check_step_folder, job_exists
+from nightlab.job import Job, check_step_folder, job_exists
 from nightlab.photos import Photo, delivery_key, scan_folder
 from nightlab.preview import CameraView, load_camera_view
 from nightlab.rejection import read_rejected_section
@@ -204,9 +205,7 @@ def _check_destination(comparison: Comparison, dest: Path, needed: list[str]) ->
         return set()
     for name in needed:
         if name not in own and os.path.lexists(dest / name):
-            raise CompareError(
-                f"{dest / name} exists and was not written by compare; move it away"
-            )
+            raise CompareError(f"{dest / name} exists and was not written by compare; move it away")
     return own
 
 
@@ -244,7 +243,7 @@ def write_comparison(
     for number, (photo, name) in enumerate(zip(drawn, names, strict=True), 1):
         sheet, problems = _sheet(photo)
         complete = complete and not problems
-        _replace(dest, name, lambda handle: sheet.save(handle, format="JPEG", quality=85))
+        _replace(dest, name, partial(sheet.save, format="JPEG", quality=85))
         sizes[photo.stem] = sheet.size
         on_sheet(number, len(drawn), name, problems)
     page = _index(comparison, sizes).encode("utf-8")

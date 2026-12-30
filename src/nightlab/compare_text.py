@@ -152,7 +152,7 @@ def _basic(label: str, data: Mapping[str, Any]) -> list[Line]:
     if "denoise" in data:
         denoise = _mapping(data["denoise"])
         details = [
-            f"{name} {_num(_number(denoise[name]))}" for name in ("strength", "h") if name in denoise
+            f"{key} {_num(_number(denoise[key]))}" for key in ("strength", "h") if key in denoise
         ]
         if "fallback_from" in denoise:
             details.append(f"instead of {denoise['fallback_from']}")

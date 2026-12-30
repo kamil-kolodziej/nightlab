@@ -124,7 +124,8 @@ def _panel(panel: Panel) -> Image.Image:
     canvas = Image.new("RGB", (width, height), BACKGROUND)
     draw = ImageDraw.Draw(canvas)
     draw.text((PAD, PAD), panel.title, font=_font(HEAD_SIZE), fill=COLOURS["normal"])
-    canvas.paste(picture, ((width - picture.width) // 2, top + (PICTURE_HEIGHT - picture.height) // 2))
+    below = (PICTURE_HEIGHT - picture.height) // 2
+    canvas.paste(picture, ((width - picture.width) // 2, top + below))
     _write(draw, rows, top + PICTURE_HEIGHT + PAD)
     return canvas
 
