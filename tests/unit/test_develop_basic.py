@@ -238,6 +238,6 @@ def test_run_recovers_bright_highlights_before_the_curve(
     raw.write_bytes(b"x")
     out = BasicDevelop().run(raw, tmp_path, ctx_factory({}, [], "raw"))
     patch = read_image(out)[80:120, 130:170].astype(np.float32) / 65535
-    # without the recovery the patch is flat near white (mean luma 0.96, deviation 0.02)
+    # without the recovery the patch is flat near white (mean luma 0.97, deviation 0.01)
     assert patch.mean() < 0.9
     assert luminance(patch).std() > 0.05
