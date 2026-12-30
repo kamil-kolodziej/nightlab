@@ -79,8 +79,8 @@ def test_the_detail_of_a_bright_textured_patch_is_amplified() -> None:
     spread = np.log2(luminance(region(before, INSIDE))).std()
     ratio = np.log2(luminance(region(after, INSIDE))).std() / spread
     # the base takes over var / (var + 0.5), about 0.19 of this variation, and is lowered; the
-    # rest, the detail, is multiplied by 1 + 1.1: (1 - 0.19) * 2.1, about 1.7
-    assert ratio == pytest.approx(1.7, abs=0.1)
+    # rest, the detail, is multiplied by 1 + 1.2: (1 - 0.19) * 2.2, about 1.8
+    assert ratio == pytest.approx(1.8, abs=0.1)
 
 
 def test_a_bright_smooth_patch_is_not_lowered() -> None:
@@ -125,7 +125,8 @@ def test_the_same_scene_changes_alike_at_every_size() -> None:
         before = scene(height=height, width=width)
         after = recover_highlights(before.copy())
         changes.append(mean_ev(region(after, INSIDE)) - mean_ev(region(before, INSIDE)))
-    assert changes[1] == pytest.approx(changes[0], abs=0.15)
+    # the blocks are about as large as the texture window, so its rounding to whole pixels shows
+    assert changes[1] == pytest.approx(changes[0], abs=0.2)
 
 
 def developed_luma(image: Any) -> Any:
@@ -156,3 +157,19 @@ def test_a_noisy_smooth_sky_above_a_blurred_horizon_is_not_lowered() -> None:
     before = np.percentile(developed_luma(image)[sky], 1)
     after = np.percentile(developed_luma(recover_highlights(image.copy()))[sky], 1)
     assert after >= before - 2
+
+
+def test_a_smooth_sky_among_branches_is_hardly_lowered() -> None:
+    rng = np.random.default_rng(0)
+    sky = np.full((1400, 2100), 2.0, dtype=np.float32)
+    for _ in range(60):
+        start = rng.integers([0, 0], [2100, 1400])
+        end = start + rng.integers(-400, 400, 2)
+        # soft-edged (antialiased) lines: their edge pixels are bright too
+        cv2.line(sky, start.tolist(), end.tolist(), 0.05, 4, cv2.LINE_AA)
+    before = np.repeat(sky[..., None], 3, axis=2)
+    after = recover_highlights(before.copy())
+    open_sky = sky == 2.0
+    levels = [255 * luminance(srgb_encode(tonemap(image)))[open_sky] for image in (before, after)]
+    assert float(levels[0].mean() - levels[1].mean()) < 4
+    assert float(np.percentile(levels[0] - levels[1], 99)) < 10

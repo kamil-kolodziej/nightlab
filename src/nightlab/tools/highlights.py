@@ -30,18 +30,19 @@ SOFT_EV = 0.5
 BASE_RADIUS = 0.02
 #: Regularisation of the guided filter (EV²): the base follows edges with a larger variance.
 BASE_EPS = 0.5
-#: Window radius of the texture measure, as a share of the long side.
-TEXTURE_RADIUS = 0.006
+#: Window radius of the texture measure, as a share of the long side. Small, so that fine
+#: structure (glitter, print) counts and broad shading (the folds of a cloud) counts less.
+TEXTURE_RADIUS = 0.003
 #: Texture is the standard deviation (EV) of the detail among the bright pixels: nothing is
 #: lowered up to `TEXTURE_NONE`, the lowering is full from `TEXTURE_FULL`.
 TEXTURE_NONE = 0.05
-TEXTURE_FULL = 0.12
+TEXTURE_FULL = 0.09
 #: A window with a smaller share of bright pixels than this lowers proportionally less.
 FULL_SHARE = 0.5
 #: Smallest share of bright pixels the texture statistics are divided by.
 MIN_SHARE = 1e-3
 #: The detail (pixel minus base) of a bright pixel is multiplied by up to 1 + this.
-DETAIL_BOOST = 1.1
+DETAIL_BOOST = 1.2
 #: The boost grows with the distance over the knee (soft start included), full from this (EV).
 DETAIL_FULL_EV = 0.5
 #: The amplification acts on at most this much (EV) of the detail.
