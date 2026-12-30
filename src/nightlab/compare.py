@@ -6,6 +6,7 @@ collected (`collect`) is separate from how it is laid out (`write_comparison`).
 
 import html
 import json
+import logging
 import os
 import tempfile
 from collections.abc import Callable, Mapping
@@ -22,7 +23,8 @@ from nightlab.compare_text import (
     photo_lines,
     rejection_lines,
 )
-from nightlab.fileops import umask_mode
+from nightlab.fileops import read_small_file, umask_mode
+from nightlab.input_record import InputRecordError, load_record
 from nightlab.job import Job
 from nightlab.photos import Photo, delivery_key, scan_folder
 from nightlab.preview import CameraView, load_camera_view
@@ -30,8 +32,11 @@ from nightlab.rejection import read_rejected_section
 from nightlab.report import RejectedEntry, clean_last_run, escape_control
 from nightlab.tools.exif import read_metadata
 
+log = logging.getLogger(__name__)
+
 INDEX = "index.html"
 RECORD = ".nightlab-compare.json"
+MAX_RECORD = 64 * 1024 * 1024
 NO_RESULT = "no file in the output folder (not finished, waiting at a manual gate or not selected)"
 _SOURCES = {
     "jpeg": "camera JPEG",
@@ -40,6 +45,10 @@ _SOURCES = {
     "raw decode": "half-size decode of the RAW",
 }
 _GROUPS = (("done", "Done"), ("rejected", "Rejected"), ("no result", "No result"))
+
+
+class CompareError(Exception):
+    """`compare` cannot run; nothing was written."""
 
 
 @dataclass(frozen=True)
@@ -64,6 +73,7 @@ class Comparison:
     job: Job
     started: str
     steps: list[tuple[str, str]]  # (step, tool) of the last run
+    input: Path | None  # the job's input folder, if it has one
     photos: list[ComparedPhoto]
 
 
@@ -94,7 +104,80 @@ def collect(job: Job) -> Comparison:
             )
         )
     steps = [(s["step"], s["tool"]) for s in section.get("steps", [])]
-    return Comparison(job, str(section.get("started", "unknown")), steps, photos)
+    started = str(section.get("started", "unknown"))
+    return Comparison(job, started, steps, _input_folder(job), photos)
+
+
+def _input_folder(job: Job) -> Path | None:
+    try:
+        record = load_record(job.root)
+    except InputRecordError as exc:
+        log.warning("%s; the job's input folder is unknown", exc)
+        return None
+    return record.input if record else None
+
+
+# -------------------------------------------------------------------------- destination
+def _same(one: Path, other: Path) -> bool:
+    """Whether two paths are one place: the same real path, or the same file."""
+    if os.path.realpath(one) == os.path.realpath(other):
+        return True
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return False
+
+
+def _check_destination(comparison: Comparison, dest: Path, needed: list[str]) -> set[str]:
+    """Refuse a destination where `compare` could overwrite something that is not its own.
+    Returns the files the record of an earlier `compare` there names."""
+    output = comparison.job.output
+    real = Path(os.path.realpath(dest))
+    if any(_same(folder, output) for folder in (real, *real.parents)):
+        raise CompareError(f"{dest} is inside the output folder {output}; choose another folder")
+    if comparison.input is not None and _same(dest, comparison.input):
+        raise CompareError(f"{dest} is the job's input folder, which the next run reads")
+    holders = {
+        Path(os.path.realpath(path)).parent
+        for photo in comparison.photos
+        for path in photo.files.values()
+    }
+    if any(_same(dest, folder) for folder in holders):
+        raise CompareError(f"{dest} holds originals of the job; choose another folder")
+    if not os.path.lexists(dest):
+        return set()
+    if not dest.is_dir():
+        raise CompareError(f"{dest} is not a folder")
+    own = _recorded(dest)
+    if own is None:
+        if any(dest.iterdir()):
+            raise CompareError(
+                f"{dest} is not empty and was not made by compare; choose another folder"
+            )
+        return set()
+    for name in needed:
+        if name not in own and os.path.lexists(dest / name):
+            raise CompareError(
+                f"{dest / name} exists and was not written by compare; move it away"
+            )
+    return own
+
+
+def _recorded(dest: Path) -> set[str] | None:
+    """The files named in the folder's record; None without a valid record."""
+    raw = read_small_file(dest / RECORD, MAX_RECORD)
+    if raw is None:
+        return None
+    try:
+        data: Any = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or data.get("format") != 1:
+        return None
+    files = data.get("files")
+    if not isinstance(files, list) or not all(isinstance(name, str) for name in files):
+        return None
+    return set(files)
 
 
 # ------------------------------------------------------------------------------ writing
@@ -104,8 +187,9 @@ def write_comparison(
     """Write the sheets, then `index.html`, into `dest`."""
     drawn = [p for p in comparison.photos if p.group != "no result"]
     names = [f"{photo.stem}.jpg" for photo in drawn]
+    own = _check_destination(comparison, dest, [*names, INDEX])
     dest.mkdir(parents=True, exist_ok=True)
-    record = json.dumps({"format": 1, "files": sorted({*names, INDEX})})
+    record = json.dumps({"format": 1, "files": sorted(own | {*names, INDEX})})
     _replace(dest, RECORD, lambda handle: handle.write(record.encode()))
     sizes: dict[str, tuple[int, int]] = {}
     for number, (photo, name) in enumerate(zip(drawn, names, strict=True), 1):

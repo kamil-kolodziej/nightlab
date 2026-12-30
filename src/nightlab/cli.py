@@ -16,7 +16,7 @@ from typing import Any
 
 from nightlab import __version__
 from nightlab.clean import clean_job, needs_confirmation, sweep_stale
-from nightlab.compare import INDEX, collect, summary, write_comparison
+from nightlab.compare import INDEX, CompareError, collect, summary, write_comparison
 from nightlab.config import (
     ConfigError,
     PipelineConfig,
@@ -413,7 +413,10 @@ def _cmd_compare(args: argparse.Namespace) -> int:
     def on_sheet(number: int, total: int, name: str) -> None:
         print(f"[{number}/{total}] {escape_control(name)}", flush=True)
 
-    write_comparison(comparison, dest, on_sheet)
+    try:
+        write_comparison(comparison, dest, on_sheet)
+    except CompareError as exc:
+        return _fail(str(exc))
     print(summary(comparison))
     print(escape_control(str(dest / INDEX)))
     return 0

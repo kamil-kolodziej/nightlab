@@ -157,3 +157,134 @@ def test_after_a_real_run(tmp_path: Path) -> None:
     assert main(["run", "-i", str(tmp_path / "in"), "-o", str(out), "-c", str(config)]) == 0
     assert compare(out, "-d", str(tmp_path / "sheets")) == 0
     assert sheets(tmp_path / "sheets") == ["A.jpg", "B.jpg"]
+
+
+# ------------------------------------------------------------------------- the destination
+def snapshot(folder: Path) -> dict[str, tuple[Any, ...]]:
+    """Every entry below `folder` with what a write would change."""
+    found: dict[str, tuple[Any, ...]] = {}
+    for root, dirs, files in os.walk(folder):
+        for name in [*dirs, *files]:
+            path = Path(root) / name
+            info = path.lstat()
+            found[str(path.relative_to(folder))] = (info.st_mode, info.st_size, info.st_mtime_ns)
+    return found
+
+
+def refused(tmp_path: Path, out: Path, capsys: pytest.CaptureFixture[str], dest: Path) -> str:
+    """`compare` into `dest` must fail and change nothing at all."""
+    before = snapshot(tmp_path)
+    assert compare(out, "-d", str(dest)) == 1
+    assert snapshot(tmp_path) == before
+    return capsys.readouterr().err
+
+
+@pytest.mark.parametrize("where", ["out", "out/sub", "out/.nightlab/01_import", "alias/x"])
+def test_the_job_is_never_the_destination(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], where: str
+) -> None:
+    out = make_job(tmp_path, ["A.JPG"], ["A.jpg"])
+    (tmp_path / "alias").symlink_to(out)
+    assert "inside the output folder" in refused(tmp_path, out, capsys, tmp_path / where)
+
+
+def linked_job(tmp_path: Path) -> tuple[Path, Path]:
+    """A job made by `run`, which links the originals of `in/`."""
+    save_jpeg(tmp_path / "in" / "A.JPG")
+    out = tmp_path / "out"
+    config = write_config(tmp_path / "p.toml")
+    assert main(["run", "-i", str(tmp_path / "in"), "-o", str(out), "-c", str(config)]) == 0
+    return tmp_path / "in", out
+
+
+def test_the_input_folder_is_never_the_destination(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photos, out = linked_job(tmp_path)
+    (tmp_path / "alias").symlink_to(photos)
+    assert "input folder" in refused(tmp_path, out, capsys, photos)
+    assert "input folder" in refused(tmp_path, out, capsys, tmp_path / "alias")
+    assert compare(out, "-d", str(photos / "sheets")) == 0  # `run` reads no subfolders
+
+
+def test_a_folder_that_holds_an_original_is_never_the_destination(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = make_job(tmp_path, ["A.JPG"])
+    original = save_jpeg(tmp_path / "archive" / "B.JPG")
+    (out / ".nightlab" / "01_import" / "B.JPG").symlink_to(original)
+    assert "originals" in refused(tmp_path, out, capsys, original.parent)
+
+
+def test_a_damaged_input_record_only_warns(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = make_job(tmp_path, ["A.JPG"], ["A.jpg"])
+    (out / ".nightlab" / "input.json").write_text("{")
+    assert compare(out) == 0
+    assert "input.json" in capsys.readouterr().err
+
+
+def test_a_folder_of_someone_else_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = make_job(tmp_path, ["A.JPG"], ["A.jpg"])
+    other = save_jpeg(tmp_path / "other" / "A.jpg").parent
+    assert "not empty" in refused(tmp_path, out, capsys, other)
+    (other / RECORD).write_text('{"format": 1, "files": "A.jpg"}')
+    assert "not empty" in refused(tmp_path, out, capsys, other)
+    assert "not a folder" in refused(tmp_path, out, capsys, other / "A.jpg")
+
+
+def test_only_files_named_in_the_record_are_replaced(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = make_job(tmp_path, ["A.JPG", "B.JPG"], ["A.jpg"])
+    dest = dest_of(out)
+    dest.mkdir()  # an empty folder is fine
+    assert compare(out) == 0
+    (dest / "notes.txt").write_text("mine")
+    assert compare(out) == 0  # repeatable, and a foreign file stays
+
+    (dest / "B.jpg").write_bytes(b"mine")
+    save_jpeg(out / "B.jpg")
+    assert "B.jpg" in refused(tmp_path, out, capsys, dest)
+
+    (dest / "B.jpg").unlink()
+    (out / "A.jpg").unlink()  # A has no sheet now; the old one stays ours
+    assert compare(out) == 0
+    assert (dest / "notes.txt").read_text() == "mine" and (dest / "A.jpg").is_file()
+    assert sorted(json.loads((dest / RECORD).read_text())["files"]) == [
+        "A.jpg",
+        "B.jpg",
+        "index.html",
+    ]
+
+
+def test_a_link_in_the_destination_is_replaced_not_written_through(tmp_path: Path) -> None:
+    out = make_job(tmp_path, ["A.JPG"], ["A.jpg"])
+    assert compare(out) == 0
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    sheet = dest_of(out) / "A.jpg"
+    sheet.unlink()
+    sheet.symlink_to(victim)
+    assert compare(out) == 0
+    assert victim.read_text() == "keep" and not sheet.is_symlink()
+    assert sheet.stat().st_mode & 0o777 == victim.stat().st_mode & 0o777
+
+
+def test_an_interrupted_compare_can_be_repeated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = make_job(tmp_path, ["A.JPG"], ["A.jpg"])
+
+    def full(self: Image.Image, *args: Any, **kwargs: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Image.Image, "save", full)
+        assert compare(out) == 1
+    assert "No space left" in capsys.readouterr().err
+    assert sorted(p.name for p in dest_of(out).iterdir()) == [RECORD]
+    assert compare(out) == 0
