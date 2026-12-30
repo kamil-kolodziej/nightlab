@@ -225,6 +225,18 @@ def test_red_and_blue_are_scaled_on_their_own(
     assert (red, green, blue) == pytest.approx((9.61, 10, 10.39), abs=0.15)
 
 
+def test_the_chromatic_factor_multiplies_the_distortion_factor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a distortion factor of 2 everywhere (z = 0.5, green stays): red is 1/128 further out than
+    # green, not 1/128 of the undistorted radius
+    both = [16384, 16384]
+    raw = write_sony_raw(tmp_path / "A.ARW", both, red=both, blue=[-16384, -16384])
+    xs, _ = sampled_from(monkeypatch, raw)
+    blue, green, red = (float(v) for v in xs[60, 150])  # 70 pixels right of the centre
+    assert (red, green, blue) == pytest.approx((150.55, 150, 149.45), abs=0.15)
+
+
 def cropped_sources(
     monkeypatch: pytest.MonkeyPatch, raw: Path, frame: tuple[int, int], crop: tuple[int, int]
 ) -> tuple[Any, Any]:
