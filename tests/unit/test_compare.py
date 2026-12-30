@@ -288,3 +288,182 @@ def test_an_interrupted_compare_can_be_repeated(
     assert "No space left" in capsys.readouterr().err
     assert sorted(p.name for p in dest_of(out).iterdir()) == [RECORD]
     assert compare(out) == 0
+
+
+# --------------------------------------------------------------------- errors and warnings
+def fails(out: Path, capsys: pytest.CaptureFixture[str]) -> str:
+    """`compare` must end with a clear error and write nothing."""
+    before = snapshot(out.parent)
+    assert compare(out) == 1
+    assert snapshot(out.parent) == before
+    err: str = capsys.readouterr().err
+    assert err.startswith("error: ") and "Traceback" not in err
+    return err
+
+
+def test_not_a_job(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "out").mkdir()
+    assert "no nightlab job" in fails(tmp_path / "out", capsys)
+
+
+def test_no_report(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = make_job(tmp_path, ["A.JPG"])
+    (out / ".nightlab" / "report.json").unlink()
+    assert "no report.json" in fails(out, capsys)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "",
+        "{",
+        "[1]",
+        '{"version": 2}',
+        '{"last_run": 3}',
+        '{"last_run": {}, "rejected": {"A": 1}}',
+        "[" * 100_000,
+    ],
+)
+def test_a_report_that_cannot_be_used(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str
+) -> None:
+    out = make_job(tmp_path, ["A.JPG"])
+    (out / ".nightlab" / "report.json").write_text(content)
+    assert "report.json" in fails(out, capsys)
+
+
+def test_no_photos(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = make_job(tmp_path, [])
+    assert "no photos in 01_import" in fails(out, capsys)
+    (out / ".nightlab" / "01_import").rmdir()
+    assert "no photos in 01_import" in fails(out, capsys)
+    assert not (out / ".nightlab" / "01_import").exists()
+
+
+def test_a_report_with_strange_parts_still_works(tmp_path: Path) -> None:
+    out = make_job(
+        tmp_path,
+        ["A.JPG", "B.JPG"],
+        ["A.jpg"],
+        last_run={
+            "errors": [1, {"photo": ["x"]}, {"photo": "B", "step": 2, "message": None}],
+            "steps": {"a": 1},
+            "applied": {"A": {"develop": {"basic": "?"}}},
+            "hints": "none",
+        },
+    )
+    assert compare(out) == 0
+
+
+def test_one_bad_photo_does_not_stop_the_rest(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = make_job(tmp_path, ["A.JPG", "B.JPG", "C.JPG"], ["B.jpg", "C.jpg"])
+    imports = out / ".nightlab" / "01_import"
+    (imports / "A.JPG").unlink()
+    (imports / "A.JPG").symlink_to(tmp_path / "gone.jpg")
+    save_jpeg(out / "A.jpg")
+    (out / "B.jpg").write_bytes(b"not a picture")
+    assert compare(out) == 1
+    err = capsys.readouterr().err
+    assert "A: A.JPG is missing" in err and "B: " in err and "C: " not in err
+    dest = dest_of(out)
+    assert sheets(dest) == ["A.jpg", "B.jpg", "C.jpg"]
+    assert len(linked_files(Page(dest / "index.html"), dest)) == 3
+
+
+def test_a_rejected_photo_whose_original_is_unreadable(tmp_path: Path) -> None:
+    out = make_job(tmp_path, ["A.JPG"], rejected={"A": rejection("blurry")})
+    (out / ".nightlab" / "01_import" / "A.JPG").write_bytes(b"broken")
+    assert compare(out) == 1
+    assert sheets(dest_of(out)) == ["A.jpg"]
+
+
+@pytest.mark.parametrize("last_run", [{"interrupted": True}, {"stopped": "disk full"}])
+def test_a_run_that_did_not_finish_is_noted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], last_run: dict[str, Any]
+) -> None:
+    out = make_job(tmp_path, ["A.JPG"], ["A.jpg"], last_run=last_run)
+    assert compare(out) == 0
+    assert "did not finish" in capsys.readouterr().err
+    assert "did not finish" in Page(dest_of(out) / "index.html").text
+
+
+def test_a_finished_run_has_no_note(tmp_path: Path) -> None:
+    out = make_job(tmp_path, ["A.JPG"], ["A.jpg"])
+    assert compare(out) == 0
+    assert "did not finish" not in Page(dest_of(out) / "index.html").text
+
+
+# ------------------------------------------------------------------------ hostile content
+def test_hostile_names_work(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    stems = ["a#b", "c?d", "e%20f", "g h", "i\"j'k", "<script>", "l&amp;m", "n:o", "p\x1bq"]
+    stems.append(os.fsdecode(b"zz\xff\xfe"))  # not UTF-8
+    names = [f"{stem}.JPG" for stem in stems]
+    out = make_job(
+        tmp_path,
+        names,
+        [f"{stem}.jpg" for stem in stems[1:]],
+        rejected={stems[0]: rejection("no")},
+    )
+    assert compare(out) == 0
+    dest = dest_of(out)
+    page = Page(dest / "index.html")
+    assert sorted(linked_files(page, dest)) == sorted(os.fsencode(f"{s}.jpg") for s in stems)
+    assert "script" not in page.tags
+    assert "p\\x1bq" in page.text and "zz\\udcff\\udcfe" in page.text
+    assert "\x1b" not in capsys.readouterr().out
+    assert compare(out) == 0  # the record holds such names too
+
+
+def test_no_tag_comes_from_the_report_or_the_exif(tmp_path: Path) -> None:
+    evil = '"><script>alert(1)</script>\x1b'
+    out = make_job(
+        tmp_path,
+        ["A.JPG", "B.JPG", "C.JPG"],
+        ["A.jpg"],
+        last_run={
+            "started": evil,
+            "steps": [{"step": evil, "tool": evil}],
+            "errors": [{"step": evil, "photo": "C", "message": evil}],
+            "applied": {"A": {"develop": {evil: {evil: evil}}}},
+            "hints": [{"photo": "A", "step": evil, "tool": evil, "text": evil}],
+        },
+        rejected={"B": rejection(evil, evil, evil)},
+    )
+    exif = Image.Exif()
+    exif[271] = evil  # Make
+    exif[272] = "x" * 5000  # Model
+    Image.new("RGB", (32, 24)).save(out / ".nightlab" / "01_import" / "A.JPG", exif=exif)
+    assert compare(out) == 0
+    page = Page(dest_of(out) / "index.html")
+    assert "script" not in page.tags and "\x1b" not in page.text
+
+
+# ------------------------------------------------------------------- read only and limits
+def test_the_job_and_the_photos_are_only_read(tmp_path: Path) -> None:
+    photos, out = linked_job(tmp_path)
+    shutil.rmtree(out / ".nightlab" / "04_local")  # not recreated
+    (out / ".nightlab" / "run.lock").unlink()
+    before = snapshot(out), snapshot(photos)
+    assert compare(out) == 0
+    assert (snapshot(out), snapshot(photos)) == before
+
+
+def test_a_fifo_does_not_hang_it(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    out = make_job(tmp_path, ["A.JPG", "B.JPG"], ["A.jpg"])
+    os.mkfifo(out / "B.jpg")
+    os.mkfifo(out / ".nightlab" / "01_import" / "A.ARW")
+    assert compare(out) == 1
+    assert "B: B.jpg is not a regular file" in capsys.readouterr().err
+
+
+def test_a_panel_holds_a_limited_number_of_lines(tmp_path: Path) -> None:
+    def height(tools: int) -> int:
+        applied = {"develop": {f"tool{n}": {"note": "word " * 200} for n in range(tools)}}
+        out = make_job(tmp_path / str(tools), ["A.JPG"], ["A.jpg"], {"applied": {"A": applied}})
+        assert compare(out) == 0
+        with Image.open(dest_of(out) / "A.jpg") as sheet:
+            return sheet.height
+
+    assert height(20) == height(200) < 2800

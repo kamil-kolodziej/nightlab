@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import IO, Any
 from urllib.parse import quote
 
+from PIL import Image
+
 from nightlab.compare_sheet import PICTURE_SIDE, Panel, brightness, compose, picture_of
 from nightlab.compare_text import (
     Line,
@@ -25,7 +27,7 @@ from nightlab.compare_text import (
 )
 from nightlab.fileops import read_small_file, umask_mode
 from nightlab.input_record import InputRecordError, load_record
-from nightlab.job import Job
+from nightlab.job import Job, JobError, check_step_folder, job_exists
 from nightlab.photos import Photo, delivery_key, scan_folder
 from nightlab.preview import CameraView, load_camera_view
 from nightlab.rejection import read_rejected_section
@@ -74,23 +76,29 @@ class Comparison:
     started: str
     steps: list[tuple[str, str]]  # (step, tool) of the last run
     input: Path | None  # the job's input folder, if it has one
+    unfinished: str  # a note if the last run did not finish, else ""
     photos: list[ComparedPhoto]
 
 
 def collect(job: Job) -> Comparison:
-    """Everything `compare` knows about a job; nothing is written."""
-    data = json.loads(job.report_path.read_text(encoding="utf-8"))
-    section = data["last_run"]
+    """Everything `compare` knows about a job. Nothing is written and nothing created, so the
+    job is not opened with `open_job`."""
+    section, rejected = _read_report(job)
+    originals: dict[str, Photo] = {}
+    if os.path.lexists(job.step_dir("import")):
+        folder = check_step_folder(job, job.step_dir("import").name, "compare")
+        originals = scan_folder(folder)
+    if not originals:
+        raise CompareError(f"no photos in 01_import of {job.output} (emptied by `clean`?)")
     clean, _ = clean_last_run(section)
-    rejected = read_rejected_section(job.report_path)
     delivered: dict[str, Photo] = {}
     for stem, photo in scan_folder(job.output).items():
         delivered[delivery_key(stem)] = photo
     errors: dict[str, list[str]] = {}
-    for entry in section.get("errors", []):
+    for entry in _rows(section.get("errors"), "photo", "step", "message"):
         errors.setdefault(entry["photo"], []).append(f"{entry['step']}: {entry['message']}")
     photos = []
-    for stem, photo in scan_folder(job.step_dir("import")).items():
+    for stem, photo in originals.items():
         result = delivered.get(delivery_key(stem))
         photos.append(
             ComparedPhoto(
@@ -103,9 +111,48 @@ def collect(job: Job) -> Comparison:
                 errors=errors.get(stem, []),
             )
         )
-    steps = [(s["step"], s["tool"]) for s in section.get("steps", [])]
-    started = str(section.get("started", "unknown"))
-    return Comparison(job, started, steps, _input_folder(job), photos)
+    unfinished = ""
+    stopped = section.get("stopped")
+    if stopped or section.get("interrupted"):
+        why = f"stopped: {stopped}" if stopped else "interrupted"
+        unfinished = f"The last run did not finish ({why}): photos may be missing or unfinished."
+        log.warning("%s", unfinished)
+    return Comparison(
+        job=job,
+        started=str(section.get("started", "unknown")),
+        steps=[(s["step"], s["tool"]) for s in _rows(section.get("steps"), "step", "tool")],
+        input=_input_folder(job),
+        unfinished=unfinished,
+        photos=photos,
+    )
+
+
+def _read_report(job: Job) -> tuple[dict[str, Any], dict[str, RejectedEntry]]:
+    """The `last_run` section and the rejected photos of the job's report."""
+    if not job_exists(job.output):
+        raise CompareError(f"no nightlab job in {job.output} (missing {job.root.name}/)")
+    path = job.report_path
+    if not path.is_file():
+        raise CompareError(f"no report.json in {job.root}: the job has not finished a run")
+    try:
+        section = json.loads(path.read_text(encoding="utf-8"))["last_run"]
+        if not isinstance(section, dict):
+            raise ValueError("last_run is not a table")
+        rejected = read_rejected_section(path)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as exc:
+        raise CompareError(f"{path} cannot be used ({type(exc).__name__}: {exc})") from exc
+    return section, rejected
+
+
+def _rows(value: Any, *keys: str) -> list[dict[str, str]]:
+    """The entries of a list in the report that have a text for each of `keys`."""
+    if not isinstance(value, list):
+        return []
+    return [
+        row
+        for row in value
+        if isinstance(row, dict) and all(isinstance(row.get(key), str) for key in keys)
+    ]
 
 
 def _input_folder(job: Job) -> Path | None:
@@ -182,9 +229,10 @@ def _recorded(dest: Path) -> set[str] | None:
 
 # ------------------------------------------------------------------------------ writing
 def write_comparison(
-    comparison: Comparison, dest: Path, on_sheet: Callable[[int, int, str], None]
-) -> None:
-    """Write the sheets, then `index.html`, into `dest`."""
+    comparison: Comparison, dest: Path, on_sheet: Callable[[int, int, str, list[str]], None]
+) -> bool:
+    """Write the sheets, then `index.html`, into `dest`. `on_sheet` gets the number and the
+    name of each sheet and what of its photo could not be read; False if anything could not."""
     drawn = [p for p in comparison.photos if p.group != "no result"]
     names = [f"{photo.stem}.jpg" for photo in drawn]
     own = _check_destination(comparison, dest, [*names, INDEX])
@@ -192,13 +240,16 @@ def write_comparison(
     record = json.dumps({"format": 1, "files": sorted(own | {*names, INDEX})})
     _replace(dest, RECORD, lambda handle: handle.write(record.encode()))
     sizes: dict[str, tuple[int, int]] = {}
+    complete = True
     for number, (photo, name) in enumerate(zip(drawn, names, strict=True), 1):
-        sheet = _sheet(photo)
+        sheet, problems = _sheet(photo)
+        complete = complete and not problems
         _replace(dest, name, lambda handle: sheet.save(handle, format="JPEG", quality=85))
         sizes[photo.stem] = sheet.size
-        on_sheet(number, len(drawn), name)
+        on_sheet(number, len(drawn), name, problems)
     page = _index(comparison, sizes).encode("utf-8")
     _replace(dest, INDEX, lambda handle: handle.write(page))
+    return complete
 
 
 def _replace(dest: Path, name: str, write: Callable[[IO[bytes]], object]) -> None:
@@ -214,31 +265,48 @@ def _replace(dest: Path, name: str, write: Callable[[IO[bytes]], object]) -> Non
         raise
 
 
-def _view(files: Mapping[str, Path]) -> CameraView:
-    return load_camera_view(files, PICTURE_SIDE)
+def _view(files: Mapping[str, Path], problems: list[str]) -> CameraView | None:
+    """The picture of a photo's files; None, with the reason added to `problems`, if it cannot
+    be read."""
+    try:
+        return load_camera_view(files, PICTURE_SIDE)
+    except Exception as exc:  # whatever is wrong with one photo, the others are still made
+        problems.append(str(exc))
+        return None
 
 
-def _sheet(photo: ComparedPhoto) -> Any:
+def _panel(
+    title: str, view: CameraView | None, lines: list[Line], message: str, dimmed: bool = False
+) -> Panel:
+    if view is None:
+        return Panel(title, None, lines, message)
+    if not dimmed:  # measured the same way on both sides
+        lines = [*lines, brightness_line(*brightness(view.image))]
+    return Panel(title, picture_of(view.image, dimmed), lines)
+
+
+def _sheet(photo: ComparedPhoto) -> tuple[Image.Image, list[str]]:
+    problems: list[str] = []
     sources = [path for path in photo.files.values() if path.is_file()]
     names = [os.path.basename(os.path.realpath(path)) for path in photo.files.values()]
-    before = _view(photo.files)
-    lines = photo_lines(names, _SOURCES.get(before.source, before.source), read_metadata(sources))
-    lines.append(brightness_line(*brightness(before.image)))
-    left = Panel("Before: from the camera", picture_of(before.image), lines)
+    before = _view(photo.files, problems)
+    shown = _SOURCES.get(before.source, before.source) if before else "nothing"
+    lines = photo_lines(names, shown, read_metadata(sources))
+    missing = "".join(problems)
+    left = _panel("Before: from the camera", before, lines, missing)
 
     title: Line = (photo.stem, "normal")
     if photo.rejection:
         title = (f"{photo.stem} · REJECTED", "bad")
         entry = photo.rejection
         reason = rejection_lines(entry.step, entry.tool, entry.reason)
-        right = Panel("Rejected", picture_of(before.image, dimmed=True), reason)
+        right = _panel("Rejected", before, reason, missing, dimmed=True)
     else:
-        after = _view(photo.result)
-        notes: list[Line] = [(after.path.name, "dim")]
+        after = _view(photo.result, problems)
+        notes: list[Line] = [(after.path.name, "dim")] if after else []
         notes += correction_lines(photo.applied, photo.hints)
-        notes.append(brightness_line(*brightness(after.image)))
-        right = Panel("After nightlab", picture_of(after.image), notes)
-    return compose(title, left, right)
+        right = _panel("After nightlab", after, notes, problems[-1] if problems else "")
+    return compose(title, left, right), problems
 
 
 # ------------------------------------------------------------------------------ index page
@@ -273,6 +341,8 @@ def _index(comparison: Comparison, sizes: Mapping[str, tuple[int, int]]) -> str:
         f"<p>{_text(steps)}</p>",
         f"<p>{summary(comparison)}</p>",
     ]
+    if comparison.unfinished:
+        parts.insert(0, f'<p class="bad">{_text(comparison.unfinished)}</p>')
     for key, heading in _GROUPS:
         parts.append(f"<h2>{heading} ({len(groups[key])})</h2>")
         if key == "rejected" and groups[key]:

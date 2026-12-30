@@ -408,18 +408,21 @@ def _print_report(report: RunReport, show_hints: bool = True) -> None:
 def _cmd_compare(args: argparse.Namespace) -> int:
     output: Path = args.output
     dest: Path = args.dest or output.parent / f"{output.name}-compare"
-    comparison = collect(Job(output))
 
-    def on_sheet(number: int, total: int, name: str) -> None:
+    def on_sheet(number: int, total: int, name: str, problems: list[str]) -> None:
         print(f"[{number}/{total}] {escape_control(name)}", flush=True)
+        for problem in problems:
+            stem = Path(name).stem
+            print(f"error: {escape_control(f'{stem}: {problem}')}", file=sys.stderr, flush=True)
 
     try:
-        write_comparison(comparison, dest, on_sheet)
-    except CompareError as exc:
+        comparison = collect(Job(output))
+        complete = write_comparison(comparison, dest, on_sheet)
+    except (CompareError, JobError) as exc:
         return _fail(str(exc))
     print(summary(comparison))
     print(escape_control(str(dest / INDEX)))
-    return 0
+    return 0 if complete else 1
 
 
 # ------------------------------------------------------------------------- clean
