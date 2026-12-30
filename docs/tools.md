@@ -154,9 +154,9 @@ The report (`applied`, `develop.basic`) records what really happened: `lens_corr
 lensfun profile used, or `Sony correction data in the RAW (distortion, chromatic aberration)`.
 When the option is on but nothing was corrected (lens not named in the EXIF data, focal length
 unknown, `lensfunpy` missing or the lensfun database unusable, or no data in the RAW and in
-lensfun no camera, no lens, no calibration data, or vignetting data only while `vignetting =
-0`), `lens_correction` is `false` and `lens_correction_reason` holds the hint text. With
-`lens_correction = false` there are no further keys.
+lensfun no camera, no lens, no calibration data, or vignetting data only while
+`vignetting = 0`), `lens_correction` is `false` and `lens_correction_reason` holds the hint
+text. With `lens_correction = false` there are no further keys.
 
 `vignetting` (a number from 0 to 1, default `0.5`) sets the strength of the vignetting
 correction: each pixel is multiplied by `1 + vignetting * (gain - 1)`, where `gain` is the
