@@ -208,3 +208,35 @@ def test_a_factor_that_peaks_between_the_corners_and_the_sides_stays_inside(
         sampled_from(monkeypatch, raw),
         {(139, 0): (138.97, 0.03), (0, 0): (2.47, 1.85), (80, 0): (80, 2.89)},
     )
+
+
+def test_red_and_blue_are_scaled_on_their_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # 16384 * 2^-21 = 1/128: red is taken further out, blue further in, green stays
+    raw = write_sony_raw(tmp_path / "A.ARW", [0, 0], red=[16384, 16384], blue=[-16384, -16384])
+    xs, ys = sampled_from(monkeypatch, raw)
+    blue, green, red = (float(v) for v in xs[60, 150])  # 70 pixels right of the centre
+    assert (red, green, blue) == pytest.approx((150.55, 150, 149.45), abs=0.15)
+    blue, green, red = (float(v) for v in ys[10, 80])  # 50 pixels above it
+    assert (red, green, blue) == pytest.approx((9.61, 10, 10.39), abs=0.15)
+
+
+def noise(height: int = 121, width: int = 161) -> Any:
+    return np.random.default_rng(0).random((height, width, 3), dtype=np.float32)
+
+
+def test_strips_give_the_same_picture_and_leave_the_input_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_lensfun(monkeypatch)
+    raw = write_sony_raw(tmp_path / "A.ARW", [0, -2048], red=[900, 900], blue=[-900, -900])
+    meta = sample_meta(lens_model=UNKNOWN_LENS)
+    image = noise()
+    before = image.copy()
+    whole = lens.apply_lens_correction(image, meta, raw=raw).image
+    monkeypatch.setattr(lens, "MAX_STRIP_PIXELS", 161 * 7)
+    striped = lens.apply_lens_correction(image, meta, raw=raw).image
+    assert np.array_equal(striped, whole)
+    assert np.array_equal(image, before)
+    assert whole.dtype == np.float32 and whole.min() >= 0
