@@ -284,14 +284,23 @@ def _panel(
     return Panel(title, picture_of(view.image, dimmed), lines)
 
 
+def _lines(make: Callable[[], list[Line]], problems: list[str]) -> list[Line]:
+    """The text `make` returns; if it fails, that is a problem of this photo only."""
+    try:
+        return make()
+    except Exception as exc:  # whatever is in one photo's data, the others are still made
+        problems.append(str(exc))
+        return [(f"details not available: {exc}", "bad")]
+
+
 def _sheet(photo: ComparedPhoto) -> tuple[Image.Image, list[str]]:
     problems: list[str] = []
     sources = [path for path in photo.files.values() if path.is_file()]
     names = [os.path.basename(os.path.realpath(path)) for path in photo.files.values()]
     before = _view(photo.files, problems)
-    shown = _SOURCES.get(before.source, before.source) if before else "nothing"
-    lines = photo_lines(names, shown, read_metadata(sources))
     missing = "".join(problems)
+    shown = _SOURCES.get(before.source, before.source) if before else "nothing"
+    lines = _lines(lambda: photo_lines(names, shown, read_metadata(sources)), problems)
     left = _panel("Before: from the camera", before, lines, missing)
 
     title: Line = (photo.stem, "normal")
@@ -301,10 +310,12 @@ def _sheet(photo: ComparedPhoto) -> tuple[Image.Image, list[str]]:
         reason = rejection_lines(entry.step, entry.tool, entry.reason)
         right = _panel("Rejected", before, reason, missing, dimmed=True)
     else:
-        after = _view(photo.result, problems)
+        unreadable: list[str] = []
+        after = _view(photo.result, unreadable)
+        problems += unreadable
         notes: list[Line] = [(after.path.name, "dim")] if after else []
-        notes += correction_lines(photo.applied, photo.hints)
-        right = _panel("After nightlab", after, notes, problems[-1] if problems else "")
+        notes += _lines(lambda: correction_lines(photo.applied, photo.hints), problems)
+        right = _panel("After nightlab", after, notes, "".join(unreadable))
     return compose(title, left, right), problems
 
 

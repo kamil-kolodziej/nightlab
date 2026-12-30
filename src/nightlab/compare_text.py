@@ -51,8 +51,20 @@ def _signed(value: float) -> str:
     return ("+" if value > 0 else "") + _num(value)
 
 
+def _known(value: Fraction | None) -> float | None:
+    """An EXIF rational as a number; None for a zero denominator or an impossible size."""
+    if value is None or not value.denominator:
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if number == 0 or 1e-6 < abs(number) < 1e9 else None
+
+
 def _positive(value: Fraction | None) -> float | None:
-    return float(value) if value is not None and value > 0 else None
+    number = _known(value)
+    return number if number is not None and number > 0 else None
 
 
 def _join(*parts: str | None) -> str:
@@ -72,7 +84,7 @@ def photo_lines(names: Sequence[str], source: str, meta: Metadata) -> list[Line]
     shutter = None
     if seconds is not None:
         shutter = f"1/{round(1 / seconds)} s" if seconds < 0.5 else f"{_num(seconds)} s"
-    bias = meta.exposure_bias
+    bias = _known(meta.exposure_bias)
     flash = None
     if meta.flash is not None:
         flash = "flash fired" if meta.flash & 1 else "flash did not fire"
@@ -93,7 +105,7 @@ def photo_lines(names: Sequence[str], source: str, meta: Metadata) -> list[Line]
             ),
             (
                 _join(
-                    None if bias is None else f"exposure compensation {_signed(float(bias))} EV",
+                    None if bias is None else f"exposure compensation {_signed(bias)} EV",
                     _PROGRAMS.get(meta.exposure_program or 0),
                     f"{metering} metering" if metering else None,
                     flash,

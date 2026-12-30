@@ -10,7 +10,9 @@ from urllib.parse import unquote_to_bytes
 
 import pytest
 from PIL import Image
+from PIL.TiffImagePlugin import IFDRational
 
+from nightlab import compare as compare_module
 from nightlab.cli import main
 from tests.helpers import write_config
 
@@ -467,3 +469,32 @@ def test_a_panel_holds_a_limited_number_of_lines(tmp_path: Path) -> None:
             return sheet.height
 
     assert height(20) == height(200) < 2800
+
+
+def test_exif_values_with_a_zero_denominator(tmp_path: Path) -> None:
+    out = make_job(tmp_path, ["A.JPG"], ["A.jpg"])
+    exif = Image.Exif()
+    photo = exif.get_ifd(0x8769)
+    photo[37380] = IFDRational(0, 0)  # exposure bias
+    photo[33437] = IFDRational(1, 0)  # f-number
+    Image.new("RGB", (32, 24)).save(out / ".nightlab" / "01_import" / "A.JPG", exif=exif)
+    assert compare(out) == 0
+    assert sheets(dest_of(out)) == ["A.jpg"]
+
+
+def test_a_photo_whose_text_cannot_be_made_does_not_stop_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = make_job(tmp_path, ["A.JPG", "B.JPG"], ["A.jpg", "B.jpg"])
+    real = compare_module.read_metadata
+
+    def read(paths: list[Path]) -> Any:
+        if paths[0].stem == "A":
+            raise RuntimeError("strange metadata")
+        return real(paths)
+
+    monkeypatch.setattr(compare_module, "read_metadata", read)
+    assert compare(out) == 1
+    err = capsys.readouterr().err
+    assert "A: strange metadata" in err and "B: " not in err
+    assert sheets(dest_of(out)) == ["A.jpg", "B.jpg"]

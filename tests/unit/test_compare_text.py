@@ -4,6 +4,7 @@ from fractions import Fraction
 from typing import Any
 
 import pytest
+from exifread.utils import Ratio
 
 from nightlab.compare_text import (
     brightness_line,
@@ -222,3 +223,13 @@ def test_data_of_an_unexpected_shape_gets_the_generic_line(tool: str, data: Any,
 def test_a_long_text_is_cut_at_500_characters() -> None:
     (line,) = corrections({"develop": {"other": "x" * 2000}})
     assert len(line) == 500 and line.endswith("...")
+
+
+@pytest.mark.parametrize(
+    "value", [Ratio(1, 0), Ratio(0, 0), Fraction(10**400), Fraction(1, 10**320)]
+)
+def test_an_impossible_exif_value_is_unknown(value: Fraction) -> None:
+    meta = Metadata(
+        focal_length=value, f_number=value, exposure_time=value, exposure_bias=value, iso=100
+    )
+    assert texts(photo_lines(["A.JPG"], "camera JPEG", meta))[1:] == ["ISO 100"]
