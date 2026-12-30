@@ -2,6 +2,7 @@
 
 from typing import Any
 
+import cv2
 import numpy as np
 import pytest
 
@@ -77,9 +78,9 @@ def test_the_detail_of_a_bright_textured_patch_is_amplified() -> None:
     after = recover_highlights(before.copy())
     spread = np.log2(luminance(region(before, INSIDE))).std()
     ratio = np.log2(luminance(region(after, INSIDE))).std() / spread
-    # 1.8 at most; the base takes over var / (var + 1), about 0.11 of this variation, which
-    # leaves 1 + 0.8 * 0.89 for the detail and is lowered with the base: about 1.6
-    assert ratio == pytest.approx(1.6, abs=0.1)
+    # the base takes over var / (var + 0.5), about 0.19 of this variation, and is lowered; the
+    # rest, the detail, is multiplied by 1 + 1.1: (1 - 0.19) * 2.1, about 1.7
+    assert ratio == pytest.approx(1.7, abs=0.1)
 
 
 def test_a_bright_smooth_patch_is_not_lowered() -> None:
@@ -125,3 +126,33 @@ def test_the_same_scene_changes_alike_at_every_size() -> None:
         after = recover_highlights(before.copy())
         changes.append(mean_ev(region(after, INSIDE)) - mean_ev(region(before, INSIDE)))
     assert changes[1] == pytest.approx(changes[0], abs=0.15)
+
+
+def developed_luma(image: Any) -> Any:
+    """8-bit luma after the tone curve."""
+    return luminance(srgb_encode(tonemap(image))) * 255
+
+
+def test_thin_strands_in_front_of_a_bright_sky_keep_their_tone_order() -> None:
+    # twigs or hair against the sky: strands of 8 px every 60 px, darkest to brightest
+    levels = [0.06, 0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
+    image = np.full((600, 3000, 3), 4.0, dtype=np.float32)
+    columns = [[] for _ in levels]
+    for strand, left in enumerate(range(26, 3000 - 8, 60)):
+        image[:, left : left + 8] = levels[strand % len(levels)]
+        columns[strand % len(levels)].extend(range(left + 2, left + 6))  # the middle of it
+    developed = developed_luma(recover_highlights(image))
+    tones = [float(np.median(developed[:, middle])) for middle in columns]
+    assert np.diff(tones).min() >= -2, tones
+
+
+def test_a_noisy_smooth_sky_above_a_blurred_horizon_is_not_lowered() -> None:
+    image = np.full((600, 900, 3), 4.0, dtype=np.float32)
+    image[300:] = 0.05
+    image = cv2.GaussianBlur(image, (0, 0), 6)
+    noise = np.random.default_rng(4).normal(0, 0.015, (600, 900)).astype(np.float32)
+    image *= np.exp2(noise)[..., None]
+    sky = luminance(image) > 1.0
+    before = np.percentile(developed_luma(image)[sky], 1)
+    after = np.percentile(developed_luma(recover_highlights(image.copy()))[sky], 1)
+    assert after >= before - 2
