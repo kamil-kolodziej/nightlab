@@ -40,7 +40,7 @@ FULL_SHARE = 0.5
 MIN_SHARE = 1e-3
 #: The detail (pixel minus base) of a bright neighbourhood is multiplied by up to 1 + this.
 DETAIL_BOOST = 0.8
-#: The boost is full from this far (EV) above the start of the knee.
+#: The boost grows with the distance over the knee (soft start included) and is full from this (EV).
 DETAIL_FULL_EV = 0.5
 #: Detail is amplified only up to this (EV): larger differences are edges.
 DETAIL_LIMIT_EV = 1.5
