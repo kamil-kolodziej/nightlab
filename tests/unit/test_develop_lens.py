@@ -11,6 +11,7 @@ from nightlab.tools.develop_basic import BasicDevelop
 from nightlab.tools.imageio import read_image
 from tests.conftest import make_source_jpeg
 from tests.lens_fakes import FakeModifier, distort, install_lensfun
+from tests.sony_fakes import write_sony_raw
 
 
 def straight_scene() -> Any:
@@ -73,6 +74,24 @@ def test_known_lens_is_corrected(
     assert not np.allclose(corrected, plain, atol=0.01)
     assert ctx.applied["lens_correction"] is True
     assert ctx.applied["lens_profile"] == "Testcorp Test Lens 50mm Mk II"
+    assert "lens_correction_reason" not in ctx.applied
+
+
+def test_unknown_lens_is_corrected_with_the_data_in_the_raw(
+    setup: tuple[Path, Path], tmp_path: Path, ctx_factory: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw, source = setup
+    write_sony_raw(raw, [0, -2048])
+    plain, _ = develop(raw, source, tmp_path, ctx_factory, lens_correction=False)
+    database = install_lensfun(monkeypatch, lenses=())
+    database.cameras = ("TC-1",)
+    corrected, ctx = develop(raw, source, tmp_path, ctx_factory)
+    assert ctx.hints == []
+    assert not np.allclose(corrected, plain, atol=0.01)
+    assert ctx.applied["lens_correction"] is True
+    assert ctx.applied["lens_profile"] == (
+        "Sony correction data in the RAW (distortion, chromatic aberration)"
+    )
     assert "lens_correction_reason" not in ctx.applied
 
 
