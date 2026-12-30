@@ -1,6 +1,7 @@
 """Loading a small, upright BGR preview of a photo for judges."""
 
 import io
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -11,6 +12,7 @@ import rawpy
 from PIL import ExifTags, Image
 
 from nightlab.plugin import JudgeInput, PhotoError, load_preview
+from nightlab.preview import load_camera_view
 from tests.conftest import make_tiff16
 
 
@@ -266,3 +268,80 @@ def test_16_bit_to_8_bit_conversion_is_exact_and_integer() -> None:
     out = _to_8bit(values)
     assert out.dtype == np.uint8
     assert out.tolist() == [[[0, 1, 255], [0, 128, 255]]]
+
+
+# --------------------------------------------------- what the camera shows (`compare`)
+def test_camera_view_prefers_the_camera_jpeg_then_tiff_then_the_raw(
+    tmp_path: Path, fake_raw: Any
+) -> None:
+    jpeg = save_jpeg(tmp_path / "A.JPG", (255, 0, 0), size=(80, 60))
+    tiff = make_tiff16(tmp_path / "A.tif", height=30, width=40)
+    raw_file = tmp_path / "A.ARW"
+    raw_file.write_bytes(b"raw")
+    raw = fake_raw(FakeRaw())
+    view = load_camera_view({"raw": raw_file, "tiff": tiff, "jpeg": jpeg}, 1000)
+    assert (view.source, view.path, view.image.shape) == ("jpeg", jpeg, (60, 80, 3))
+    view = load_camera_view({"raw": raw_file, "tiff": tiff}, 1000)
+    assert (view.source, view.image.shape) == ("tiff", (30, 40, 3))
+    assert raw.opened is None  # the RAW is not touched while something else is there
+
+
+def test_camera_view_of_a_raw_uses_even_a_small_embedded_preview(
+    tmp_path: Path, fake_raw: Any
+) -> None:
+    thumb = SimpleNamespace(format=rawpy.ThumbFormat.JPEG, data=jpeg_bytes((0, 0, 255), (160, 120)))
+    raw = fake_raw(FakeRaw(thumb))
+    raw_file = tmp_path / "A.ARW"
+    raw_file.write_bytes(b"raw")
+    view = load_camera_view({"raw": raw_file}, 1000)
+    assert view.source == "raw preview" and view.image.shape == (120, 160, 3)
+    assert raw.postprocess_kwargs is None
+
+
+def test_camera_view_of_a_raw_without_preview_is_a_half_size_decode(
+    tmp_path: Path, fake_raw: Any
+) -> None:
+    raw = fake_raw(FakeRaw(error=rawpy.LibRawNoThumbnailError("none")))
+    raw_file = tmp_path / "A.ARW"
+    raw_file.write_bytes(b"raw")
+    view = load_camera_view({"raw": raw_file}, 800)
+    assert view.source == "raw decode" and view.image.shape == (500, 800, 3)
+    assert raw.postprocess_kwargs is not None and raw.postprocess_kwargs["half_size"] is True
+
+
+@pytest.mark.parametrize(("flip", "shape"), [(0, (120, 160)), (5, (160, 120)), (6, (160, 120))])
+def test_camera_view_turns_a_preview_that_does_not_say_its_orientation(
+    tmp_path: Path, fake_raw: Any, flip: int, shape: tuple[int, int]
+) -> None:
+    thumb = SimpleNamespace(format=rawpy.ThumbFormat.JPEG, data=jpeg_bytes((1, 2, 3), (160, 120)))
+    raw = FakeRaw(thumb)
+    raw.sizes = SimpleNamespace(flip=flip)  # type: ignore[attr-defined]
+    fake_raw(raw)
+    raw_file = tmp_path / "A.ARW"
+    raw_file.write_bytes(b"raw")
+    assert load_camera_view({"raw": raw_file}, 1000).image.shape[:2] == shape
+
+
+def test_camera_view_does_not_turn_a_preview_twice(tmp_path: Path, fake_raw: Any) -> None:
+    exif = Image.Exif()
+    exif[ExifTags.Base.Orientation] = 3
+    buffer = io.BytesIO()
+    top = Image.new("RGB", (160, 120), (255, 255, 255))
+    top.paste((0, 0, 0), (0, 60, 160, 120))
+    top.save(buffer, format="JPEG", quality=95, exif=exif)
+    raw = FakeRaw(SimpleNamespace(format=rawpy.ThumbFormat.JPEG, data=buffer.getvalue()))
+    raw.sizes = SimpleNamespace(flip=3)  # type: ignore[attr-defined]
+    fake_raw(raw)
+    raw_file = tmp_path / "A.ARW"
+    raw_file.write_bytes(b"raw")
+    image = load_camera_view({"raw": raw_file}, 1000).image
+    assert image[10, 80].mean() < 30 and image[110, 80].mean() > 220  # turned once
+
+
+def test_camera_view_opens_only_regular_files(tmp_path: Path) -> None:
+    fifo = tmp_path / "A.jpg"
+    os.mkfifo(fifo)
+    with pytest.raises(PhotoError, match="not a regular file"):
+        load_camera_view({"jpeg": fifo}, 1000)
+    with pytest.raises(PhotoError, match="missing"):
+        load_camera_view({"jpeg": tmp_path / "gone.jpg"}, 1000)

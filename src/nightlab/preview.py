@@ -3,8 +3,8 @@
 import io
 import logging
 import math
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 import rawpy
 from numpy.typing import NDArray
-from PIL import ImageOps
+from PIL import ExifTags, ImageOps
 
 from nightlab.kinds import kind_of
 from nightlab.tools.base import JudgeInput, PhotoError
@@ -27,6 +27,48 @@ Bgr8 = NDArray[Any]
 class _Loaded:
     image: Bgr8  # reduced to at most `max_side`, 8-bit BGR, upright
     source_side: int  # long side of the source before reduction
+    oriented: bool = False  # the source said itself which way up it is
+    flip: int = 0  # how the RAW says the camera was turned (LibRaw's `sizes.flip`)
+
+
+@dataclass(frozen=True)
+class CameraView:
+    """What the camera shows of a photo, and which of its files it was read from."""
+
+    image: Bgr8  # upright, 8-bit BGR
+    path: Path
+    source: str  # the file's kind, or "raw preview" / "raw decode"
+
+
+#: LibRaw's `flip` values, for an embedded preview that does not say its own orientation
+_TURNS = {3: cv2.ROTATE_180, 5: cv2.ROTATE_90_COUNTERCLOCKWISE, 6: cv2.ROTATE_90_CLOCKWISE}
+
+
+def load_camera_view(files: Mapping[str, Path], max_side: int) -> CameraView:
+    """The photo in `files` (kind -> path) as the camera shows it, long side at most `max_side`.
+
+    The first kind there is, of: JPEG, TIFF, WebP, AVIF, RAW. Of a RAW the embedded preview,
+    whatever its size; a half-size decode if it has none. Only a regular file is opened.
+    """
+    kind = next(kind for kind in ("jpeg", "tiff", "webp", "avif", "raw") if kind in files)
+    path = files[kind]
+    if not path.is_file():
+        problem = "is not a regular file" if path.exists() else "is missing"
+        raise PhotoError(f"{path.name} {problem}")
+    if kind != "raw":
+        return CameraView(_file_loader(path, max_side)().image, path, kind)
+    try:
+        preview = _raw_thumbnail(path, max_side)
+    except Exception as exc:  # a damaged preview is no preview
+        log.debug("RAW preview of %s failed: %s", path.name, exc)
+        preview = None
+    if preview is None:
+        return CameraView(_raw_half_size(path, max_side).image, path, "raw decode")
+    image = preview.image
+    # a portrait preview has been turned by the camera already
+    if not preview.oriented and preview.flip in _TURNS and image.shape[1] > image.shape[0]:
+        image = cv2.rotate(image, _TURNS[preview.flip])
+    return CameraView(image, path, "raw preview")
 
 
 def load_preview(photo: JudgeInput, max_side: int = 1500) -> Bgr8:
@@ -110,22 +152,24 @@ def _decode_jpeg(source: BinaryIO, max_side: int) -> _Loaded:
         scale = max_side / side
         if scale < 1:  # let the decoder skip detail we would discard anyway
             img.draft("RGB", (math.ceil(width * scale), math.ceil(height * scale)))
+        oriented = img.getexif().get(ExifTags.Base.Orientation, 1) != 1
         upright = ImageOps.exif_transpose(img).convert("RGB")
         rgb = np.asarray(upright, dtype=np.uint8)
     image = np.ascontiguousarray(rgb[:, :, ::-1])
-    return _Loaded(_limit(image, max_side), side)
+    return _Loaded(_limit(image, max_side), side, oriented)
 
 
 def _raw_thumbnail(path: Path, max_side: int) -> _Loaded | None:
     """The embedded thumbnail, or None if the file has no usable one."""
     with rawpy.imread(str(path)) as raw:
+        flip = getattr(getattr(raw, "sizes", None), "flip", 0)
         try:
             thumb = raw.extract_thumb()
         except (rawpy.LibRawNoThumbnailError, rawpy.LibRawUnsupportedThumbnailError):
             return None
     try:
         if thumb.format == rawpy.ThumbFormat.JPEG:
-            return _decode_jpeg(io.BytesIO(thumb.data), max_side)
+            return replace(_decode_jpeg(io.BytesIO(thumb.data), max_side), flip=flip)
         if thumb.format == rawpy.ThumbFormat.BITMAP:
             bitmap = np.asarray(thumb.data, dtype=np.uint8)
             if bitmap.ndim == 2:
@@ -136,7 +180,7 @@ def _raw_thumbnail(path: Path, max_side: int) -> _Loaded | None:
                 image = np.ascontiguousarray(bitmap[:, :, ::-1])
             else:
                 return None
-            return _Loaded(_limit(image, max_side), max(image.shape[:2]))
+            return _Loaded(_limit(image, max_side), max(image.shape[:2]), flip=flip)
     except (OSError, ValueError):
         return None
     return None
