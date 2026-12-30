@@ -4,13 +4,23 @@ The raw SubIFD of the TIFF structure holds, for the shot, two arrays of signed 1
 radial distortion (tag 0x7037) and lateral chromatic aberration (tag 0x7035). Element 0 is the
 number of values that follow (n for distortion, 2n for chromatic aberration: n for red, then n
 for blue); the rest of the array is padding. Only the headers and these arrays are read.
+
+Knot i lies at (i + 0.5) / (n - 1) of the half-diagonal. The distortion factor there is
+1 + d * 2^-14, and red and blue multiply it by 1 + c * 2^-21. Between knots the factor is
+linear, beyond the ends constant. A corrected pixel at radius r from the centre is taken from
+the same ray at radius r * z * factor(r * z), with one z for the whole picture.
 """
 
+import math
 import os
 import struct
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
+
+import numpy as np
+from numpy.typing import NDArray
 
 MAX_KNOTS = 16
 #: Far more than a camera writes: a larger count means the file is not what it seems.
@@ -18,6 +28,8 @@ MAX_ENTRIES = 512
 MAX_SUBIFDS = 8
 #: A distortion value of -2**14 or less would give a factor of zero or less.
 _MIN_DISTORTION = -(2**14) + 1
+#: Upper end of the search for z (a real lens needs a value close to 1).
+_MAX_ZOOM = 4.0
 
 _SUBIFDS = 0x014A
 _CHROMATIC = 0x7035
@@ -117,3 +129,58 @@ def _correction(distortion: tuple[int, ...], chromatic: tuple[int, ...]) -> Sony
     if min(distortion) < _MIN_DISTORTION or not any(distortion + chromatic):
         return None
     return SonyCorrection(distortion, chromatic[:knots], chromatic[knots:])
+
+
+def sample_coordinates(
+    correction: SonyCorrection, width: int, height: int
+) -> Callable[[int, int], NDArray[Any]]:
+    """Where the pixels of a corrected `width` x `height` picture are taken from.
+
+    The result is called with the first row and the number of rows of a strip and returns
+    float32 coordinates of shape rows x width x 3 (R, G, B) x 2 (x, y).
+    """
+    cx, cy = (width - 1) / 2, (height - 1) / 2
+    half = math.hypot(cx, cy) or 1.0
+    count = len(correction.distortion)
+    knots = (np.arange(count) + 0.5) / (count - 1)
+    green = 1 + np.array(correction.distortion) * 2.0**-14
+    red, blue = (green * (1 + np.array(c) * 2.0**-21) for c in (correction.red, correction.blue))
+    zoom = _zoom(knots, green, max(min(cx, cy) / half, 1e-6))
+
+    def strip(top: int, rows: int) -> NDArray[Any]:
+        dx = np.arange(width) - cx
+        dy = (np.arange(top, top + rows) - cy)[:, None]
+        radius = np.hypot(dx, dy) * (zoom / half)
+        out = np.empty((rows, width, 3, 2), dtype=np.float32)
+        for channel, factor in enumerate((red, green, blue)):
+            scale = zoom * np.interp(radius, knots, factor)
+            out[:, :, channel, 0] = cx + dx * scale
+            out[:, :, channel, 1] = cy + dy * scale
+        return out
+
+    return strip
+
+
+def _zoom(knots: NDArray[Any], factor: NDArray[Any], short: float) -> float:
+    """The largest z for which no pixel of the green picture is taken from outside the frame.
+
+    Radii are in half-diagonals, `short` is that of the middle of the longer sides. On the ray
+    of a pixel at radius r the frame ends at max(r, short) or further out, and every value
+    from `short` to 1 is the radius of some border point.
+    """
+
+    def reach(zoom: float) -> float:
+        """The largest source radius as a share of the radius where the frame ends."""
+        peaks = np.clip(knots / zoom, short, 1)  # the factor is extreme only at its knots
+        r = np.concatenate([np.linspace(0, 1, 1025), [short], peaks])
+        source = r * zoom * np.interp(r * zoom, knots, factor)
+        return float(np.max(source / np.maximum(r, short)))
+
+    low, high = 0.0, _MAX_ZOOM
+    for _ in range(40):
+        middle = (low + high) / 2
+        if reach(middle) <= 1:
+            low = middle
+        else:
+            high = middle
+    return low

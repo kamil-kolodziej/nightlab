@@ -2,10 +2,14 @@
 
 import struct
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import pytest
 
+from nightlab.tools import lens
 from nightlab.tools.sony_lens import SonyCorrection, read_correction
+from tests.lens_fakes import install_lensfun, sample_meta
 from tests.sony_fakes import CHROMATIC, DISTORTION, counted, tiff, write_sony_raw
 
 
@@ -113,3 +117,94 @@ def test_an_array_offset_outside_the_file_gives_none(tmp_path: Path) -> None:
 def test_a_missing_file_or_a_directory_gives_none(tmp_path: Path) -> None:
     assert read_correction(tmp_path / "missing.ARW") is None
     assert read_correction(tmp_path) is None
+
+
+# Geometry. The frames are 161x121 (centre 80,60; half-diagonal 100 pixels) unless said
+# otherwise. With two knots, at 0.5 and 1.5 of the half-diagonal, a last value of -2048 makes
+# the factor fall from 1 to 0.875 between them (barrel), +2048 rise to 1.125 (pincushion).
+
+UNKNOWN_LENS = "Mystery Prime 85mm"
+SONY_PROFILE = "Sony correction data in the RAW (distortion, chromatic aberration)"
+
+
+def sampled_from(
+    monkeypatch: pytest.MonkeyPatch, raw: Path, width: int = 161, height: int = 121
+) -> tuple[Any, Any]:
+    """For every corrected pixel and channel, the x and the y it was taken from: corrected
+    coordinate ramps, with a lens that lensfun does not know."""
+    install_lensfun(monkeypatch)
+    planes = []
+    ys, xs = np.mgrid[0:height, 0:width].astype(np.float32)
+    for ramp in (xs, ys):
+        image = np.dstack([ramp, ramp, ramp])
+        result = lens.apply_lens_correction(image, sample_meta(lens_model=UNKNOWN_LENS), raw=raw)
+        assert result.hint is None and result.profile == SONY_PROFILE
+        planes.append(result.image)
+    return planes[0], planes[1]
+
+
+def assert_samples(
+    planes: tuple[Any, Any], expected: dict[tuple[int, int], tuple[float, float]]
+) -> None:
+    xs, ys = planes
+    for (x, y), source in expected.items():
+        found = (float(xs[y, x, 1]), float(ys[y, x, 1]))  # the green channel
+        assert found == pytest.approx(source, abs=0.15), (x, y)
+
+
+def test_barrel_distortion_is_undone_up_to_the_short_side(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # z = 1.013714 solves z * factor(0.6 z) = 1: the middle of the long sides reaches the edge
+    raw = write_sony_raw(tmp_path / "A.ARW", [0, -2048])
+    assert_samples(
+        sampled_from(monkeypatch, raw),
+        {
+            (80, 0): (80, 0.0),
+            (80, 120): (80, 120.0),
+            (80, 60): (80, 60),
+            (110, 60): (110.41, 60),
+            (0, 60): (2.05, 60),
+            (0, 0): (4.11, 3.08),
+            (160, 120): (155.89, 116.92),
+        },
+    )
+
+
+def test_pincushion_distortion_is_undone_up_to_the_corners(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # z = 0.947072 solves z * factor(z) = 1: the corners reach the corners
+    raw = write_sony_raw(tmp_path / "A.ARW", [0, 2048])
+    assert_samples(
+        sampled_from(monkeypatch, raw),
+        {
+            (0, 0): (0.0, 0.0),
+            (160, 120): (160.0, 120.0),
+            (80, 0): (80, 2.69),
+            (0, 60): (1.79, 60),
+            (110, 60): (108.41, 60),
+        },
+    )
+
+
+def test_a_portrait_picture_is_limited_by_its_short_side_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    raw = write_sony_raw(tmp_path / "A.ARW", [0, -2048])
+    assert_samples(
+        sampled_from(monkeypatch, raw, width=121, height=161),
+        {(0, 80): (0.0, 80), (120, 80): (120.0, 80), (60, 0): (60, 2.05)},
+    )
+
+
+def test_a_factor_that_peaks_between_the_corners_and_the_sides_stays_inside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # knots at 0.25, 0.75 and 1.25; z = 1/1.125: a point of the top edge near column 139
+    # reaches the edge, while the corners and the side middles stay inside
+    raw = write_sony_raw(tmp_path / "A.ARW", [0, 2048, 0])
+    assert_samples(
+        sampled_from(monkeypatch, raw),
+        {(139, 0): (138.97, 0.03), (0, 0): (2.47, 1.85), (80, 0): (80, 2.89)},
+    )

@@ -6,7 +6,9 @@ memory use). The lens is looked up from the EXIF make, model and lens model.
 """
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -14,6 +16,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from nightlab.tools.exif import Metadata
+from nightlab.tools.sony_lens import read_correction, sample_coordinates
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +25,8 @@ DEFAULT_APERTURE = 5.6
 MAX_STRIP_PIXELS = 1_500_000
 #: Longest letter suffix of a camera model that is ignored when looking it up.
 MAX_SUFFIX = 2
+#: `LensResult.profile` for a correction from the RAW file's own data.
+SONY_PROFILE = "Sony correction data in the RAW (distortion, chromatic aberration)"
 
 F32 = NDArray[Any]
 
@@ -31,7 +36,7 @@ _DATABASE_ERROR: Exception | None = None
 
 @dataclass
 class LensResult:
-    """The (possibly unchanged) image, and either the lensfun profile used or a hint why not."""
+    """The (possibly unchanged) image, and either the profile used or a hint why not."""
 
     image: F32
     hint: str | None = None
@@ -66,7 +71,9 @@ def _database() -> Any:
     return _DATABASE
 
 
-def apply_lens_correction(image: F32, meta: Metadata, vignetting: float = 1.0) -> LensResult:
+def apply_lens_correction(
+    image: F32, meta: Metadata, vignetting: float = 1.0, raw: Path | None = None
+) -> LensResult:
     """Correct `image` (linear float32 BGR) for the lens named in `meta`.
 
     The input array is never modified. Without a usable lens profile the same array is
@@ -92,7 +99,7 @@ def apply_lens_correction(image: F32, meta: Metadata, vignetting: float = 1.0) -
         return LensResult(image, f"camera not in lensfun database: {meta.make} {meta.model}")
     profiles = database.find_lenses(camera, None, meta.lens_model)
     if not profiles:
-        return LensResult(image, f"lens not in lensfun database: {meta.lens_model}")
+        return _from_raw(image, raw, f"lens not in lensfun database: {meta.lens_model}")
 
     height, width = image.shape[:2]
     aperture = float(meta.f_number) if meta.f_number else DEFAULT_APERTURE
@@ -104,7 +111,9 @@ def apply_lens_correction(image: F32, meta: Metadata, vignetting: float = 1.0) -
     vignetted = bool(modifier.apply_color_modification(work))
     if vignetted and vignetting < 1.0:
         work = image + np.float32(vignetting) * (work - image)
-    geometry = _remap(work, modifier, width, height)
+    geometry = _remap(
+        work, lambda top, rows: modifier.apply_subpixel_geometry_distortion(0, top, width, rows)
+    )
     if geometry is None:
         if not vignetted:
             return LensResult(image, f"no lens calibration data for {meta.lens_model}")
@@ -116,6 +125,18 @@ def apply_lens_correction(image: F32, meta: Metadata, vignetting: float = 1.0) -
             )
         return LensResult(work, profile=profile_name)
     return LensResult(geometry, profile=profile_name)
+
+
+def _from_raw(image: F32, raw: Path | None, hint: str) -> LensResult:
+    """Correct with the data stored in `raw`; without any, `image` unchanged and `hint`."""
+    correction = None if raw is None else read_correction(raw)
+    if correction is None:
+        return LensResult(image, hint)
+    height, width = image.shape[:2]
+    corrected = _remap(image, sample_coordinates(correction, width, height))
+    if corrected is None:
+        return LensResult(image, hint)
+    return LensResult(corrected, profile=SONY_PROFILE)
 
 
 def _profile_name(profile: Any, fallback: str) -> str:
@@ -157,20 +178,25 @@ def strip_rows(width: int) -> int:
     return max(1, MAX_STRIP_PIXELS // max(1, width))
 
 
-def _remap(image: F32, modifier: Any, width: int, height: int) -> F32 | None:
-    """Resample distortion and chromatic aberration; None if the lens has no such data."""
+def _remap(image: F32, coordinates: Callable[[int, int], F32 | None]) -> F32 | None:
+    """Resample every colour channel on its own; None if there are no coordinates.
+
+    `coordinates(top, rows)` says where the pixels of that strip come from: rows x width x
+    3 (R, G, B) x 2 (x, y), or None if the lens has no geometry data.
+    """
+    height, width = image.shape[:2]
     channels = [np.ascontiguousarray(image[:, :, c]) for c in range(3)]
     out = np.empty_like(image)
     step = strip_rows(width)
     for top in range(0, height, step):
         rows = min(step, height - top)
-        coords = modifier.apply_subpixel_geometry_distortion(0, top, width, rows)
+        coords = coordinates(top, rows)
         if coords is None:
             return None
         for bgr_channel in range(3):
-            lensfun_channel = 2 - bgr_channel  # lensfun orders the channels R, G, B
-            map_x = np.ascontiguousarray(coords[:, :, lensfun_channel, 0], dtype=np.float32)
-            map_y = np.ascontiguousarray(coords[:, :, lensfun_channel, 1], dtype=np.float32)
+            rgb_channel = 2 - bgr_channel  # the coordinates are in the order R, G, B
+            map_x = np.ascontiguousarray(coords[:, :, rgb_channel, 0], dtype=np.float32)
+            map_y = np.ascontiguousarray(coords[:, :, rgb_channel, 1], dtype=np.float32)
             out[top : top + rows, :, bgr_channel] = cv2.remap(
                 channels[bgr_channel],
                 map_x,
