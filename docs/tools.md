@@ -165,13 +165,16 @@ the camera JPEG, is not addressed.
 
 Between the exposure gain and the curve, `basic` recovers bright highlights: a large gain can push
 a bright object in a darker scene into the flat shoulder of the curve, where it turns into a flat
-white shape. Where the neighbourhood of a pixel is brighter than about 0.35 (scene-linear; the
-knee is 0.5, with a soft start), the detail around the local level is amplified, up to 1.8 times,
-and if the neighbourhood is textured it is also lowered towards the knee. A smooth bright area,
-such as a clear sky, is not lowered: there is nothing to recover and the photo would only get
-flatter. All three channels of a pixel get the same factor, and areas whose neighbourhood stays
-below 0.35 are unchanged. Noise in bright areas counts as detail too; the denoise runs afterwards.
-There is no option for it.
+white shape. Where the local level (an edge-aware blur of the luminance) is above about 0.35
+(scene-linear; the knee is 0.5, with a soft start), the detail around it is amplified, up to 2.1
+times, and if the area is textured it is also lowered towards the knee. A smooth bright area, such
+as a clear sky, is not lowered: there is nothing to recover and the photo would only get flatter.
+All three channels of a pixel get the same factor, and pixels whose local level stays below 0.35
+are unchanged. Known limits: along a soft step in brightness near the knee (the edge of a shadow
+on a white wall) the darker side gets a faint darker band; a textured bright area can end up
+slightly darker than a smooth, less bright one next to it; fine noise in bright areas is amplified
+with the detail, and only the `nlm` denoise, above ISO 400, runs after this step. There is no
+option for it.
 
 `basic` meters exposure on the whole frame (the geometric-mean luminance goes to `target_key`)
 and, when it finds faces, weights it towards them: the gain moves up to 60 % of the way (in EV)
