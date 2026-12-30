@@ -21,8 +21,8 @@ from nightlab.tools.guided import box_filter, guided_coefficients
 
 #: Long side of the reduced copy the maps are computed on.
 WORK_SIDE = 1024
-#: A base brighter than this (scene-linear) is lowered towards it; also, only pixels brighter
-#: than it count for the texture.
+#: Where the area is textured, a base brighter than this (scene-linear) is lowered towards it;
+#: also, only pixels brighter than it count for the texture.
 KNEE = 0.5
 #: Half width (EV) of the soft start around the knee.
 SOFT_EV = 0.5
