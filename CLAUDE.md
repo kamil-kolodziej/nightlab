@@ -12,7 +12,8 @@ plugin API: [docs/plugins.md](docs/plugins.md).
 - `src/nightlab/`: `cli.py` (entry point `main`), `engine.py` (runs steps 2-9 over a job),
   `batch.py` (tools and judges of one step), `config.py` (pipeline TOML), `job.py` (creation,
   import of new input files, lock), `clean.py` (`clean`, its confirmation check, sweep of stale
-  temporary entries), `steps.py`, `kinds.py`, `registry.py`,
+  temporary entries), `compare.py` (`compare`: data, destination rules, index page),
+  `compare_text.py` (panel lines), `compare_sheet.py` (drawing), `steps.py`, `kinds.py`, `registry.py`,
   `models.py` (pinned model catalogue, downloads), `requirements.py`, `storage.py`,
   `published.py`, `progress.py` (progress line), `report.py`, `limits.py`; `plugin.py` is the public
   plugin API.
@@ -31,14 +32,15 @@ plugin API: [docs/plugins.md](docs/plugins.md).
 uv sync                                    # dev environment; --extra ai adds onnxruntime
 uv run pytest                              # all tests: no real photos, models or programs
 uv run pytest tests/unit/test_config.py::test_missing_import_is_error   # one test
-uv run ruff check . && uv run ruff format --check . && uv run mypy src  # lint, format, types
+scripts/check.sh                           # what CI checks: ruff check, ruff format, mypy, pytest; don't pipe it
 uv run nightlab tools                      # installed tools (also: python -m nightlab)
 uv run nightlab run --input IN --output OUT [--config FILE] [--dry-run]
 NIGHTLAB_TEST_RAW_DIR=/path/to/raws uv run pytest tests/integration   # optional
-NIGHTLAB_TESTSET=/path uv run pytest tests/acceptance                 # optional, own photo set
+uv run python -m tests.acceptance.build_testset /path                 # download and derive the test set (network)
+NIGHTLAB_TESTSET=/path uv run pytest tests/acceptance                 # optional, that set or your own
 ```
 
-CI (`.github/workflows/ci.yml`) runs `uv sync --locked`, the checks above, `pytest`, and
+CI (`.github/workflows/ci.yml`) runs `uv sync --locked`, `scripts/check.sh`, and
 `nightlab tools` from a freshly built wheel. Ruff line length 100; mypy `strict` on `src` only.
 
 ## Architecture and invariants
