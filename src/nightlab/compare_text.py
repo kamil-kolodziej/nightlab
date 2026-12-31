@@ -164,7 +164,8 @@ def _generic(label: str, data: Any) -> Line:
 def _denoise(denoise: Mapping[str, Any]) -> str:
     model = denoise["model"]
     values = {key: _number(denoise[key]) for key in ("strength", "h") if key in denoise}
-    done = model != "none" and not (model == "nlm" and values.get("h") == 0)
+    idle = denoise.get("variant") == "none" or (model == "nlm" and values.get("h") == 0)
+    done = model != "none" and not idle
     details = [f"{key} {_num(value)}" for key, value in values.items()] if done else []
     if "fallback_from" in denoise:
         details.append(f"instead of {denoise['fallback_from']}")

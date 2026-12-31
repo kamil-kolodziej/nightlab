@@ -274,3 +274,8 @@ def test_nlm_with_strength_zero_did_not_denoise() -> None:
     assert corrections(applied)[0] == (
         "develop/basic: exposure +0.42 EV · no denoise (instead of nind)"
     )
+
+
+def test_an_ai_model_that_did_nothing_did_not_denoise() -> None:
+    applied = basic(denoise={"model": "nind", "variant": "none", "strength": 0.0})
+    assert corrections(applied)[0] == "develop/basic: exposure +0.42 EV · no denoise"
