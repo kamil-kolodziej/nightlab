@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (2026-12-31)
 
 - **`nightlab compare` writes before/after sheets:** one JPEG per photo of a job (the camera's
   picture with its EXIF data next to the result with the corrections from `report.json`) and a
