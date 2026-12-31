@@ -56,6 +56,7 @@ still during a long judge pass). More in
 
 ```
 nightlab run   --output OUT [--input IN] [--config FILE] [--dry-run] [--no-hints] [-v]
+nightlab compare --output OUT [--dest DIR]       # before/after sheets, by default in OUT-compare
 nightlab clean --output OUT [--yes]
 nightlab tools                                   # installed tools, including plugins
 nightlab models list
@@ -314,6 +315,27 @@ Tools attach short hints to photos, for example `ISO 6400: strong denoise applie
 enabled = true                 # false: hints are neither stored nor printed
 steps = ["cull", "local"]      # optional: only hints of these steps
 ```
+
+## Before/after sheets
+
+```bash
+nightlab compare --output ~/photos/trip-out        # writes ~/photos/trip-out-compare/
+```
+
+`nightlab compare` writes one JPEG sheet per photo and an `index.html` to open in a browser. On the
+left is the camera's picture (its JPEG, or the preview embedded in the RAW) with the EXIF data, on the
+right the result with the corrections that `report.json` lists for it, such as the exposure gain, the
+lens profile really used and the hints. Rejected photos show the dimmed original with the reason;
+photos without a result are listed with their error. Tools that report no parameters (`clahe`, for
+example) are named only in the list of steps at the top of the page.
+
+- It only reads the job and the photos and needs no model or external program. Run it before
+  `clean`, which removes the links to the originals.
+- `--dest` must be a new or empty folder, or one that an earlier `compare` made: there it replaces
+  its own files and never deletes any. A folder inside `OUT`, the input folder and a folder that
+  holds originals are refused, so a later run never takes a sheet for a photo.
+- The exit code is 1 if a picture could not be read (its sheet says why); the others are still made.
+- Colour profiles are not converted: a wide-gamut photo looks paler than in a photo viewer.
 
 ## Models
 

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`nightlab compare` writes before/after sheets:** one JPEG per photo of a job (the camera's
+  picture with its EXIF data next to the result with the corrections from `report.json`) and a
+  static `index.html`, which also shows rejected photos with their reasons and lists photos without
+  a result. It only reads the job; the sheets go to `OUT-compare` or `--dest DIR`.
 - **`basic` corrects Sony lenses that lensfun does not know:** if lensfun has no camera, lens or
   calibration data for an ARW file, distortion and chromatic aberration are now corrected with the
   data the camera stored in the file for that shot (for example for the
