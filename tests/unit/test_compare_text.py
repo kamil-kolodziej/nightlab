@@ -197,9 +197,9 @@ def test_every_other_tool_gets_a_generic_line_in_pipeline_order() -> None:
 
 
 def test_nothing_recorded() -> None:
-    assert corrections({}) == ["no corrections recorded for this photo"]
+    assert corrections({}) == ["the report has no parameters for this photo"]
     assert corrections({}, [("crop", "level", "horizon not detected")]) == [
-        "no corrections recorded for this photo",
+        "the report has no parameters for this photo",
         "note: crop/level: horizon not detected",
     ]
 

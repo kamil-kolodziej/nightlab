@@ -276,7 +276,7 @@ def correction_lines(
             if isinstance(data, dict):
                 reasons.add(str(data.get("lens_correction_reason")))
     if not lines:
-        lines = [("no corrections recorded for this photo", "dim")]
+        lines = [("the report has no parameters for this photo", "dim")]
     lines.extend(
         (f"note: {hint['step']}/{hint['tool']}: {hint['text']}", "dim")
         for hint in hints
